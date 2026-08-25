@@ -1,0 +1,99 @@
+import type { FilePauseReason, FileSendProgress, Transfer } from "./types.js";
+import { updateTransferEta } from "./transferEta.ts";
+
+export function createOutgoingTransfer(
+  file: File,
+  caption: string,
+  preview: { previewUrl?: string; previewBytes?: number },
+): Transfer {
+  return {
+    transferId: `pending-${Date.now()}`,
+    fileName: file.name,
+    totalChunks: 1,
+    receivedChunks: 0,
+    complete: false,
+    outgoing: true,
+    ...preview,
+    mimeType: file.type,
+    caption,
+    status: "Preparing…",
+    totalBytes: file.size,
+    inFlightEnd: 0,
+  };
+}
+
+export function applyFileSendProgress(
+  transfer: Transfer,
+  progress: FileSendProgress,
+): void {
+  transfer.transferId = progress.transferId || transfer.transferId;
+  transfer.totalChunks = progress.total || transfer.totalChunks;
+  transfer.receivedChunks = Math.min(
+    transfer.totalChunks,
+    Math.max(0, progress.sent || 0),
+  );
+  transfer.inFlightEnd = Math.min(
+    transfer.totalChunks,
+    Math.max(transfer.receivedChunks, progress.inFlightEnd || 0),
+  );
+  transfer.paused = progress.paused;
+  transfer.pauseReasons = [
+    ...(progress.pauseReasons ??
+      (progress.pausedBy ? [progress.pausedBy] : [])),
+  ];
+  if (progress.pausedBy) transfer.pausedBy = progress.pausedBy;
+  else delete transfer.pausedBy;
+  transfer.complete =
+    !progress.active &&
+    !progress.paused &&
+    !progress.lastError &&
+    transfer.receivedChunks >= transfer.totalChunks;
+  updateTransferEta(transfer, transfer.receivedChunks);
+  transfer.status = progress.paused
+    ? progress.pausedBy === "receiver"
+      ? "Paused by receiver"
+      : progress.pausedBy === "error"
+        ? "Paused after connection error · Resume to retry"
+        : "Paused by sender"
+    : transfer.complete
+      ? "Delivered"
+      : transfer.inFlightEnd > transfer.receivedChunks
+        ? `Sending ${transfer.receivedChunks + 1}–${transfer.inFlightEnd} of ${transfer.totalChunks}…`
+        : "Sending…";
+}
+
+export function transferPauseReasons(transfer: Transfer): Set<FilePauseReason> {
+  const reasons = new Set<FilePauseReason>(transfer.pauseReasons ?? []);
+  if (!reasons.size && transfer.pausedBy) reasons.add(transfer.pausedBy);
+  return reasons;
+}
+
+export function applyTransferPauseReasons(
+  transfer: Transfer,
+  reasons: Set<FilePauseReason>,
+): void {
+  const localReason: FilePauseReason = transfer.outgoing
+    ? "sender"
+    : "receiver";
+  const remoteReason: FilePauseReason = transfer.outgoing
+    ? "receiver"
+    : "sender";
+  transfer.pauseReasons = [...reasons];
+  transfer.paused = reasons.size > 0;
+  if (!reasons.size) {
+    delete transfer.pausedBy;
+    transfer.status = transfer.outgoing ? "Sending…" : "Receiving…";
+  } else if (reasons.has(localReason) && reasons.has(remoteReason)) {
+    transfer.pausedBy = localReason;
+    transfer.status = "Paused by you and peer";
+  } else if (reasons.has(localReason)) {
+    transfer.pausedBy = localReason;
+    transfer.status = "Paused by you";
+  } else if (reasons.has(remoteReason)) {
+    transfer.pausedBy = remoteReason;
+    transfer.status = "Paused by peer";
+  } else {
+    transfer.pausedBy = "error";
+    transfer.status = "Paused after connection error · Resume to retry";
+  }
+}

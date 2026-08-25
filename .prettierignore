@@ -1,0 +1,5 @@
+apps/client/dist
+apps/client/package-lock.json
+apps/client/src-tauri/gen
+Cargo.lock
+target

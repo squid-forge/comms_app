@@ -1,0 +1,25 @@
+[package]
+name = "secure-comms-client"
+version = "0.1.0-alpha"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Android Tauri shell for Comms App Alpha."
+autobins = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "secure_comms_client_tauri"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+anyhow.workspace = true
+secure-comms-backend = { path = "../../../crates/backend" }
+serde.workspace = true
+sha2.workspace = true
+tauri = { version = "2", features = [] }

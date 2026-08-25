@@ -1,0 +1,185 @@
+<script lang="ts">
+  import ConversationPage from "../src/components/ConversationPage.svelte";
+  import type { Contact } from "../src/lib/contacts";
+  import type { Message, Transfer } from "../src/lib/types";
+  import type {
+    Accent,
+    ContrastMode,
+    ThemeMode,
+    UiScale,
+  } from "../src/lib/appearance";
+
+  const requestedTheme = new URLSearchParams(location.search).get("theme");
+  const requestedScale = new URLSearchParams(location.search).get("scale");
+  const showStream = new URLSearchParams(location.search).get("stream") === "1";
+  let themeMode: ThemeMode = [
+    "dark",
+    "light",
+    "midnight",
+    "forest",
+    "aurora",
+    "sand",
+    "sunrise",
+  ].includes(requestedTheme || "")
+    ? (requestedTheme as ThemeMode)
+    : "dark";
+  let contactsOpen = false;
+  let settingsOpen = false;
+  let accent: Accent = "blue";
+  let contrastMode: ContrastMode = "standard";
+  let uiScale: UiScale = [
+    "smallest",
+    "compact",
+    "comfortable",
+    "large",
+    "extra-large",
+    "very-large",
+    "maximum",
+  ].includes(requestedScale || "")
+    ? (requestedScale as UiScale)
+    : "comfortable";
+  let removeFileMetadata = true;
+  let identityName = "Local device";
+
+  const contacts: Contact[] = [
+    {
+      relationshipId: "rel_visual_peer",
+      pairingId: "pair_visual_peer",
+      nickname: "River",
+      verified: true,
+      lastSeenAt: "2026-08-16T12:00:00Z",
+    },
+    {
+      relationshipId: "rel_previous_peer",
+      pairingId: "pair_previous_peer",
+      nickname: "Previous device",
+      verified: false,
+      lastSeenAt: "2026-08-15T12:00:00Z",
+    },
+  ];
+  const messages: Message[] = [
+    {
+      messageId: "message-incoming",
+      pairingId: "pair_visual_peer",
+      direction: "received",
+      receivedAt: "2026-08-16T12:00:00Z",
+      fromDisplayName: "River",
+      payload: {
+        kind: "chat",
+        body: "The interface should remain readable at every supported size.",
+      },
+    },
+    {
+      messageId: "message-outgoing",
+      pairingId: "pair_visual_peer",
+      direction: "sent",
+      receivedAt: "2026-08-16T12:01:00Z",
+      fromDisplayName: "You",
+      payload: {
+        kind: "chat",
+        body: "Navigation and recovery actions now stay explicit.",
+      },
+    },
+    {
+      messageId: "file-offer-visual",
+      pairingId: "pair_visual_peer",
+      direction: "received",
+      receivedAt: "2026-08-16T12:02:00Z",
+      fromDisplayName: "River",
+      payload: {
+        kind: "file_offer",
+        transferId: "file-visual",
+        fileName: "release-preview.png",
+        mimeType: "image/png",
+        caption: "Review copy",
+        totalChunks: 4,
+        receivedChunks: 4,
+        complete: true,
+        size: 2048,
+      },
+    },
+  ];
+  const transfer: Transfer = {
+    transferId: "file-visual",
+    fileName: "release-preview.png",
+    mimeType: "image/png",
+    caption: "Review copy",
+    totalChunks: 4,
+    receivedChunks: 4,
+    complete: true,
+    previewUrl:
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='60'%3E%3Crect width='80' height='60' fill='%232b78d0'/%3E%3Ccircle cx='40' cy='30' r='18' fill='%23dcecff'/%3E%3C/svg%3E",
+    previewAvailable: true,
+    downloadUrl: "/api/files/download/file-visual",
+    status: "Received",
+    totalBytes: 2048,
+  };
+  const offerTransfersByMessageId = new Map([["file-offer-visual", transfer]]);
+
+  function closePanels() {
+    contactsOpen = false;
+    settingsOpen = false;
+  }
+</script>
+
+<div
+  class="app-shell"
+  data-theme={themeMode}
+  data-theme-mode={themeMode}
+  data-accent={accent}
+  data-contrast={contrastMode}
+  data-ui-scale={uiScale}
+>
+  <ConversationPage
+    peerLabel="River"
+    relationshipId="rel_visual_peer"
+    pairingId="pair_visual_peer"
+    peerVerified={true}
+    peerActionsReady={true}
+    localServiceState="connected"
+    contextAvailable={true}
+    messagesReady={true}
+    storageConfigured={true}
+    callLive={showStream}
+    mediaState={{ callState: showStream ? "connected" : "idle" }}
+    {messages}
+    {offerTransfersByMessageId}
+    {contacts}
+    {contactsOpen}
+    {settingsOpen}
+    localStatusOk={true}
+    localStatusLabel="Local service connected"
+    bind:identityName
+    peerStatus="Encrypted peer connected"
+    storageLabel="Encrypted local profile"
+    platform={{
+      runtime: "browser",
+      os: "linux",
+      family: "desktop",
+      storage: { directoryScoped: false, configured: true, label: "Browser" },
+      capture: {
+        screen: true,
+        camera: true,
+        microphone: true,
+        systemAudio: true,
+        nativeScreenFrames: false,
+      },
+    }}
+    callStateLabel="Presentation idle"
+    bind:themeMode
+    bind:accent
+    bind:contrastMode
+    bind:uiScale
+    bind:removeFileMetadata
+    ontogglecontacts={() => {
+      contactsOpen = !contactsOpen;
+      if (contactsOpen) settingsOpen = false;
+    }}
+    ontogglesettings={() => {
+      settingsOpen = !settingsOpen;
+      if (settingsOpen) contactsOpen = false;
+    }}
+    onclosepanels={closePanels}
+    onsend={() => Promise.resolve()}
+  />
+</div>

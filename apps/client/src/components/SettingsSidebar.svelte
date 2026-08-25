@@ -1,0 +1,134 @@
+<script lang="ts">
+  import AppearanceSettings from "./AppearanceSettings.svelte";
+  import DiagnosticsSettings from "./DiagnosticsSettings.svelte";
+  import Icon from "./Icon.svelte";
+  import IdentitySettings from "./IdentitySettings.svelte";
+  import PrivacySettings from "./PrivacySettings.svelte";
+  import ServiceSettings from "./ServiceSettings.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
+  import type {
+    Accent,
+    ContrastMode,
+    ThemeMode,
+    UiScale,
+  } from "../lib/appearance";
+  import type { PlatformInfo } from "../lib/types";
+  import { focusWhenActive, handleDrawerKeydown } from "../lib/drawerKeyboard";
+  import type { UiLogEntry } from "../lib/uiDiagnostics";
+
+  export let localStatusOk = false;
+  export let localStatusLabel = "";
+  export let localServiceState = "starting";
+  export let identityName = "";
+  export let identityBusy = false;
+  export let storageLabel = "";
+  export let platform: PlatformInfo | null = null;
+  export let storageBusy = "";
+  export let themeMode: ThemeMode = "system";
+  export let accent: Accent = "blue";
+  export let contrastMode: ContrastMode = "standard";
+  export let uiScale: UiScale = "comfortable";
+  export let removeFileMetadata = true;
+  export let entries: UiLogEntry[] = [];
+  export let hasConversation = false;
+  export let canClearBoth = false;
+  export let conversationClearBusy: "" | "local" | "both" = "";
+  export let unpairBusy = false;
+
+  export let onsaveidentity: () => boolean | Promise<boolean> = () => false;
+  export let onchoosedirectory: () => void | Promise<unknown> = () => {};
+  export let oncleardirectory: () => void | Promise<unknown> = () => {};
+  export let onappearancechange: () => void = () => {};
+  export let onfileprivacychange: () => void = () => {};
+  export let onclearlocalchat: () => void | Promise<unknown> = () => {};
+  export let onclearbothchat: () => void | Promise<unknown> = () => {};
+  export let onclearkeys: () => void | Promise<unknown> = () => {};
+  export let onclear: () => void = () => {};
+  export let oncopylogs: () => void = () => {};
+  export let onclose: () => void = () => {};
+  export let drawerMode = false;
+
+  let sidebar: HTMLElement;
+
+  function handleKeydown(event: KeyboardEvent) {
+    handleDrawerKeydown(event, drawerMode, sidebar, onclose);
+  }
+</script>
+
+<aside
+  bind:this={sidebar}
+  use:focusWhenActive={drawerMode}
+  class="conversation-sidebar settings-sidebar panel"
+  id="settings-sidebar"
+  tabindex="-1"
+  role={drawerMode ? "dialog" : undefined}
+  aria-modal={drawerMode ? "true" : undefined}
+  aria-label="Settings"
+  onkeydown={handleKeydown}
+>
+  <header class="sidebar-head">
+    <h2>Settings</h2>
+    <button
+      class="sidebar-close ghost"
+      aria-label="Close settings"
+      title="Close settings"
+      onclick={onclose}><Icon name="close" size={16} /></button
+    >
+  </header>
+
+  <div class="settings-scroll">
+    <IdentitySettings
+      bind:name={identityName}
+      busy={identityBusy}
+      connected={localServiceState === "connected"}
+      onsave={onsaveidentity}
+    />
+
+    <ServiceSettings
+      statusOk={localStatusOk}
+      statusLabel={localStatusLabel}
+      {storageLabel}
+      {platform}
+      busy={storageBusy}
+      onchoose={onchoosedirectory}
+      onclear={oncleardirectory}
+    />
+
+    <AppearanceSettings
+      bind:themeMode
+      bind:accent
+      bind:contrastMode
+      bind:uiScale
+      {onappearancechange}
+    />
+
+    <PrivacySettings
+      bind:removeFileMetadata
+      {hasConversation}
+      {canClearBoth}
+      clearBusy={conversationClearBusy}
+      {unpairBusy}
+      onprivacychange={onfileprivacychange}
+      onclearlocal={onclearlocalchat}
+      onclearboth={onclearbothchat}
+      {onclearkeys}
+    />
+
+    <DiagnosticsSettings {entries} oncopy={oncopylogs} {onclear} />
+
+    <SettingsGroup
+      eyebrow="About"
+      title="Comms App Alpha"
+      description="Local-first private communications"
+      icon="info"
+    >
+      <div class="about-brand">
+        <span class="brand-mark" aria-hidden="true">SC</span>
+        <div>
+          <h3>Comms App Alpha</h3>
+          <span>Native Rust service · browser desktop · Tauri Android</span>
+        </div>
+      </div>
+    </SettingsGroup>
+  </div>
+</aside>

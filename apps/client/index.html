@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="description" content="Comms App Alpha local service startup" />
+    <meta name="color-scheme" content="dark" />
+    <title>Comms App Alpha</title>
+  </head>
+  <body>
+    <main class="boot">
+      <strong>Comms App Alpha</strong>
+      <p id="bootstrapStatus" role="status" aria-live="polite">
+        Starting secure local service…
+      </p>
+      <button id="bootstrapRetry" hidden>Retry startup</button>
+      <pre id="bootstrapDetail" class="boot-detail" hidden></pre>
+    </main>
+    <script type="module" src="/src/bootstrap.ts"></script>
+  </body>
+</html>

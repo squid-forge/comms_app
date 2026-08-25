@@ -1,0 +1,590 @@
+//! Client messaging HTTP handlers: outbound chat, reply-to, delete-for-both,
+//! file-delete-for-both, and file-note attachment.
+//!
+//! Extracted from `web/handlers.rs` so the web layer has room for the delete
+//! flow without growing the handlers module past its size ceiling.
+
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+};
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use tracing::{debug, warn};
+
+use crate::applets;
+use crate::applets::chat::ChatInput;
+use crate::domain::durable_commit::persist_before_commit;
+use crate::domain::state::*;
+use crate::domain::storage::*;
+use crate::server::boot::AppError;
+use crate::support::util::*;
+use crate::transport::peer::send_payload_to_peer;
+use crate::transport::settings_protocol::push_peer_message_locked;
+
+pub(crate) async fn client_message(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionRecord>,
+    Json(input): Json<ChatInput>,
+) -> Result<Json<Value>, AppError> {
+    let body = clean_text(&input.body, 20_000)?;
+    let reply_to = input.reply_to.trim().to_string();
+    if !reply_to.is_empty()
+        && !applets::chat::valid_reference(&reply_to, applets::chat::REPLY_TO_MAX_CHARS)
+    {
+        return Err(AppError::bad_request("invalid chat reply target"));
+    }
+    let client_message_id = input.client_message_id.trim().to_string();
+    if !client_message_id.is_empty()
+        && !applets::chat::valid_reference(&client_message_id, applets::chat::REPLY_TO_MAX_CHARS)
+    {
+        return Err(AppError::bad_request("invalid client message id"));
+    }
+    debug!(message_bytes = body.len(), "client chat send requested");
+    let payload_value = applets::chat::payload_with_reply_and_client_id(
+        body.clone(),
+        if reply_to.is_empty() {
+            None
+        } else {
+            Some(reply_to.as_str())
+        },
+        if client_message_id.is_empty() {
+            None
+        } else {
+            Some(client_message_id.as_str())
+        },
+    );
+    let Json(mut response) = send_payload_to_peer(&state, payload_value.clone()).await?;
+    let delivered_pairing_id = response
+        .get("pairingId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let _mutation_guard = state.persistent_mutation_lock.lock().await;
+    let (candidate, message_entry) = {
+        let inner = state.read_inner();
+        let Some(pairing) = inner.pairings.get(&delivered_pairing_id) else {
+            warn!(pairing_id = %delivered_pairing_id, "peer accepted chat message after the relationship was removed; skipping local history entry");
+            response["persistenceWarning"] =
+                json!("message delivered just before that relationship was removed");
+            return Ok(Json(response));
+        };
+        // Use the envelope id the peer assigned as the local message id so a
+        // later delete-for-both-parties addresses the same message on both
+        // devices. A defensive local token is kept for the (impossible in
+        // practice) case the send response lacks an envelope id.
+        let message_id = response
+            .get("envelopeId")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| token("msg", 18));
+        let entry = PeerMessageEntry {
+            message_id,
+            direction: "sent".to_string(),
+            received_at: format_time(OffsetDateTime::now_utc()),
+            pairing_id: pairing.pairing_id.clone(),
+            from_peer_id: inner.client_identity.client_id.clone(),
+            from_display_name: inner.client_identity.display_name.clone(),
+            payload: payload_value,
+        };
+        let mut candidate = inner.clone();
+        push_peer_message_locked(&mut candidate, entry.clone());
+        (candidate, entry)
+    };
+    let persisted = match persist_before_commit(state.persist_snapshot(&candidate), || {
+        if let Some(messages) = candidate.peer_messages.get(&delivered_pairing_id) {
+            state
+                .write_inner()
+                .peer_messages
+                .insert(delivered_pairing_id.clone(), messages.clone());
+        }
+    })
+    .await
+    {
+        Ok(()) => true,
+        Err(error) => {
+            warn!(error = %error, message_id = %message_entry.message_id, "peer accepted chat message but local history persistence failed");
+            response["persistenceWarning"] =
+                json!("message delivered but local history could not be written");
+            false
+        }
+    };
+    if persisted {
+        state.broadcast(WsEvent {
+            event_type: "peer_message".to_string(),
+            pairing_id: Some(message_entry.pairing_id.clone()),
+            settings: None,
+            message: Some(message_entry.clone()),
+            transfer: None,
+        });
+    }
+    response["message"] = serde_json::to_value(message_entry).unwrap_or(Value::Null);
+    response["persisted"] = json!(persisted);
+    Ok(Json(response))
+}
+
+pub(crate) async fn client_delete_message(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionRecord>,
+    Path(message_id): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let message_id = message_id.trim().to_string();
+    if !applets::chat::valid_reference(&message_id, 160) {
+        return Err(AppError::bad_request("invalid message id"));
+    }
+    let pairing_id = {
+        let inner = state.read_inner();
+        let Some(pairing) = inner.pairing.as_ref() else {
+            return Err(AppError::bad_request(
+                "configure a peer handshake link in Settings first",
+            ));
+        };
+        if !inner.settings.peer.verified {
+            return Err(AppError::forbidden(
+                "verify the active peer identity before deleting peer data",
+            ));
+        }
+        let chat_exists = inner
+            .peer_messages
+            .get(&pairing.pairing_id)
+            .is_some_and(|messages| {
+                messages.iter().any(|message| {
+                    message.message_id == message_id
+                        && message.payload.get("kind").and_then(Value::as_str) == Some("chat")
+                })
+            });
+        if !chat_exists {
+            return Err(AppError::bad_request("chat message was not found"));
+        }
+        pairing.pairing_id.clone()
+    };
+    debug!(message_id = %message_id, "client chat delete requested");
+    // Notify the peer first. On failure the local copy is left intact so the
+    // user can retry; the peer removes its matching copy by the shared id and
+    // the inbound handler is idempotent if the message is already gone.
+    let Json(_delivered) =
+        send_payload_to_peer(&state, applets::chat::delete_payload(message_id.clone())).await?;
+    let _mutation_guard = state.persistent_mutation_lock.lock().await;
+    let (candidate, removed) = {
+        let mut candidate = state.read_inner().clone();
+        let mut removed = None;
+        if let Some(messages) = candidate.peer_messages.get_mut(&pairing_id) {
+            messages.retain(|message| {
+                if message.message_id == message_id {
+                    removed = Some(message.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        (candidate, removed)
+    };
+    let Some(entry) = removed else {
+        return Ok(Json(json!({
+            "deleted": false,
+            "peerDeleted": true,
+            "persistenceWarning": "the peer deleted the message, but the active local conversation changed; the local copy was retained",
+        })));
+    };
+    let persisted = match persist_before_commit(state.persist_snapshot(&candidate), || {
+        let messages = candidate
+            .peer_messages
+            .get(&pairing_id)
+            .cloned()
+            .unwrap_or_default();
+        state
+            .write_inner()
+            .peer_messages
+            .insert(pairing_id.clone(), messages);
+    })
+    .await
+    {
+        Ok(()) => true,
+        Err(error) => {
+            warn!(
+                error = %error,
+                "chat delete accepted but local history persistence failed"
+            );
+            false
+        }
+    };
+    if persisted {
+        state.broadcast(WsEvent {
+            event_type: "message_deleted".to_string(),
+            pairing_id: Some(pairing_id.clone()),
+            settings: None,
+            message: Some(entry),
+            transfer: None,
+        });
+    }
+    let mut response = json!({
+        "deleted": persisted,
+        "peerDeleted": true,
+    });
+    if !persisted {
+        response["persistenceWarning"] = json!(
+            "the peer deleted the message, but this device could not save the deletion; the local copy was retained for retry"
+        );
+    }
+    Ok(Json(response))
+}
+
+/// Delete a file message for both parties. Sends an authenticated
+/// `file_delete` envelope first (so a send failure leaves the local copy intact
+/// for retry), then removes the local `file_offer` message and the receive-cache
+/// copy. The peer applies the same removal on receipt.
+pub(crate) async fn client_delete_file(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionRecord>,
+    Path(transfer_id): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let transfer_id = transfer_id.trim().to_string();
+    if !applets::chat::valid_reference(&transfer_id, applets::chat::FILE_TRANSFER_ID_MAX_CHARS) {
+        return Err(AppError::bad_request("invalid transfer id"));
+    }
+    let pairing_id = {
+        let inner = state.read_inner();
+        let Some(pairing) = inner.pairing.as_ref() else {
+            return Err(AppError::bad_request(
+                "configure a peer handshake link in Settings first",
+            ));
+        };
+        if !inner.settings.peer.verified {
+            return Err(AppError::forbidden(
+                "verify the active peer identity before deleting peer data",
+            ));
+        }
+        let file_offer_exists =
+            inner
+                .peer_messages
+                .get(&pairing.pairing_id)
+                .is_some_and(|messages| {
+                    messages.iter().any(|message| {
+                        message.payload.get("kind").and_then(Value::as_str) == Some("file_offer")
+                            && message.payload.get("transferId").and_then(Value::as_str)
+                                == Some(transfer_id.as_str())
+                    })
+                });
+        if !file_offer_exists {
+            return Err(AppError::bad_request("file offer was not found"));
+        }
+        pairing.pairing_id.clone()
+    };
+    debug!(transfer_id = %transfer_id, "client file delete requested");
+    let Json(_delivered) = send_payload_to_peer(
+        &state,
+        applets::chat::file_delete_payload(transfer_id.clone()),
+    )
+    .await?;
+    let _mutation_guard = state.persistent_mutation_lock.lock().await;
+    let (candidate, cache, removed) = {
+        let inner = state.read_inner();
+        if inner
+            .pairing
+            .as_ref()
+            .is_none_or(|pairing| pairing.pairing_id != pairing_id)
+        {
+            return Err(AppError::bad_request(
+                "active peer changed during file delete",
+            ));
+        }
+        let cache = inner.receive_cache_context();
+        let mut candidate = inner.clone();
+        candidate.outbound_file_transfers.remove(&transfer_id);
+        let mut removed = None;
+        if let Some(messages) = candidate.peer_messages.get_mut(&pairing_id) {
+            messages.retain(|message| {
+                let matches = message.payload.get("kind").and_then(Value::as_str)
+                    == Some("file_offer")
+                    && message.payload.get("transferId").and_then(Value::as_str)
+                        == Some(transfer_id.as_str());
+                if matches {
+                    removed = Some(message.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        (candidate, cache, removed)
+    };
+    let Some(entry) = removed else {
+        return Ok(Json(json!({
+            "deleted": false,
+            "peerDeleted": true,
+            "persistenceWarning": "the peer deleted the file, but the active local conversation changed; the local copy was retained",
+        })));
+    };
+    let mut receive_guard = state.inbound_file_lock.lock().await;
+    let _spool_guard = state.outbound_file_lock.lock().await;
+    let persisted = match persist_before_commit(state.persist_snapshot(&candidate), || {
+        let messages = candidate
+            .peer_messages
+            .get(&pairing_id)
+            .cloned()
+            .unwrap_or_default();
+        let mut inner = state.write_inner();
+        inner.outbound_file_transfers.remove(&transfer_id);
+        inner.peer_messages.insert(pairing_id.clone(), messages);
+    })
+    .await
+    {
+        Ok(()) => true,
+        Err(error) => {
+            warn!(
+                error = %error,
+                "file delete accepted but local history persistence failed"
+            );
+            false
+        }
+    };
+    if !persisted {
+        return Ok(Json(json!({
+            "deleted": false,
+            "peerDeleted": true,
+            "persistenceWarning": "the peer deleted the file, but this device could not save the deletion; the encrypted local copy was retained for retry",
+        })));
+    }
+
+    let mut cache_cleanup_failed = false;
+    if let Some(file_dir) = state.file_dir.as_ref().map(|path| path.as_path()) {
+        // Both removals are idempotent. A cleanup failure is reported without
+        // rolling back the already durable, peer-accepted history mutation.
+        if let Err(error) = applets::file_transfer::remove_receive_cache_transfer(
+            Some(file_dir),
+            &transfer_id,
+            &cache,
+        )
+        .await
+        {
+            warn!(error = ?error, transfer_id = %transfer_id, "deleted file receive-cache cleanup failed");
+            cache_cleanup_failed = true;
+        } else {
+            receive_guard.remove(&transfer_id);
+        }
+        if let Err(error) =
+            applets::file_transfer::remove_outbound_spool(Some(file_dir), &cache, &transfer_id)
+                .await
+        {
+            warn!(error = ?error, transfer_id = %transfer_id, "deleted file outbound-spool cleanup failed");
+            cache_cleanup_failed = true;
+        }
+    } else {
+        receive_guard.remove(&transfer_id);
+    }
+    drop(receive_guard);
+    state.broadcast(WsEvent {
+        event_type: "message_deleted".to_string(),
+        pairing_id: Some(pairing_id.clone()),
+        settings: None,
+        message: Some(entry),
+        transfer: None,
+    });
+    let mut response = json!({
+        "deleted": true,
+        "peerDeleted": true,
+    });
+    if cache_cleanup_failed {
+        response["persistenceWarning"] = json!(
+            "file history was deleted for both peers, but encrypted local cache cleanup needs attention"
+        );
+    }
+    Ok(Json(response))
+}
+
+/// Clear only this device's app-owned content for the active conversation.
+/// Pairing material, verification, contacts, and local browser sessions remain.
+pub(crate) async fn client_clear_local_conversation(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionRecord>,
+) -> Result<Json<Value>, AppError> {
+    let pairing_id = state
+        .read_inner()
+        .pairing
+        .as_ref()
+        .map(|pairing| pairing.pairing_id.clone())
+        .ok_or_else(|| AppError::bad_request("no active conversation to clear"))?;
+    crate::transport::payload::clear_active_conversation(&state, &pairing_id, None, false).await?;
+    Ok(Json(json!({
+        "cleared": true,
+        "scope": "local",
+        "pairingRetained": true,
+    })))
+}
+
+/// Send an authenticated clear control first, then apply the same wipe locally.
+/// A transport failure leaves the local copy intact so the user can retry and
+/// know that "both devices" was not falsely reported.
+pub(crate) async fn client_clear_conversation_both(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionRecord>,
+) -> Result<Json<Value>, AppError> {
+    let pairing_id = {
+        let inner = state.read_inner();
+        let pairing = inner
+            .pairing
+            .as_ref()
+            .ok_or_else(|| AppError::bad_request("no active conversation to clear"))?;
+        if !inner.settings.peer.verified {
+            return Err(AppError::forbidden(
+                "verify the active peer identity before clearing peer data",
+            ));
+        }
+        pairing.pairing_id.clone()
+    };
+    let Json(_delivered) =
+        send_payload_to_peer(&state, applets::chat::conversation_clear_payload()).await?;
+    let persistence_warning = match crate::transport::payload::clear_active_conversation(
+        &state,
+        &pairing_id,
+        None,
+        true,
+    )
+    .await
+    {
+        Ok(_) => None,
+        Err(error) => {
+            warn!(error = %error.message, "peer cleared conversation but local durable clear failed");
+            Some("peer cleared the conversation, but this device could not save the local clear")
+        }
+    };
+    let mut response = json!({
+        "cleared": persistence_warning.is_none(),
+        "peerCleared": true,
+        "scope": "both",
+        "pairingRetained": true,
+    });
+    if let Some(warning) = persistence_warning {
+        response["persistenceWarning"] = json!(warning);
+    }
+    Ok(Json(response))
+}
+
+/// Attach or update a note on a sent file. Sends an authenticated
+/// `file_note` envelope first, then updates the local `file_offer` payload's
+/// `caption` field so the note renders inline under the file bubble for both
+/// users.
+pub(crate) async fn client_attach_file_note(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionRecord>,
+    Path(transfer_id): Path<String>,
+    Json(input): Json<FileNoteRequest>,
+) -> Result<Json<Value>, AppError> {
+    let transfer_id = transfer_id.trim().to_string();
+    if !applets::chat::valid_reference(&transfer_id, applets::chat::FILE_TRANSFER_ID_MAX_CHARS) {
+        return Err(AppError::bad_request("invalid transfer id"));
+    }
+    let note = clean_text(&input.note, applets::chat::FILE_NOTE_MAX_CHARS)?;
+    let pairing_id = {
+        let inner = state.read_inner();
+        let Some(pairing) = inner.pairing.as_ref() else {
+            return Err(AppError::bad_request(
+                "configure a peer handshake link in Settings first",
+            ));
+        };
+        if !inner.settings.peer.verified {
+            return Err(AppError::forbidden(
+                "verify the active peer identity before attaching a peer note",
+            ));
+        }
+        let sent_offer_exists =
+            inner
+                .peer_messages
+                .get(&pairing.pairing_id)
+                .is_some_and(|messages| {
+                    messages.iter().any(|message| {
+                        message.direction == "sent"
+                            && message.payload.get("kind").and_then(Value::as_str)
+                                == Some("file_offer")
+                            && message.payload.get("transferId").and_then(Value::as_str)
+                                == Some(transfer_id.as_str())
+                    })
+                });
+        if !sent_offer_exists {
+            return Err(AppError::bad_request("sent file offer was not found"));
+        }
+        pairing.pairing_id.clone()
+    };
+    debug!(transfer_id = %transfer_id, note_bytes = note.len(), "client file note requested");
+    let Json(_delivered) = send_payload_to_peer(
+        &state,
+        applets::chat::file_note_payload(transfer_id.clone(), note.clone()),
+    )
+    .await?;
+    let _mutation_guard = state.persistent_mutation_lock.lock().await;
+    let (candidate, updated) = {
+        let mut candidate = state.read_inner().clone();
+        let mut updated = None;
+        if let Some(messages) = candidate.peer_messages.get_mut(&pairing_id) {
+            for message in messages.iter_mut() {
+                let matches = message.payload.get("kind").and_then(Value::as_str)
+                    == Some("file_offer")
+                    && message.direction == "sent"
+                    && message.payload.get("transferId").and_then(Value::as_str)
+                        == Some(transfer_id.as_str());
+                if matches {
+                    message.payload["caption"] = json!(note.clone());
+                    updated = Some(message.clone());
+                    break;
+                }
+            }
+        }
+        (candidate, updated)
+    };
+    let Some(entry) = updated else {
+        return Ok(Json(json!({
+            "attached": false,
+            "peerAttached": true,
+            "persistenceWarning": "the peer updated the note, but the active local conversation changed; the local copy was retained",
+        })));
+    };
+    let persisted = match persist_before_commit(state.persist_snapshot(&candidate), || {
+        let messages = candidate
+            .peer_messages
+            .get(&pairing_id)
+            .cloned()
+            .unwrap_or_default();
+        state
+            .write_inner()
+            .peer_messages
+            .insert(pairing_id.clone(), messages);
+    })
+    .await
+    {
+        Ok(()) => true,
+        Err(error) => {
+            warn!(
+                error = %error,
+                "file note accepted but local history persistence failed"
+            );
+            false
+        }
+    };
+    if persisted {
+        state.broadcast(WsEvent {
+            event_type: "peer_message".to_string(),
+            pairing_id: Some(pairing_id.clone()),
+            settings: None,
+            message: Some(entry),
+            transfer: None,
+        });
+    }
+    let mut response = json!({
+        "attached": persisted,
+        "peerAttached": true,
+    });
+    if !persisted {
+        response["persistenceWarning"] = json!(
+            "the peer updated the file note, but this device could not save it; the local note was retained for retry"
+        );
+    }
+    Ok(Json(response))
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FileNoteRequest {
+    pub note: String,
+}

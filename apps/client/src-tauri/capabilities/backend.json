@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "authenticated-backend",
+  "description": "Authenticated Android loopback UI access to backend lifecycle commands.",
+  "local": false,
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": ["allow-platform-info", "allow-issue-bootstrap"]
+}

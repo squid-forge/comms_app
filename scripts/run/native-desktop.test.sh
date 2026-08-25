@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+repo_source="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+desktop_test_root="$(mktemp -d -t comms-desktop-browser-test.XXXXXXXX)"
+cleanup() {
+  [[ "$desktop_test_root" == /tmp/comms-desktop-browser-test.* ]] || return 1
+  rm -rf -- "$desktop_test_root"
+}
+trap cleanup EXIT
+
+# shellcheck source=scripts/run/native-desktop.sh
+source "$repo_source/scripts/run/native-desktop.sh"
+
+CARGO_TARGET_DIR=/tmp/comms-desktop-browser-target
+tauri_app_dir="$repo_source/apps/client"
+[[ "$(desktop_backend_profile)" == debug ]]
+[[ "$(COMMS_APP_NATIVE_PROFILE=release desktop_backend_profile)" == release ]]
+if COMMS_APP_NATIVE_PROFILE=unexpected desktop_backend_profile >/dev/null 2>&1; then
+  echo "Invalid desktop backend profile was accepted." >&2
+  exit 1
+fi
+[[ "$(desktop_backend_binary debug)" == "$CARGO_TARGET_DIR/debug/secure-comms-backend" ]]
+
+events=()
+build_web() { events+=(build-web); }
+cargo() { events+=("cargo:$*"); }
+build_desktop_backend debug
+[[ "${events[*]}" == "build-web cargo:build --locked -p secure-comms-backend" ]]
+events=()
+build_desktop_backend release
+[[ "${events[*]}" == "build-web cargo:build --locked --release -p secure-comms-backend" ]]
+
+if launch_desktop_browser_instances 3 >/dev/null 2>&1; then
+  echo "Invalid desktop instance count was accepted." >&2
+  exit 1
+fi
+
+comms_state_root="$desktop_test_root/state"
+expected_data="$comms_state_root/desktop-peer-a"
+[[ "$(prepare_desktop_profile_dir desktop-peer-a)" == "$expected_data" ]]
+[[ -d "$expected_data" ]]
+mkdir -p -- "$desktop_test_root/redirect-target"
+ln -s -- "$desktop_test_root/redirect-target" "$comms_state_root/desktop-peer-b"
+if prepare_desktop_profile_dir desktop-peer-b >/dev/null 2>&1; then
+  echo "Linked desktop peer profile was accepted." >&2
+  exit 1
+fi
+
+echo "Native Rust browser launch policy tests passed."

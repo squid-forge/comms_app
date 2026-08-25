@@ -1,0 +1,86 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #edf3fb;
+  font:
+    15px/1.5 Inter,
+    system-ui,
+    sans-serif;
+  background:
+    radial-gradient(
+      circle at top left,
+      rgba(116, 184, 255, 0.16),
+      transparent 30%
+    ),
+    radial-gradient(
+      circle at 85% 20%,
+      rgba(143, 125, 255, 0.14),
+      transparent 26%
+    ),
+    linear-gradient(180deg, #081018 0%, #0b1320 100%);
+}
+
+.boot {
+  width: min(420px, 100%);
+  padding: 24px 26px;
+  border: 1px solid rgba(145, 160, 180, 0.16);
+  border-radius: 24px;
+  background: rgba(13, 19, 31, 0.88);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+
+.boot strong {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 1.15rem;
+}
+
+.boot p {
+  margin: 0;
+  color: #90a3bc;
+}
+
+.boot button {
+  min-height: 44px;
+  margin-top: 18px;
+  padding: 8px 16px;
+  border: 1px solid rgba(105, 183, 255, 0.45);
+  border-radius: 10px;
+  color: #081018;
+  background: #69b7ff;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.boot button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.boot-detail {
+  max-height: 40vh;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid rgba(145, 160, 180, 0.16);
+  border-radius: 10px;
+  color: #ffb4b4;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font:
+    12px/1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}

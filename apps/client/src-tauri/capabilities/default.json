@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Bundled startup page access to the embedded backend lifecycle only.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-platform-info", "allow-issue-bootstrap"]
+}

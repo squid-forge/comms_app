@@ -1,0 +1,67 @@
+import { api } from "../lib/api.js";
+import { bytesToBase64Url } from "../lib/base64.js";
+import {
+  MAX_MEDIA_PACKET_ID_CHARS,
+  MAX_PACKET_CHUNKS,
+} from "../lib/mediaProtocol.js";
+
+interface SendMediaBlobOptions {
+  blob: Blob;
+  capturedAtMs: number;
+  durationMs: number;
+  mediaEpoch: number;
+  mimeType: string;
+  packetBatch: number;
+  packetBytes: number;
+  sequence: number;
+  sessionId: string;
+  standalone: boolean;
+}
+
+export async function sendMediaBlob(options: SendMediaBlobOptions) {
+  const bytes = new Uint8Array(await options.blob.arrayBuffer());
+  const packetId = buildMediaPacketId(
+    options.sessionId,
+    options.mediaEpoch,
+    options.sequence,
+  );
+  const chunkCount = Math.ceil(bytes.length / options.packetBytes);
+  if (chunkCount > MAX_PACKET_CHUNKS)
+    throw new Error("recorded media slice exceeds the transport packet limit");
+  const packets = Array.from({ length: chunkCount }, (_, chunkIndex) => ({
+    version: 1,
+    sessionId: options.sessionId,
+    mediaEpoch: options.mediaEpoch,
+    stream: "muxed",
+    packetId,
+    sequence: options.sequence,
+    chunkIndex,
+    chunkCount,
+    timestampMs: options.capturedAtMs,
+    durationMs: options.durationMs,
+    mimeType: options.mimeType,
+    standalone: options.standalone,
+    dataBase64: bytesToBase64Url(
+      bytes.slice(
+        chunkIndex * options.packetBytes,
+        (chunkIndex + 1) * options.packetBytes,
+      ),
+    ),
+  }));
+  for (let index = 0; index < packets.length; index += options.packetBatch)
+    await api.mediaPacketBatch(
+      packets.slice(index, index + options.packetBatch),
+    );
+}
+
+function buildMediaPacketId(
+  sessionId: string,
+  mediaEpoch: number,
+  sequence: number,
+): string {
+  const literal = `pkt-${sessionId}-${mediaEpoch}-${sequence}`;
+  if (literal.length <= MAX_MEDIA_PACKET_ID_CHARS) return literal;
+  const suffix = `-${mediaEpoch}-${sequence}`;
+  const maxSession = MAX_MEDIA_PACKET_ID_CHARS - "pkt-".length - suffix.length;
+  return `pkt-${sessionId.slice(0, maxSession > 0 ? maxSession : 1)}${suffix}`;
+}

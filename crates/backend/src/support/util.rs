@@ -1,0 +1,293 @@
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use std::{
+    fs::OpenOptions,
+    io::{self, Write as IoWrite},
+    net::{Ipv4Addr, SocketAddr},
+    path::Path as FsPath,
+};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+
+pub(crate) fn safe_file_label(value: &str) -> String {
+    let mut label = String::new();
+    let mut last_dash = false;
+    for character in value.trim().chars() {
+        let next = if character.is_ascii_alphanumeric() {
+            character.to_ascii_lowercase()
+        } else if matches!(character, '-' | '_' | '.') {
+            character
+        } else {
+            '-'
+        };
+        if next == '-' {
+            if last_dash {
+                continue;
+            }
+            last_dash = true;
+        } else {
+            last_dash = false;
+        }
+        label.push(next);
+        if label.len() >= 96 {
+            break;
+        }
+    }
+
+    let label = label.trim_matches(['-', '.', '_']).to_string();
+    if label.is_empty() {
+        "instance".to_string()
+    } else {
+        label
+    }
+}
+
+pub(crate) fn token(prefix: &str, approx_bytes: usize) -> String {
+    let mut raw = vec![0u8; approx_bytes];
+    fill_random(&mut raw);
+    format!("{prefix}_{}", URL_SAFE_NO_PAD.encode(&raw))
+}
+
+pub(crate) fn scoped_cookie_name(prefix: &str, instance_id: &str) -> String {
+    let suffix = instance_id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(12)
+        .collect::<String>();
+    format!(
+        "{prefix}_{}",
+        if suffix.is_empty() {
+            "instance"
+        } else {
+            &suffix
+        }
+    )
+}
+
+pub(crate) fn secure_create_dir_all(path: &FsPath) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let mut builder = std::fs::DirBuilder::new();
+        // Create with 0o700 from the start so the directory is never briefly
+        // world-readable between create and chmod (no chmod-after-create window).
+        builder.recursive(true).mode(0o700);
+        builder.create(path)?;
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(path)?;
+    }
+    secure_dir_permissions(path)
+}
+
+pub(crate) fn secure_write_file(path: &FsPath, body: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        secure_create_dir_all(parent)?;
+    }
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(body)?;
+    file.sync_all()?;
+    secure_file_permissions(path)
+}
+
+pub(crate) fn secure_write_file_atomic(path: &FsPath, body: &[u8]) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "file path has no parent"))?;
+    secure_create_dir_all(parent)?;
+    let file_name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("secure-state");
+    let temporary = parent.join(format!(".{file_name}.{}.tmp", random_id("write")));
+    let write_result = secure_write_file(&temporary, body);
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    if let Err(error) = secure_commit_file_atomic(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(crate) fn secure_commit_file_atomic(temporary: &FsPath, path: &FsPath) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "file path has no parent"))?;
+    if temporary.parent() != Some(parent) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "temporary file must be beside its destination",
+        ));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("secure-state");
+    replace_file(temporary, path, parent, file_name)?;
+    secure_file_permissions(path)?;
+    if let Ok(directory) = std::fs::File::open(parent) {
+        let _ = directory.sync_all();
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn replace_file(
+    temporary: &FsPath,
+    path: &FsPath,
+    _parent: &FsPath,
+    _file_name: &str,
+) -> io::Result<()> {
+    std::fs::rename(temporary, path)
+}
+
+#[cfg(windows)]
+fn replace_file(
+    temporary: &FsPath,
+    path: &FsPath,
+    parent: &FsPath,
+    file_name: &str,
+) -> io::Result<()> {
+    let backup = parent.join(format!(".{file_name}.backup"));
+    if backup.exists() {
+        std::fs::remove_file(&backup)?;
+    }
+    let had_previous = path.exists();
+    if had_previous {
+        std::fs::rename(path, &backup)?;
+    }
+    match std::fs::rename(temporary, path) {
+        Ok(()) => {
+            if had_previous {
+                std::fs::remove_file(backup)?;
+            }
+            Ok(())
+        }
+        Err(error) => {
+            if had_previous {
+                let _ = std::fs::rename(backup, path);
+            }
+            Err(error)
+        }
+    }
+}
+
+#[cfg(unix)]
+fn secure_dir_permissions(path: &FsPath) -> io::Result<()> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn secure_dir_permissions(_path: &FsPath) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn secure_file_permissions(path: &FsPath) -> io::Result<()> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(not(unix))]
+fn secure_file_permissions(_path: &FsPath) -> io::Result<()> {
+    Ok(())
+}
+
+pub(crate) fn random_key_32() -> [u8; 32] {
+    let mut output = [0u8; 32];
+    fill_random(&mut output);
+    output
+}
+
+pub(crate) fn now() -> String {
+    format_time(OffsetDateTime::now_utc())
+}
+
+pub(crate) fn b64(bytes: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub(crate) fn unb64(value: &str) -> Result<Vec<u8>, String> {
+    URL_SAFE_NO_PAD
+        .decode(value.as_bytes())
+        .map_err(|_| "invalid base64url value".to_string())
+}
+
+pub(crate) fn random_nonce() -> [u8; 12] {
+    let mut nonce = [0u8; 12];
+    fill_random(&mut nonce);
+    nonce
+}
+
+pub(crate) fn random_id(prefix: &str) -> String {
+    let mut bytes = [0u8; 16];
+    fill_random(&mut bytes);
+    format!("{prefix}-{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn fill_random(bytes: &mut [u8]) {
+    if getrandom::fill(bytes).is_err() {
+        // Continuing without operating-system randomness would compromise every
+        // generated session, pairing, nonce, and storage key. This is a fatal
+        // process invariant, so terminate without attempting a weak fallback.
+        tracing::error!("operating-system randomness is unavailable");
+        std::process::abort();
+    }
+}
+
+pub(crate) fn capped(value: &str, max_chars: usize) -> String {
+    value.trim().chars().take(max_chars).collect()
+}
+
+pub(crate) fn random_display_name(instance_id: &str) -> String {
+    let adjectives = [
+        "North", "Bright", "Quiet", "Local", "Rapid", "Clear", "Signal", "Private",
+    ];
+    let nouns = [
+        "Node", "Share", "Client", "Desk", "Relay", "Screen", "Stream", "Peer",
+    ];
+    let seed = instance_id
+        .bytes()
+        .fold(0usize, |total, byte| total + byte as usize);
+    let suffix = instance_id
+        .rsplit('_')
+        .next()
+        .unwrap_or(instance_id)
+        .chars()
+        .take(4)
+        .collect::<String>();
+    format!(
+        "{} {} {}",
+        adjectives[seed % adjectives.len()],
+        nouns[(seed >> 3) % nouns.len()],
+        suffix
+    )
+}
+
+pub(crate) fn format_time(value: OffsetDateTime) -> String {
+    value
+        .format(&Rfc3339)
+        .unwrap_or_else(|_| value.unix_timestamp().to_string())
+}
+
+pub(crate) fn server_urls(bind_addr: SocketAddr) -> Vec<String> {
+    if !bind_addr.ip().is_unspecified() {
+        return vec![format!("http://{}", bind_addr)];
+    }
+
+    vec![format!(
+        "http://{}:{}",
+        Ipv4Addr::LOCALHOST,
+        bind_addr.port()
+    )]
+}

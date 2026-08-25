@@ -1,0 +1,54 @@
+import { storeSessionProof } from "./sessionProof.ts";
+
+export interface BootstrapGrant {
+  grant: string;
+  runtime: "browser" | "tauri-android";
+}
+
+export function parseBootstrapFragment(hash: string): BootstrapGrant | null {
+  const params = new URLSearchParams(
+    hash.startsWith("#") ? hash.slice(1) : hash,
+  );
+  const keys = [...params.keys()].sort();
+  if (keys.join(",") !== "grant,runtime") return null;
+  const grant = params.get("grant") || "";
+  const runtime = params.get("runtime") || "";
+  if (!/^bootstrap_[A-Za-z0-9_-]{32,256}$/.test(grant)) return null;
+  if (!["browser", "tauri-android"].includes(runtime)) return null;
+  return { grant, runtime: runtime as BootstrapGrant["runtime"] };
+}
+
+export async function exchangeBootstrapSession(): Promise<void> {
+  if (window.location.pathname !== "/bootstrap") return;
+  const bootstrap = parseBootstrapFragment(window.location.hash);
+  if (!bootstrap)
+    throw new Error("This bootstrap link is missing, expired, or malformed.");
+
+  // Remove the grant from visible history before making the exchange. URL
+  // fragments are not sent to the server or in Referer headers.
+  window.history.replaceState(null, "", "/bootstrap");
+  const response = await fetch("/auth/exchange", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    headers: {
+      "content-type": "application/json",
+      "x-secure-comms-bootstrap": "1",
+    },
+    body: JSON.stringify(bootstrap),
+  });
+  if (!response.ok) {
+    throw new Error("This bootstrap link has expired or was already used.");
+  }
+  const payload: unknown = await response.json().catch(() => null);
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    !("requestProof" in payload) ||
+    !storeSessionProof(payload.requestProof)
+  ) {
+    throw new Error("The local service returned an invalid session proof.");
+  }
+  window.history.replaceState(null, "", "/app");
+}
