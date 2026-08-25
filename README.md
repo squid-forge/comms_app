@@ -93,9 +93,9 @@ On desktop, the standalone Rust process owns the local API and opens the Svelte
 UI in the system browser. On Android, Tauri packages the UI, starts the same
 backend in-process, and exposes a narrow allowlisted platform bridge. Both paths
 exchange a one-use runtime-bound bootstrap grant for an HttpOnly session,
-per-tab request proof, and one-use WebSocket tickets. Browser credentials rotate
-every six hours while preserving the logical session and its fixed 30-day
-absolute lifetime.
+per-tab request proof, and one-use WebSocket tickets. The bearer cookie is
+SameSite=Strict. Browser credentials rotate every six hours while preserving the
+logical session and its fixed 30-day absolute lifetime.
 
 The product retains multiple encrypted peer relationships and accepts inbound
 chat from every verified contact. One selected conversation owns outbound
@@ -113,6 +113,8 @@ message server. iOS, groups, and multi-device synchronization are not supported.
 - Bootstrap grants, request proofs, tickets, Host/Origin markers, CSP, route and
   body bounds, replay windows, quotas, and peer admission are enforced before
   expensive work.
+- UI assets are integrity-checked and snapshotted at service startup. Requests
+  use the verified in-memory copy rather than reopening mutable files.
 - Desktop has no native IPC surface; the Rust launcher validates the exact
   loopback bootstrap shape and starts the OS browser without invoking a shell.
 - Android Tauri remote IPC is limited to `127.0.0.1`, the main window, exact

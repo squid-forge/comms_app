@@ -154,6 +154,35 @@ test("mobile drawers trap focus, close with Escape, and restore their trigger", 
   await expect(settings).toBeFocused();
 });
 
+test("mobile settings remain above the backdrop and every group expands", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto("/visual/ui-preview.html?panel=settings");
+  const drawer = page.getByRole("dialog", { name: "Settings" });
+  await expect(drawer).toBeVisible();
+
+  expect(
+    await drawer.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const top = document.elementFromPoint(
+        bounds.left + bounds.width / 2,
+        bounds.top + bounds.height / 2,
+      );
+      return Boolean(top && element.contains(top));
+    }),
+  ).toBe(true);
+
+  const appearance = drawer.locator("summary").filter({
+    hasText: "Color and scale",
+  });
+  await appearance.click();
+  await expect(
+    drawer.getByRole("slider", { name: "Interface size" }),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
 test("desktop side panels stay aligned with the message workspace", async ({
   page,
 }) => {

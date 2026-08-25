@@ -10,6 +10,7 @@ use axum::{
     response::Response,
 };
 use futures_util::stream;
+use serde::Serialize;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use tokio::io::AsyncReadExt;
@@ -390,7 +391,7 @@ pub(crate) async fn file_remove(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
     Path(transfer_id): Path<String>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<FileRemoveResponse>, AppError> {
     require_valid_transfer_id(&transfer_id)?;
     let mut receive_guard = state.inbound_file_lock.lock().await;
     let _spool_guard = state.outbound_file_lock.lock().await;
@@ -414,7 +415,17 @@ pub(crate) async fn file_remove(
         .outbound_file_transfers
         .remove(&transfer_id);
     receive_guard.remove(&transfer_id);
-    Ok(Json(json!({ "removed": true, "transferId": transfer_id })))
+    Ok(Json(FileRemoveResponse {
+        removed: true,
+        transfer_id,
+    }))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FileRemoveResponse {
+    removed: bool,
+    transfer_id: String,
 }
 
 /// Reject path-supplied transfer IDs early, before any cache or filesystem work.

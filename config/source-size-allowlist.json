@@ -12,9 +12,9 @@
     "reviewBy": "2026-09-30"
   },
   "crates/backend/src/applets/file_transfer.rs": {
-    "maxLines": 1750,
+    "maxLines": 1200,
     "owner": "backend-files",
-    "splitPlan": "Separate receive-cache encryption, manifests, transfer assembly, and export.",
+    "splitPlan": "Receive-cache encryption and manifests are extracted; separate transfer assembly from cache discovery next.",
     "reviewBy": "2026-10-31"
   },
   "run.sh": {

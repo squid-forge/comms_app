@@ -2,24 +2,34 @@ use axum::{
     Extension, Json,
     extract::{Path, State},
 };
-use serde_json::{Value, json};
+use serde::Serialize;
 use tracing::{debug, info, warn};
 
 use crate::domain::state::*;
-use crate::domain::storage::{clean_text, file_settings};
+use crate::domain::storage::clean_text;
 use crate::server::boot::*;
 use crate::support::util::*;
 use crate::transport::settings_protocol::*;
 use crate::web::handlers::clear_receive_cache;
 
-pub(crate) async fn health() -> Json<Value> {
-    Json(json!({ "ok": true }))
+#[derive(Debug, Serialize)]
+pub(crate) struct HealthResponse {
+    ok: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ForgetResponse {
+    forgotten: bool,
+}
+
+pub(crate) async fn health() -> Json<HealthResponse> {
+    Json(HealthResponse { ok: true })
 }
 
 pub(crate) async fn client_forget(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<ForgetResponse>, AppError> {
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
     let mut candidate = {
         let mut candidate = state.read_inner().clone();
@@ -57,9 +67,7 @@ pub(crate) async fn client_forget(
     if let Err(error) = clear_receive_cache(&state, &mut receive_guard) {
         warn!(error = %error.message, "forgotten receive-cache generations could not be garbage-collected");
     }
-    Ok(Json(json!({
-        "forgotten": true,
-    })))
+    Ok(Json(ForgetResponse { forgotten: true }))
 }
 
 pub(crate) async fn client_handshake_link(
@@ -350,7 +358,7 @@ pub(crate) async fn client_remove_relationship(
 pub(crate) async fn rotate_invite_key(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<BootstrapResponse>, AppError> {
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
     let (mut candidate, settings, cache, event) = {
         let mut candidate = state.read_inner().clone();
@@ -381,9 +389,5 @@ pub(crate) async fn rotate_invite_key(
     }
     state.broadcast(event);
 
-    Ok(Json(json!({
-        "settings": settings,
-        "files": file_settings(&state, &cache),
-        "protocol": protocol_config(),
-    })))
+    Ok(Json(bootstrap_response(&state, settings, &cache)))
 }

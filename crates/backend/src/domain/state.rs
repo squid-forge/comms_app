@@ -91,7 +91,7 @@ pub(crate) struct AppState {
     inner: Arc<RwLock<InnerState>>,
     pub(crate) events: broadcast::Sender<WsEvent>,
     pub(crate) public_dir: Arc<PathBuf>,
-    public_asset_hashes: Arc<HashMap<PathBuf, [u8; 32]>>,
+    public_assets: Arc<HashMap<PathBuf, Vec<u8>>>,
     pub(crate) file_dir: Option<Arc<PathBuf>>,
     pub(crate) capsule: CapsuleTransport,
     bootstrap_grants: Arc<StdMutex<BootstrapGrantStore>>,
@@ -132,7 +132,7 @@ impl BootstrapGrantIssuer {
 
 impl AppState {
     pub(crate) async fn new(options: CliOptions) -> Result<Self> {
-        let public_asset_hashes = Arc::new(build_public_asset_manifest(
+        let public_assets = Arc::new(build_public_asset_cache(
             &options.public_dir,
             options.public_asset_hashes.as_ref(),
         )?);
@@ -196,7 +196,7 @@ impl AppState {
             inner: Arc::new(RwLock::new(inner)),
             events,
             public_dir: Arc::new(options.public_dir),
-            public_asset_hashes,
+            public_assets,
             file_dir: options.file_dir.map(Arc::new),
             capsule,
             bootstrap_grants: Arc::new(StdMutex::new(BootstrapGrantStore::new())),
@@ -228,25 +228,16 @@ impl AppState {
     }
 
     pub(crate) async fn read_public_asset(&self, path: &Path) -> io::Result<Vec<u8>> {
+        if let Some(bytes) = self.public_assets.get(path) {
+            return Ok(bytes.clone());
+        }
         let canonical = tokio::fs::canonicalize(path).await?;
-        let expected = self.public_asset_hashes.get(&canonical).ok_or_else(|| {
+        self.public_assets.get(&canonical).cloned().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "public asset was not present in the startup integrity manifest",
+                "public asset was not present in the verified startup cache",
             )
-        })?;
-        let bytes = tokio::fs::read(&canonical).await?;
-        let actual = Sha256::digest(&bytes);
-        if !bool::from(subtle::ConstantTimeEq::ct_eq(
-            expected.as_slice(),
-            actual.as_slice(),
-        )) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "public asset failed its startup integrity check",
-            ));
-        }
-        Ok(bytes)
+        })
     }
 
     pub(crate) fn boot_summary(&self, bind_addr: SocketAddr) -> BootSummary {
@@ -448,14 +439,14 @@ impl AppState {
     }
 }
 
-fn build_public_asset_manifest(
+fn build_public_asset_cache(
     public_dir: &Path,
     expected_hashes: Option<&HashMap<String, [u8; 32]>>,
-) -> Result<HashMap<PathBuf, [u8; 32]>> {
+) -> Result<HashMap<PathBuf, Vec<u8>>> {
     fn visit(
         directory: &Path,
         canonical_root: &Path,
-        manifest: &mut HashMap<PathBuf, [u8; 32]>,
+        assets: &mut HashMap<PathBuf, Vec<u8>>,
     ) -> Result<()> {
         for entry in std::fs::read_dir(directory).with_context(|| {
             format!("failed to inspect public assets in {}", directory.display())
@@ -471,7 +462,7 @@ fn build_public_asset_manifest(
                 );
             }
             if metadata.is_dir() {
-                visit(&path, canonical_root, manifest)?;
+                visit(&path, canonical_root, assets)?;
                 continue;
             }
             if !metadata.is_file() {
@@ -484,7 +475,7 @@ fn build_public_asset_manifest(
             }
             let bytes = std::fs::read(&canonical)
                 .with_context(|| format!("failed to read public asset {}", path.display()))?;
-            manifest.insert(canonical, Sha256::digest(bytes).into());
+            assets.insert(canonical, bytes);
         }
         Ok(())
     }
@@ -495,7 +486,7 @@ fn build_public_asset_manifest(
             public_dir.display()
         )
     })?;
-    let mut manifest = HashMap::new();
+    let mut assets = HashMap::new();
     if let Some(expected_hashes) = expected_hashes {
         for (relative, expected) in expected_hashes {
             let relative_path = Path::new(relative);
@@ -523,7 +514,8 @@ fn build_public_asset_manifest(
                     path.display()
                 );
             }
-            let actual: [u8; 32] = Sha256::digest(std::fs::read(&canonical)?).into();
+            let bytes = std::fs::read(&canonical)?;
+            let actual: [u8; 32] = Sha256::digest(&bytes).into();
             if !bool::from(subtle::ConstantTimeEq::ct_eq(
                 expected.as_slice(),
                 actual.as_slice(),
@@ -533,12 +525,12 @@ fn build_public_asset_manifest(
                     path.display()
                 );
             }
-            manifest.insert(canonical, *expected);
+            assets.insert(canonical, bytes);
         }
     } else {
-        visit(&canonical_root, &canonical_root, &mut manifest)?;
+        visit(&canonical_root, &canonical_root, &mut assets)?;
     }
-    Ok(manifest)
+    Ok(assets)
 }
 
 fn read_state_lock<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
@@ -682,3 +674,7 @@ mod state_session_tests;
 #[cfg(test)]
 #[path = "state_persistence_tests.rs"]
 mod persistence_tests;
+
+#[cfg(test)]
+#[path = "state_asset_tests.rs"]
+mod asset_tests;

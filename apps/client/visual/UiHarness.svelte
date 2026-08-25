@@ -11,6 +11,7 @@
 
   const requestedTheme = new URLSearchParams(location.search).get("theme");
   const requestedScale = new URLSearchParams(location.search).get("scale");
+  const requestedPanel = new URLSearchParams(location.search).get("panel");
   const showStream = new URLSearchParams(location.search).get("stream") === "1";
   let themeMode: ThemeMode = [
     "dark",
@@ -24,7 +25,7 @@
     ? (requestedTheme as ThemeMode)
     : "dark";
   let contactsOpen = false;
-  let settingsOpen = false;
+  let settingsOpen = requestedPanel === "settings";
   let accent: Accent = "blue";
   let contrastMode: ContrastMode = "standard";
   let uiScale: UiScale = [

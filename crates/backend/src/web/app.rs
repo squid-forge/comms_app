@@ -203,7 +203,7 @@ fn session_cookie_header(name: &str, value: &str, max_age_seconds: i64) -> Strin
     // `Secure` is intentionally absent while this listener is loopback HTTP.
     // The cookie is one session bearer, scoped by instance name; bootstrap
     // grants are consumed and are never copied into a second cookie.
-    format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_seconds}")
+    format!("{name}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_seconds}")
 }
 
 #[cfg(test)]
@@ -216,7 +216,7 @@ mod tests {
         let name = scoped_cookie_name("sc_session", "osi_peer_a");
         assert_eq!(
             session_cookie_header(&name, "expected", SESSION_TTL_SECONDS),
-            "sc_session_osipeera=expected; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+            "sc_session_osipeera=expected; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000"
         );
     }
 

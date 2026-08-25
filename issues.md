@@ -33,20 +33,25 @@ remain in version control.
   credential-store, keystore, backup, low-disk, restart, and recovery matrices.
 - **OPEN-006 · Medium · In progress — Maintainability and dependencies.** Four
   large modules remain allowlisted after splitting domain state, web handlers,
-  settings components, and global styles into focused owners. Rust
-  fuzz/coverage, TypeScript 7 support, and 18 warning-class GTK/glib transitive
-  advisories in the Android Tauri dependency graph remain unresolved. Exit:
-  complete the four dated split plans without raising ceilings, add Rust
+  settings components, and global styles into focused owners. Receive-cache
+  cryptography/manifests are now separate and the file-transfer ceiling fell
+  from 1,750 to 1,200 lines; runtime security tests are also separately owned.
+  Rust fuzz/coverage, TypeScript 7 support, and 18 warning-class GTK/glib
+  transitive advisories in the Android Tauri dependency graph remain unresolved.
+  Exit: complete the four dated split plans without raising ceilings, add Rust
   coverage/fuzz gates, and resolve or formally accept supported dependency
   constraints.
 - **OPEN-007 · High · In progress — Accessibility and runtime faults.** Chromium
-  covers layout, focus, themes, sizing, reduced motion, overflow, and touch
-  targets. Default browsers on each desktop OS, the Android WebView, screen
-  readers, real zoom/devices, and cross-process recovery are not covered. Exit:
-  pass representative assistive-technology, browser/WebView zoom and device,
-  decoder, restart, loss/reorder, negotiation, storage, and cancellation tests.
+  covers layout, focus, themes, sizing, reduced motion, overflow, touch targets,
+  and mobile drawer layering/expansion. Default browsers on each desktop OS, the
+  Android WebView, screen readers, real zoom/devices, and cross-process recovery
+  are not covered. Exit: pass representative assistive-technology,
+  browser/WebView zoom and device, decoder, restart, loss/reorder, negotiation,
+  storage, and cancellation tests.
 - **OPEN-008 · Medium · In progress — API response contracts.** Some successful
-  local API responses are built as untyped JSON values. Exit: type and
+  local API responses are built as untyped JSON values. Health, forget,
+  messages, invitation rotation, and local file removal now use typed response
+  owners; 14 dynamic peer/action response paths remain. Exit: type and
   contract-check every response or generate the runtime boundary from the
   authoritative contract.
 - **OPEN-011 · Medium · External — PowerShell recovery.** Transactional setup
@@ -139,8 +144,18 @@ warning-class unmaintained/unsound transitive advisories tracked by OPEN-006.
 The desktop launcher no longer compiles that shell, but target-specific Tauri
 dependencies remain in the Android package lock.
 
-Local gates passed 157 Rust tests, 174 frontend library tests, 62
-workflow/component tests, and 6 Chromium tests, plus formatting, Clippy,
+The maintenance pass updated ESLint and typescript-eslint patch releases plus
+ten compatible Rust transitive packages. TypeScript 7 remains deferred because
+the current typescript-eslint and svelte-check peers require TypeScript 6. It
+also made loopback cookies SameSite=Strict, added process isolation response
+headers, changed UI assets from per-request disk rehashing to verified startup
+snapshots, typed five common response paths, and refreshed the settings header
+and collapsed appearance summary. Every active issue was re-reviewed; external
+release, platform, device, protocol-review, and physical impairment exit
+conditions remain open rather than being inferred from local tests.
+
+Local gates passed 158 Rust tests, 174 frontend library tests, 62
+workflow/component tests, and 7 Chromium tests, plus formatting, Clippy,
 lint/dead-code, coverage, web build, schema/contract, policy, ShellCheck, shfmt,
 launcher, shell, and Android project checks. Android compilation and
 physical-device tests could not run because this environment has no JDK or

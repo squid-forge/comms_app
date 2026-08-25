@@ -6,7 +6,7 @@ describe("AppearanceSettings", () => {
   it("offers additional themes and persistent interface sizing choices", async () => {
     const onappearancechange = vi.fn();
     const view = render(AppearanceSettings, { onappearancechange });
-    await fireEvent.click(view.getByText("Theme, accent, contrast, and size"));
+    await fireEvent.click(view.getByText("System theme · 100%"));
 
     const midnight = view.getByRole("button", { name: /Midnight/ });
     const size = view.getByRole("slider", { name: "Interface size" });
@@ -29,7 +29,7 @@ describe("AppearanceSettings", () => {
       uiScale: "compact",
       onappearancechange,
     });
-    await fireEvent.click(view.getByText("Theme, accent, contrast, and size"));
+    await fireEvent.click(view.getByText("Forest theme · 90%"));
 
     await fireEvent.click(view.getByRole("button", { name: "Reset" }));
 

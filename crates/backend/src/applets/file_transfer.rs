@@ -7,10 +7,6 @@
 //! `inbound_file_lock`, reassembles only when all chunks are present, and serves
 //! preview/download/save responses with strict path and MIME handling.
 
-use aes_gcm::{
-    Aes256Gcm,
-    aead::{Aead, KeyInit, Payload},
-};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -23,13 +19,19 @@ use std::{
 use tokio::{fs, io::AsyncReadExt};
 use zeroize::Zeroizing;
 
-use crate::support::util::{now, random_id, random_nonce, secure_write_file_atomic};
+use crate::support::util::{now, random_id};
 
+mod cache_crypto;
 mod control;
 mod export;
 mod integrity;
 mod outbound;
 mod quota;
+use cache_crypto::{
+    CacheObject, cache_object_aad, decrypt_bytes, encrypt_bytes, manifest_matches_cache_scope,
+    read_encrypted_manifest, read_encrypted_manifest_blocking, require_manifest_cache_scope,
+    write_encrypted_manifest, write_secure_atomic,
+};
 pub(crate) use control::{
     FILE_TRANSFER_CONTROL_KIND, FileTransferControl, control_payload, parse_control_payload,
     validate_control,
@@ -48,7 +50,6 @@ pub(crate) use outbound::{
 pub(crate) use quota::ReceiveCacheUsage;
 
 const ENCRYPTED_FILE_MAGIC: &[u8] = b"SCENC3\n";
-const RECEIVE_CACHE_AAD_DOMAIN: &[u8] = b"secure-comms.receive-cache.v3";
 const RECEIVE_CACHE_DIR: &str = "receive-cache";
 const SAVED_FILES_DIR: &str = "saved-files";
 const ENCRYPTED_MANIFEST_FILE: &str = "resume.json.enc";
@@ -212,12 +213,6 @@ impl CompletedTransferReader {
         self.next_chunk += 1;
         Ok(Some(bytes))
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-enum CacheObject {
-    Manifest,
-    Chunk(usize),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1140,180 +1135,6 @@ async fn read_chunk(source: CachedChunks<'_>, index: usize) -> Result<Vec<u8>, F
     }
     let aad = cache_object_aad(source.cache, source.transfer_id, CacheObject::Chunk(index));
     decrypt_bytes(&source.cache.key, &bytes, &aad)
-}
-
-async fn write_encrypted_manifest(
-    transfer_dir: &Path,
-    manifest: &Value,
-    cache: &ReceiveCacheContext,
-    transfer_id: &str,
-) -> Result<(), FileTransferError> {
-    let plaintext = serde_json::to_vec(manifest).map_err(|error| {
-        FileTransferError::Internal(format!("failed to serialize resume info: {error}"))
-    })?;
-    let aad = cache_object_aad(cache, transfer_id, CacheObject::Manifest);
-    let encrypted = encrypt_bytes(&cache.key, &plaintext, &aad)?;
-    write_secure_atomic(
-        transfer_dir.join(ENCRYPTED_MANIFEST_FILE),
-        encrypted,
-        "encrypted resume info",
-    )
-    .await
-}
-
-async fn write_secure_atomic(
-    path: PathBuf,
-    body: Vec<u8>,
-    description: &'static str,
-) -> Result<(), FileTransferError> {
-    let path_display = path.display().to_string();
-    tokio::task::spawn_blocking(move || secure_write_file_atomic(&path, &body))
-        .await
-        .map_err(|error| {
-            FileTransferError::StorageUnavailable(format!("{description} writer stopped: {error}"))
-        })?
-        .map_err(|error| {
-            FileTransferError::StorageUnavailable(format!(
-                "failed to write {description} at {path_display}: {error}"
-            ))
-        })
-}
-
-async fn read_encrypted_manifest(
-    transfer_dir: &Path,
-    cache: &ReceiveCacheContext,
-    transfer_id: &str,
-) -> Result<Value, FileTransferError> {
-    let encrypted = fs::read(transfer_dir.join(ENCRYPTED_MANIFEST_FILE))
-        .await
-        .map_err(|error| {
-            FileTransferError::BadRequest(format!("transfer cache was not found: {error}"))
-        })?;
-    decrypt_manifest_bytes(&encrypted, cache, transfer_id)
-}
-
-fn read_encrypted_manifest_blocking(
-    transfer_dir: &Path,
-    cache: &ReceiveCacheContext,
-    transfer_id: &str,
-) -> Result<Value, FileTransferError> {
-    let encrypted = std::fs::read(transfer_dir.join(ENCRYPTED_MANIFEST_FILE)).map_err(|error| {
-        FileTransferError::BadRequest(format!("transfer cache was not found: {error}"))
-    })?;
-    decrypt_manifest_bytes(&encrypted, cache, transfer_id)
-}
-
-fn decrypt_manifest_bytes(
-    bytes: &[u8],
-    cache: &ReceiveCacheContext,
-    transfer_id: &str,
-) -> Result<Value, FileTransferError> {
-    let aad = cache_object_aad(cache, transfer_id, CacheObject::Manifest);
-    let plaintext = decrypt_bytes(&cache.key, bytes, &aad)?;
-    serde_json::from_slice::<Value>(&plaintext).map_err(|error| {
-        FileTransferError::Internal(format!(
-            "failed to read encrypted transfer manifest: {error}"
-        ))
-    })
-}
-
-fn manifest_matches_cache_scope(manifest: &Value, cache: &ReceiveCacheContext) -> bool {
-    manifest.get("pairingId").and_then(Value::as_str) == Some(cache.pairing_id.as_str())
-        && manifest.get("cacheGeneration").and_then(Value::as_str)
-            == Some(cache.generation.as_str())
-}
-
-fn require_manifest_cache_scope(
-    manifest: &Value,
-    cache: &ReceiveCacheContext,
-) -> Result<(), FileTransferError> {
-    if manifest_matches_cache_scope(manifest, cache) {
-        Ok(())
-    } else {
-        Err(FileTransferError::BadRequest(
-            "transfer cache belongs to a different pairing generation".to_string(),
-        ))
-    }
-}
-
-fn cache_object_aad(
-    cache: &ReceiveCacheContext,
-    transfer_id: &str,
-    object: CacheObject,
-) -> Vec<u8> {
-    let mut aad = Vec::with_capacity(
-        RECEIVE_CACHE_AAD_DOMAIN.len()
-            + cache.pairing_id.len()
-            + cache.generation.len()
-            + transfer_id.len()
-            + 40,
-    );
-    aad.extend_from_slice(RECEIVE_CACHE_AAD_DOMAIN);
-    append_aad_field(&mut aad, &cache.pairing_id);
-    append_aad_field(&mut aad, &cache.generation);
-    append_aad_field(&mut aad, transfer_id);
-    match object {
-        CacheObject::Manifest => aad.push(0),
-        CacheObject::Chunk(index) => {
-            aad.push(1);
-            aad.extend_from_slice(&(index as u64).to_be_bytes());
-        }
-    }
-    aad
-}
-
-fn append_aad_field(aad: &mut Vec<u8>, value: &str) {
-    aad.extend_from_slice(&(value.len() as u64).to_be_bytes());
-    aad.extend_from_slice(value.as_bytes());
-}
-
-fn encrypt_bytes(
-    key: &[u8; 32],
-    plaintext: &[u8],
-    aad: &[u8],
-) -> Result<Vec<u8>, FileTransferError> {
-    let nonce = random_nonce();
-    let cipher = Aes256Gcm::new_from_slice(key)
-        .map_err(|error| FileTransferError::Internal(error.to_string()))?;
-    let ciphertext = cipher
-        .encrypt(
-            (&nonce).into(),
-            Payload {
-                msg: plaintext,
-                aad,
-            },
-        )
-        .map_err(|_| FileTransferError::Internal("failed to encrypt stored file".to_string()))?;
-    let mut output =
-        Vec::with_capacity(ENCRYPTED_FILE_MAGIC.len() + nonce.len() + ciphertext.len());
-    output.extend_from_slice(ENCRYPTED_FILE_MAGIC);
-    output.extend_from_slice(&nonce);
-    output.extend_from_slice(&ciphertext);
-    Ok(output)
-}
-
-fn decrypt_bytes(key: &[u8; 32], bytes: &[u8], aad: &[u8]) -> Result<Vec<u8>, FileTransferError> {
-    if bytes.len() < ENCRYPTED_FILE_MAGIC.len() + 12 || !bytes.starts_with(ENCRYPTED_FILE_MAGIC) {
-        return Err(FileTransferError::Internal(
-            "stored encrypted chunk is malformed".to_string(),
-        ));
-    }
-    let nonce_start = ENCRYPTED_FILE_MAGIC.len();
-    let nonce_end = nonce_start + 12;
-    let nonce: [u8; 12] = bytes[nonce_start..nonce_end]
-        .try_into()
-        .map_err(|_| FileTransferError::Internal("stored nonce is malformed".to_string()))?;
-    let cipher = Aes256Gcm::new_from_slice(key)
-        .map_err(|error| FileTransferError::Internal(error.to_string()))?;
-    cipher
-        .decrypt(
-            (&nonce).into(),
-            Payload {
-                msg: &bytes[nonce_end..],
-                aad,
-            },
-        )
-        .map_err(|_| FileTransferError::Internal("failed to decrypt stored chunk".to_string()))
 }
 
 fn count_saved_chunks(chunks_dir: &Path) -> usize {

@@ -27,6 +27,9 @@
     UI_SCALE_OPTIONS.findIndex((option) => option.value === uiScale),
   );
   $: scaleOption = UI_SCALE_OPTIONS[scaleIndex] ?? UI_SCALE_OPTIONS[2];
+  $: themeOption =
+    THEME_OPTIONS.find((option) => option.value === themeMode) ??
+    THEME_OPTIONS[0];
 
   function selectTheme(theme: ThemeMode) {
     themeMode = theme;
@@ -68,7 +71,7 @@
 <SettingsGroup
   eyebrow="Appearance"
   title="Color and scale"
-  description="Theme, accent, contrast, and size"
+  description={`${themeOption.label} theme · ${scaleOption.description}`}
   icon="palette"
 >
   <div class="appearance-content">

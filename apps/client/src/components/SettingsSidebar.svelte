@@ -50,6 +50,13 @@
 
   let sidebar: HTMLElement;
 
+  $: serviceStateLabel =
+    localServiceState === "starting"
+      ? "Starting"
+      : localStatusOk
+        ? "Ready"
+        : "Offline";
+
   function handleKeydown(event: KeyboardEvent) {
     handleDrawerKeydown(event, drawerMode, sidebar, onclose);
   }
@@ -67,13 +74,32 @@
   onkeydown={handleKeydown}
 >
   <header class="sidebar-head">
-    <h2>Settings</h2>
-    <button
-      class="sidebar-close ghost"
-      aria-label="Close settings"
-      title="Close settings"
-      onclick={onclose}><Icon name="close" size={16} /></button
-    >
+    <div class="settings-title">
+      <span class="settings-title-icon" aria-hidden="true">
+        <Icon name="settings" size={17} />
+      </span>
+      <div>
+        <h2>Settings</h2>
+        <p>Private preferences for this device</p>
+      </div>
+    </div>
+    <div class="settings-head-actions">
+      <span
+        class:ok={localStatusOk}
+        class="settings-service-state"
+        role="status"
+        aria-label={localStatusLabel || serviceStateLabel}
+        title={localStatusLabel || serviceStateLabel}
+      >
+        <span aria-hidden="true"></span>{serviceStateLabel}
+      </span>
+      <button
+        class="sidebar-close ghost"
+        aria-label="Close settings"
+        title="Close settings"
+        onclick={onclose}><Icon name="close" size={16} /></button
+      >
+    </div>
   </header>
 
   <div class="settings-scroll">

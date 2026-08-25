@@ -20,6 +20,9 @@ describe("SettingsSidebar privacy and diagnostics", () => {
     const view = render(SettingsSidebar, {
       onfileprivacychange,
       oncopylogs,
+      localStatusOk: true,
+      localStatusLabel: "Local service connected",
+      localServiceState: "connected",
       entries: [
         {
           id: "metadata-1",
@@ -42,6 +45,10 @@ describe("SettingsSidebar privacy and diagnostics", () => {
     ]) {
       expect(view.getAllByText(section).length).toBeGreaterThan(0);
     }
+    expect(view.getByText("Private preferences for this device")).toBeTruthy();
+    expect(
+      view.getByRole("status", { name: "Local service connected" }).textContent,
+    ).toContain("Ready");
 
     const preference = view.getByRole("checkbox", {
       name: /Remove metadata before sharing files/u,

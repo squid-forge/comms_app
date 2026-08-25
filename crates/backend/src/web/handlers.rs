@@ -1,7 +1,14 @@
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MessagesResponse {
+    pairing_id: String,
+    messages: Vec<PeerMessageEntry>,
+}
+
 pub(crate) async fn client_messages(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<MessagesResponse>, AppError> {
     let inner = state.read_inner();
     let messages = inner
         .settings
@@ -19,10 +26,10 @@ pub(crate) async fn client_messages(
                 .filter(is_conversation_message)
                 .collect()
         });
-    Ok(Json(json!({
-        "pairingId": inner.settings.peer.pairing_id.clone(),
-        "messages": messages,
-    })))
+    Ok(Json(MessagesResponse {
+        pairing_id: inner.settings.peer.pairing_id.clone(),
+        messages,
+    }))
 }
 
 pub(crate) async fn client_file_chunk_batch(
@@ -560,6 +567,7 @@ fn mark_outbound_file_offer_completed(
 mod file_allocation_tests;
 use anyhow::Result;
 use axum::{Extension, Json, extract::State};
+use serde::Serialize;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use tracing::{debug, warn};
