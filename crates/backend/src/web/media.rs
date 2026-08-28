@@ -3,7 +3,7 @@ pub(crate) async fn client_media_control(
     Extension(_session): Extension<SessionRecord>,
     headers: HeaderMap,
     Json(input): Json<IrohMediaControlInput>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<MediaControlResponse>, AppError> {
     applets::iroh_media::validate_control(&input.control).map_err(AppError::bad_request)?;
     let client_instance_id = client_instance_id(&headers);
     debug!(
@@ -41,7 +41,7 @@ pub(crate) async fn client_media_control(
     };
 
     match send_payload_to_peer(&state, applets::iroh_media::payload(input.control.clone())).await {
-        Ok(response) => Ok(response),
+        Ok(response) => Ok(Json(MediaControlResponse::Peer(Box::new(response)))),
         Err(error) if local_first => {
             warn!(
                 session_id = %input.control.session_id,
@@ -49,11 +49,13 @@ pub(crate) async fn client_media_control(
                 error = %error.message,
                 "local media privacy transition committed but peer notification failed"
             );
-            Ok(Json(json!({
-                "accepted": true,
-                "peerNotified": false,
-                "warning": "local media state changed; peer notification failed",
-            })))
+            Ok(Json(MediaControlResponse::Local(
+                LocalMediaControlResponse {
+                    accepted: true,
+                    peer_notified: false,
+                    warning: "local media state changed; peer notification failed".to_string(),
+                },
+            )))
         }
         Err(error) => {
             if let Some((session_id, revision)) = applied_marker {
@@ -101,7 +103,7 @@ pub(crate) async fn client_media_packet_batch(
     Extension(_session): Extension<SessionRecord>,
     headers: HeaderMap,
     Json(input): Json<IrohMediaPacketBatchInput>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<PeerDeliveryResponse>, AppError> {
     applets::iroh_media::validate_packet_batch(&input).map_err(AppError::bad_request)?;
     let first = &input.packets[0];
     state
@@ -116,11 +118,12 @@ pub(crate) async fn client_media_packet_batch(
         count = input.packets.len(),
         "client Iroh media packet batch send requested"
     );
-    send_payload_to_peer(&state, applets::iroh_media::packet_batch_payload(input)).await
+    send_payload_to_peer(&state, applets::iroh_media::packet_batch_payload(input))
+        .await
+        .map(Json)
 }
 
 use axum::{Extension, Json, extract::State, http::HeaderMap};
-use serde_json::{Value, json};
 use tracing::{debug, warn};
 
 use crate::applets;
@@ -128,7 +131,8 @@ use crate::applets::iroh_media::{IrohMediaControlInput, IrohMediaPacketBatchInpu
 use crate::domain::state::*;
 use crate::server::boot::*;
 use crate::support::util::token;
-use crate::transport::peer::send_payload_to_peer;
+use crate::transport::peer::{PeerDeliveryResponse, send_payload_to_peer};
+use crate::web::responses::*;
 
 const CLIENT_INSTANCE_HEADER: &str = "x-secure-comms-client-instance";
 

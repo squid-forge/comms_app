@@ -3,8 +3,18 @@
 //! Separated from `file_transfer.rs` (via `#[path]`) to keep the transfer
 //! pipeline focused on production allocation, persistence, and streaming.
 
-use super::*;
+use super::{
+    export::final_file_path,
+    protocol::{validate_chunk, validate_chunk_batch},
+    reader::{is_safe_preview_mime, read_chunks_bounded},
+    receive::{count_saved_chunks, receive_cache_dir},
+    *,
+};
+use crate::support::util::random_id;
+use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::path::Path;
+use tokio::io::AsyncReadExt;
 
 fn cache(key: [u8; 32]) -> ReceiveCacheContext {
     ReceiveCacheContext {

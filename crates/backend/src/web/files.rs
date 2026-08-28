@@ -23,12 +23,13 @@ use crate::domain::storage::*;
 use crate::server::boot::*;
 use crate::support::util::format_time;
 use crate::transport::peer::send_payload_to_peer;
+use crate::web::responses::*;
 
 pub(crate) async fn file_transfer_control(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
     Json(input): Json<applets::file_transfer::FileTransferControl>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<FileControlResponse>, AppError> {
     applets::file_transfer::validate_control(&input).map_err(map_file_transfer_error)?;
     if !state.read_inner().settings.peer.verified {
         return Err(AppError::forbidden(
@@ -97,7 +98,10 @@ pub(crate) async fn file_transfer_control(
     }
     drop(usage);
     if !should_notify_peer {
-        return Ok(Json(json!({ "accepted": true, "localOnly": true })));
+        return Ok(Json(FileControlResponse::Local(LocalFileControlResponse {
+            accepted: true,
+            local_only: true,
+        })));
     }
     let result =
         send_payload_to_peer(&state, applets::file_transfer::control_payload(&input)).await;
@@ -152,7 +156,7 @@ pub(crate) async fn file_transfer_control(
             }
         }
     }
-    result
+    result.map(|delivery| Json(FileControlResponse::Peer(Box::new(delivery))))
 }
 
 fn incoming_transfer_exists(inner: &InnerState, pairing_id: &str, transfer_id: &str) -> bool {
@@ -169,7 +173,7 @@ pub(crate) async fn save_conversation(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
     Json(input): Json<SaveConversationInput>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<SaveConversationResponse>, AppError> {
     let Some(file_dir) = state.file_dir.as_ref() else {
         return Err(AppError::bad_request("file save folder is not configured"));
     };
@@ -235,18 +239,18 @@ pub(crate) async fn save_conversation(
     .await
     .map_err(|error| AppError::internal(error.to_string()))??;
 
-    Ok(Json(json!({
-        "saved": true,
-        "path": path,
-        "storageMode": storage_mode,
-    })))
+    Ok(Json(SaveConversationResponse {
+        saved: true,
+        path,
+        storage_mode,
+    }))
 }
 
 pub(crate) async fn save_file_transfer(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
     Json(input): Json<SaveFileInput>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<SaveFileResponse>, AppError> {
     let file_dir = state.file_dir.as_ref().map(|path| path.as_path());
     let (mode, cache) = {
         let inner = state.read_inner();
@@ -266,15 +270,15 @@ pub(crate) async fn save_file_transfer(
     )
     .await
     .map_err(map_file_transfer_error)?;
-    Ok(Json(json!({
-        "saved": saved.saved,
-        "complete": saved.complete,
-        "transferId": saved.transfer_id,
-        "receivedChunks": saved.received_chunks,
-        "totalChunks": saved.total_chunks,
-        "storageMode": mode.label(),
-        "downloadUrl": format!("/api/files/encrypted/{}", input.transfer_id),
-    })))
+    Ok(Json(SaveFileResponse {
+        saved: saved.saved,
+        complete: saved.complete,
+        transfer_id: saved.transfer_id,
+        received_chunks: saved.received_chunks,
+        total_chunks: saved.total_chunks,
+        storage_mode: mode.label().to_string(),
+        download_url: format!("/api/files/encrypted/{}", input.transfer_id),
+    }))
 }
 
 pub(crate) async fn file_resume(

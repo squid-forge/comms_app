@@ -55,6 +55,12 @@ impl ConnectionPolicy {
                     .to_string(),
             );
         }
+        if self.capsule_relay_only && endpoint.addrs.iter().any(iroh::TransportAddr::is_custom) {
+            return Err(
+                "peer capsule custom transports are disabled by connection policy; use relay-only links"
+                    .to_string(),
+            );
+        }
         if self.capsule_relay_only && endpoint.relay_urls().next().is_none() {
             return Err("peer capsule relay address is required by connection policy".to_string());
         }
@@ -66,7 +72,8 @@ impl ConnectionPolicy {
 mod tests {
     use super::ConnectionPolicy;
     use crate::transport::capsule::encode_endpoint_addr;
-    use iroh::{EndpointAddr, SecretKey};
+    use iroh::{EndpointAddr, SecretKey, TransportAddr};
+    use serde_json::json;
 
     #[test]
     fn local_api_bind_is_explicitly_loopback_only() {
@@ -101,5 +108,32 @@ mod tests {
         assert!(policy.allows_capsule_remote(&encoded, &expected));
         assert!(!policy.allows_capsule_remote(&encoded, &other));
         assert!(!policy.allows_capsule_remote("", &expected));
+    }
+
+    #[test]
+    fn relay_only_policy_rejects_unused_custom_transport_addresses() {
+        let endpoint = EndpointAddr::from_parts(
+            SecretKey::generate().public(),
+            [TransportAddr::Relay(
+                "https://relay.example.com".parse().unwrap(),
+            )],
+        );
+        // CustomAddr is intentionally not exported by iroh, but it remains an
+        // accepted EndpointAddr wire variant. Build an untrusted decoded value
+        // exactly as an imported invitation would provide it.
+        let mut endpoint_json = serde_json::to_value(endpoint).unwrap();
+        endpoint_json["addrs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "Custom": { "id": 0x544f52_u64, "data": [1, 2, 3] } }));
+        let endpoint: EndpointAddr = serde_json::from_value(endpoint_json).unwrap();
+        let encoded = encode_endpoint_addr(&endpoint).unwrap();
+
+        assert!(
+            ConnectionPolicy::default()
+                .validate_peer_capsule_addr(&encoded)
+                .unwrap_err()
+                .contains("custom transports are disabled")
+        );
     }
 }

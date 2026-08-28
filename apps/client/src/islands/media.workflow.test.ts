@@ -28,8 +28,10 @@ vi.mock("../platform/tauri.js", () => ({
   stopNativeScreenCapture: mocks.stopNativeScreenCapture,
 }));
 
-import { MediaPipeline } from "./media";
+import { bytesToBase64Url } from "../lib/base64";
+import { encodeProgressiveFrameJpeg } from "../lib/progressiveFrame";
 import type { MediaView, PlatformInfo } from "../lib/types";
+import { MediaPipeline } from "./media";
 
 const createObjectUrl = vi.fn(() => "blob:remote-media");
 const captureCanvasStream = vi.fn(
@@ -144,10 +146,23 @@ function createPipeline(
   const localPreview = document.createElement("video");
   const remoteFrame = document.createElement("img");
   const localFrame = document.createElement("img");
-  document.body.append(remoteVideo, localPreview, remoteFrame, localFrame);
+  const remoteProgressiveFrame = document.createElement("canvas");
+  document.body.append(
+    remoteVideo,
+    localPreview,
+    remoteFrame,
+    localFrame,
+    remoteProgressiveFrame,
+  );
   return {
     pipeline: new MediaPipeline({
-      elements: { remoteVideo, localPreview, remoteFrame, localFrame },
+      elements: {
+        remoteVideo,
+        localPreview,
+        remoteFrame,
+        localFrame,
+        remoteProgressiveFrame,
+      },
       getPeerReady: () => true,
       getPlatform: () => platformInfo,
       getProtocol: () => undefined,
@@ -155,6 +170,7 @@ function createPipeline(
     }),
     remoteVideo,
     remoteFrame,
+    remoteProgressiveFrame,
   };
 }
 
@@ -201,6 +217,7 @@ describe("MediaPipeline authenticated streaming", () => {
       configurable: true,
       value: vi.fn(() => ({
         beginPath: vi.fn(),
+        clearRect: vi.fn(),
         clip: vi.fn(),
         drawImage: vi.fn(),
         fillRect: vi.fn(),
@@ -231,15 +248,19 @@ describe("MediaPipeline authenticated streaming", () => {
   it("sends recorder data after acceptance and ends source capture cleanly", async () => {
     const patches: Partial<MediaView>[] = [];
     const screenTrack = new FakeTrack("video");
+    const microphoneTrack = new FakeTrack("audio");
     mocks.openScreenCapture.mockResolvedValue(
       new FakeStream([screenTrack]) as unknown as MediaStream,
+    );
+    mocks.openUserCapture.mockResolvedValue(
+      new FakeStream([microphoneTrack]) as unknown as MediaStream,
     );
     const { pipeline } = createPipeline(patches);
 
     await pipeline.startCapture({
       screen: true,
       camera: false,
-      microphone: false,
+      microphone: true,
       systemAudio: false,
       quality: "balanced",
     });
@@ -364,6 +385,70 @@ describe("MediaPipeline authenticated streaming", () => {
     pipeline.destroy();
   });
 
+  it("reconstructs ordered progressive JPEG layers on the screen canvas", async () => {
+    const patches: Partial<MediaView>[] = [];
+    const { pipeline, remoteProgressiveFrame, remoteVideo } =
+      createPipeline(patches);
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(() => Promise.resolve({ width: 2, height: 2, close: vi.fn() })),
+    );
+    const progressiveFrame = encodeProgressiveFrameJpeg(
+      new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+      {
+        frameId: 1,
+        reset: true,
+        canvasWidth: 8,
+        canvasHeight: 8,
+        atlasWidth: 2,
+        atlasHeight: 2,
+        patches: [
+          {
+            segmentId: 1,
+            sourceX: 0,
+            sourceY: 0,
+            sourceWidth: 2,
+            sourceHeight: 2,
+            destinationX: 0,
+            destinationY: 0,
+            destinationWidth: 8,
+            destinationHeight: 8,
+          },
+        ],
+      },
+    );
+
+    try {
+      pipeline.handlePayload(remoteStartControl());
+      pipeline.handlePayload({
+        kind: "iroh_media_packet_batch",
+        packets: [
+          {
+            sessionId: "media-session",
+            mediaEpoch: 1,
+            stream: "muxed",
+            packetId: "progressive-1",
+            sequence: 0,
+            chunkIndex: 0,
+            chunkCount: 1,
+            timestampMs: 1,
+            mimeType: "image/jpeg",
+            standalone: false,
+            dataBase64: bytesToBase64Url(progressiveFrame),
+          },
+        ],
+      });
+
+      await waitFor(() => expect(remoteProgressiveFrame.hidden).toBe(false));
+      expect(remoteVideo.hidden).toBe(true);
+      expect(remoteProgressiveFrame.width).toBe(8);
+      expect(patches.some((patch) => patch.remoteReady === true)).toBe(true);
+    } finally {
+      pipeline.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("advances to newer screen segments when fallback playback gets stuck", async () => {
     vi.useFakeTimers();
     try {
@@ -400,6 +485,29 @@ describe("MediaPipeline authenticated streaming", () => {
     }
   });
 
+  it("uses change-driven JPEG frames for browser screen-only sharing", async () => {
+    const patches: Partial<MediaView>[] = [];
+    const screenTrack = new FakeTrack("video");
+    mocks.openScreenCapture.mockResolvedValue(
+      new FakeStream([screenTrack]) as unknown as MediaStream,
+    );
+    const { pipeline } = createPipeline(patches);
+
+    await pipeline.startCapture({
+      screen: true,
+      camera: false,
+      microphone: false,
+      systemAudio: false,
+      quality: "balanced",
+    });
+    expect(FakeRecorder.instances).toHaveLength(0);
+    const start = mocks.mediaControl.mock.calls[0]?.[0] as {
+      state: { video: { codec: string; targetFps: number } };
+    };
+    expect(start.state.video).toMatchObject({ codec: "jpeg", targetFps: 8 });
+    pipeline.destroy();
+  });
+
   it("uses native JPEG frames for Linux screen sharing", async () => {
     const patches: Partial<MediaView>[] = [];
     const { pipeline } = createPipeline(patches, {
@@ -421,14 +529,15 @@ describe("MediaPipeline authenticated streaming", () => {
     const onFrame = mocks.startNativeScreenCapture.mock.calls[0]?.[1] as (
       event: unknown,
     ) => void;
-    onFrame({
+    const frame = {
       type: "frame",
       sequence: 0,
       width: 854,
       height: 480,
       mimeType: "image/jpeg",
       dataBase64: "_9j_2Q",
-    });
+    };
+    onFrame(frame);
 
     await waitFor(() => expect(mocks.mediaPacketBatch).toHaveBeenCalled());
     const packets = mocks.mediaPacketBatch.mock.calls[0]?.[0] as Array<{
@@ -439,6 +548,13 @@ describe("MediaPipeline authenticated streaming", () => {
       mimeType: "image/jpeg",
       standalone: true,
     });
+    onFrame({ ...frame, sequence: 1 });
+    await Promise.resolve();
+    expect(mocks.mediaPacketBatch).toHaveBeenCalledTimes(1);
+    onFrame({ ...frame, sequence: 2, dataBase64: "_9j_2A" });
+    await waitFor(() =>
+      expect(mocks.mediaPacketBatch).toHaveBeenCalledTimes(2),
+    );
     const start = mocks.mediaControl.mock.calls.find(
       ([value]) => (value as { event?: string }).event === "start",
     )?.[0] as { state: { video: { codec: string } } };

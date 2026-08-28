@@ -49,6 +49,16 @@ export default defineConfig([
     },
   },
   {
+    files: ["src/**/*.svelte.ts"],
+    languageOptions: {
+      parser: ts.parser,
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
+  {
     files: ["src/**/*.test.mjs"],
     ...ts.configs.disableTypeChecked,
     languageOptions: {

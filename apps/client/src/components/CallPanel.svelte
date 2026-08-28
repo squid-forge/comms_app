@@ -16,6 +16,7 @@
     local: HTMLVideoElement,
     remoteFrame: HTMLImageElement,
     localFrame: HTMLImageElement,
+    remoteProgressiveFrame: HTMLCanvasElement,
   ) => void;
   export let onshare: (options: ShareOptions) => void | Promise<unknown>;
   export let onstopshare: () => void | Promise<unknown> = () => {};
@@ -29,6 +30,7 @@
   let local: HTMLVideoElement;
   let remoteFrame: HTMLImageElement;
   let localFrame: HTMLImageElement;
+  let remoteProgressiveFrame: HTMLCanvasElement;
   let callStage: HTMLElement;
   let screen = false;
   let camera = false;
@@ -96,7 +98,9 @@
     const fallback = (
       state.remoteReady
         ? state.remoteScreenEnabled
-          ? remoteFrame
+          ? remoteProgressiveFrame?.hidden === false
+            ? remoteProgressiveFrame
+            : remoteFrame
           : remote
         : state.nativeScreenActive
           ? localFrame
@@ -118,7 +122,7 @@
   }
 
   onMount(() => {
-    onready(remote, local, remoteFrame, localFrame);
+    onready(remote, local, remoteFrame, localFrame, remoteProgressiveFrame);
     const updateFullscreen = () =>
       (fullscreen = document.fullscreenElement === callStage);
     document.addEventListener("fullscreenchange", updateFullscreen);
@@ -158,6 +162,13 @@
       hidden
       alt="Incoming screen presentation"
     />
+    <canvas
+      bind:this={remoteProgressiveFrame}
+      class="native-frame progressive-frame"
+      hidden
+      aria-label="Incoming adaptive screen presentation"
+      >Incoming adaptive screen presentation</canvas
+    >
     <video
       bind:this={local}
       class="local-preview"

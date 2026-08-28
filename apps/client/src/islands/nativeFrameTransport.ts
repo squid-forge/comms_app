@@ -27,6 +27,7 @@ export class NativeFrameTransport {
   private localActive = false;
   private localUrl = "";
   private latestFrame: Blob | null = null;
+  private latestFrameData = "";
   private publish: ((frame: Blob) => void) | null = null;
   private remoteUrl = "";
   private stopPromise: Promise<void> | null = null;
@@ -168,6 +169,8 @@ export class NativeFrameTransport {
     }
     window.clearTimeout(this.firstFrameTimer);
     this.firstFrameTimer = 0;
+    if (event.dataBase64 === this.latestFrameData) return;
+    this.latestFrameData = event.dataBase64;
     const frame = new Blob([new Uint8Array(bytes).buffer], {
       type: "image/jpeg",
     });
@@ -190,6 +193,7 @@ export class NativeFrameTransport {
     this.localActive = false;
     this.publish = null;
     this.latestFrame = null;
+    this.latestFrameData = "";
     window.clearTimeout(this.firstFrameTimer);
     this.firstFrameTimer = 0;
     this.elements.local.hidden = true;

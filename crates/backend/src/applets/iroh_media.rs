@@ -387,7 +387,7 @@ fn validate_state(state: &MediaState) -> Result<(), String> {
             || state.audio.system_audio_enabled)
     {
         return Err(
-            "JPEG presentation state must be a screen-only native frame stream".to_string(),
+            "JPEG presentation state must be a screen-only change-driven frame stream".to_string(),
         );
     }
     let bitrate = video_bitrate_kbps(&state.video);
@@ -417,8 +417,7 @@ fn validate_packet_mime(packet: &MediaPacket) -> Result<(), String> {
         .trim();
     let valid = match packet.stream {
         MediaStreamKind::Muxed | MediaStreamKind::Video => {
-            essence.eq_ignore_ascii_case("video/webm")
-                || (packet.standalone && essence.eq_ignore_ascii_case("image/jpeg"))
+            essence.eq_ignore_ascii_case("video/webm") || essence.eq_ignore_ascii_case("image/jpeg")
         }
         MediaStreamKind::Audio => essence.eq_ignore_ascii_case("audio/webm"),
         MediaStreamKind::Control => false,
@@ -504,9 +503,9 @@ mod tests {
     }
 
     #[test]
-    fn jpeg_frames_are_bounded_standalone_media_packets() {
+    fn jpeg_frames_support_full_frames_and_ordered_progressive_layers() {
         assert!(validate_packet(&media_packet("image/jpeg", true)).is_ok());
-        assert!(validate_packet(&media_packet("image/jpeg", false)).is_err());
+        assert!(validate_packet(&media_packet("image/jpeg", false)).is_ok());
         assert!(validate_packet(&media_packet("image/png", true)).is_err());
         let mut zero_duration = media_packet("image/jpeg", true);
         zero_duration.duration_ms = 0;
@@ -514,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn jpeg_state_is_restricted_to_native_screen_only_presentations() {
+    fn jpeg_state_is_restricted_to_change_driven_screen_only_presentations() {
         let mut state = MediaState {
             media_epoch: 1,
             video: VideoState {

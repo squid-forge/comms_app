@@ -1,10 +1,28 @@
 # Architecture
 
-This document describes the maintained runtime and source boundaries. The Rust
-backend is authoritative for identity, authenticated sessions, durable state,
-peer admission, encryption, history, transfers, and media authorization. The
-Svelte client renders state and requests those operations through an
-authenticated loopback API.
+This is the canonical product, runtime, and source-ownership reference for Comms
+App Alpha. [SECURITY.md](../SECURITY.md) defines disclosure/support boundaries;
+[issues.md](../issues.md) records unresolved risks and evidence gaps.
+
+## Product requirements
+
+The maintained application must:
+
+1. create a local identity from one first-run display name;
+2. create sensitive one-use contact invitations, retain verified relationships,
+   consume an invitation after import, and rotate its replacement;
+3. accept chat from retained verified contacts while one selected conversation
+   owns outbound files and presentation;
+4. support text, replies, voice clips, deletion controls, resumable files,
+   previews, user-authorized export, and consent-driven media capture;
+5. preserve encrypted relationships, history, completed staging, sessions, and
+   acknowledgements across normal restart;
+6. fail clearly and without replacement when credentials, state, peer identity,
+   storage, permissions, or integrity evidence do not match; and
+7. expose bounded redacted diagnostics and reproducible verification commands.
+
+Groups, iOS, hosted accounts, cloud profiles, telemetry, public discovery, and
+multi-device synchronization are outside the current scope.
 
 ## Runtime ownership
 
@@ -12,7 +30,7 @@ authenticated loopback API.
 Windows / Linux / macOS              Android
 native Rust launcher                 Tauri application
   ├─ loopback Rust service             ├─ embedded Rust service
-  └─ default OS browser                 └─ restricted Android WebView
+  └─ default OS browser                 └─ restricted WebView
              │                                      │
              └──── authenticated HTTP/WebSocket ────┘
                                 │
@@ -21,65 +39,119 @@ native Rust launcher                 Tauri application
                          authenticated peer
 ```
 
-Desktop does not compile or expose a Tauri IPC surface. The Rust launcher binds
-an ephemeral loopback port and passes one validated, one-use bootstrap URL
-directly to the operating system's browser launcher without a shell. Android is
-the only Tauri target and exposes only `platform_info` and `issue_bootstrap` to
-the main window on literal embedded-loopback origins.
+Desktop passes one validated bootstrap URL directly to the OS browser launcher
+without a shell and exposes no native IPC. Android exposes only `platform_info`
+and `issue_bootstrap` to the main window on literal embedded-loopback origins.
 
-The bootstrap grant is bound to its runtime (`browser` or `tauri-android`) and
-is removed after exchange. The resulting bearer value is an HttpOnly,
-SameSite=Strict cookie; mutating requests also require a per-session proof.
-Credentials rotate every six hours without extending the session's fixed
-30-day lifetime. WebSocket connections use short-lived, one-use tickets.
+A one-use bootstrap grant is bound to its browser or Android runtime. Exchange
+creates an HttpOnly SameSite=Strict cookie and a per-session request proof.
+Credentials rotate every six hours without extending the fixed 30-day absolute
+session lifetime. WebSockets use short-lived one-use tickets.
 
-## Source boundaries
+The Svelte/browser process may render state and submit user gestures. It is not
+trusted for identity, authorization, peer admission, durable truth, quotas,
+cryptographic acceptance, or deletion semantics; those remain Rust decisions.
 
-- `crates/backend/src/domain/state*.rs` owns durable state, local authorization,
-  sessions, replay protection, media state, and persistence mapping.
-- `crates/backend/src/web/` separates lifecycle/settings, contacts, messages,
-  files, outbound transfers, and media HTTP routes.
-- `crates/backend/src/applets/` owns peer transport adapters and bounded file or
-  media processing. File-cache authenticated encryption and atomic manifests
-  have a dedicated owner under `applets/file_transfer/`.
-- `apps/client/src/components/` owns presentation. Settings are independent
-  expandable groups composed by `SettingsSidebar.svelte`.
-- `apps/client/src/islands/` owns stateful client workflows; `lib/` contains
-  pure boundary, validation, and preference helpers.
-- Client CSS is ordered as base, message/content, media, sidebars, interactions,
-  and appearance tokens. Each file remains independently reviewable.
-- `apps/client/src-tauri/` is Android-only. Desktop launcher workflows live in
-  `scripts/run/` and call the standalone backend.
+## Core flows
 
-The source-size gate rejects files above 800 lines unless
-`config/source-size-allowlist.json` records an owner, dated review, ceiling, and
-specific extraction plan. Generated output and dependency/build directories are
-excluded.
+### Identity, contacts, and messages
 
-## Data and contact model
+The local identity generates a versioned invitation containing endpoint and key
+material plus the display name. Import applies strict parsing and creates an
+unverified relationship. Users compare the case-sensitive verification code over
+a separate trusted channel before marking it verified. Successful import
+consumes and rotates the current local invitation without changing previously
+retained relationship keys.
 
-First launch requires one global display name. A contact invitation includes
-that name and sensitive invitation material, so importing a contact does not
-ask for another local nickname. Each successful import consumes the current
-invitation and rotates the link. Multiple verified relationships are retained;
-one selected relationship owns outbound files and media at a time.
+Outbound messages are validated locally, wrapped in a versioned relationship
+scope, authenticated/encrypted, and sent over Iroh/QUIC. The receiver validates
+the transport peer, envelope, replay state, payload bounds, and relationship
+before committing history. The sender records delivery only after peer
+acceptance.
 
-Persistent state is authenticated and encrypted before atomic replacement.
-Sessions are stored as keyed hashes, replay markers survive conversation clear,
-and receive-cache keys rotate when conversation ownership changes. Frontend
-assets are validated and snapshotted at startup, then served from that verified
-in-memory set so later disk changes cannot alter the running UI. See
-[SECURITY.md](../SECURITY.md) for the security boundary and
-[issues.md](../issues.md) for active limitations and verification gaps.
+### Files
 
-## Verification
+Rust reserves bounded transfer/cache capacity before staging. Chunks use strict
+identifiers, pairing-scoped authenticated encryption, atomic manifests, and a
+final SHA-256 commitment. Receiver acknowledgement updates spool and history
+under the durable-mutation/cache lock order. Completed staging survives restart;
+a partial browser upload still requires exact source reselection. Export is an
+explicit local action and exported plaintext leaves the app's protection.
 
-`./run.sh verify` is the repository gate. It checks formatting, lint and dead
-code, Svelte types, frontend coverage, Rust formatting/Clippy/tests, schemas and
-generated contracts, source ceilings, network/runtime policy, launcher
-recovery, shell policy, and Android project policy. `npm run test:browser` adds
-Chromium layout, accessibility, focus, sizing, theme, and reduced-motion checks.
+### Live presentation
 
-Platform evidence is not inferred from compilation. Linux multi-contact use and
-screen sharing have been exercised manually; the latest Android runtime and
-physical Windows/macOS behavior remain open evidence items in `issues.md`.
+Capture begins only from a direct user action. Screen-only/no-audio mode draws a
+bounded full-resolution output canvas and samples an 80×45 change signature.
+Visible changed cells map to 32-pixel tiles. An integral-area count recursively
+partitions selected cells into exact non-overlapping sectors: dense movement
+stays grouped and sparse movement becomes smaller leaves. Sector IDs derive from
+bounds, so unchanged geometry keeps its identity.
+
+Before encoding, coverage validation proves every selected cell appears exactly
+once and no unselected cell is included. JPEG atlases carry complete 1:1 pixels
+for each sector plus hidden edge context. Final descriptor-wrapped size is
+measured against a headroom target; oversized sectors split along their longest
+axis until each complete child fits one transport packet. The first packet
+resets the canvas and its ordered same-generation packets complete coverage.
+
+The receiver bounds chunk assembly and decode backlog, validates atlas/patch
+geometry, preserves unchanged canvas pixels, crops edge context, and disables
+interpolation for exact-size patches. Missing packet sequences or decode failure
+request a new full generation. No grid overlay is rendered.
+
+Camera/audio/combined modes use recorder segments because they must preserve
+continuous motion or sound. Stop, permission revocation, peer change, session
+change, and errors tear down affected capture and playback state.
+
+### Persistence and deletion
+
+Persistent state is AES-256-GCM authenticated/encrypted with a key protected by
+the platform credential store, written privately, synchronized, and atomically
+replaced. Secret buffers are zeroized and profile ownership fails closed.
+
+All durable mutations share `persistent_mutation_lock`. Operations touching
+transfer caches acquire locks in this order:
+
+```text
+persistent mutation → inbound cache → outbound spool → durable commit
+```
+
+No network wait may occur while holding that chain. Local deletion removes only
+local records/caches. Two-sided deletion requires an online peer and cannot
+recall data already exported outside the app.
+
+## Source ownership
+
+| Path                            | Owner                                                       |
+| ------------------------------- | ----------------------------------------------------------- |
+| `crates/backend/src/domain/`    | identity, sessions, durable state, persistence, replay      |
+| `crates/backend/src/server/`    | startup, browser launch, diagnostics, HTTP runtime          |
+| `crates/backend/src/web/`       | authenticated local routes and response contracts           |
+| `crates/backend/src/transport/` | peer admission, envelopes, Iroh transport, payload dispatch |
+| `crates/backend/src/applets/`   | chat, crypto, bounded file/media operations                 |
+| `apps/client/src/components/`   | presentational Svelte components                            |
+| `apps/client/src/islands/`      | stateful workflows, capture, packet assembly, playback      |
+| `apps/client/src/lib/`          | pure parsing, validation, contracts, preferences            |
+| `apps/client/src-tauri/`        | Android-only shell and allowlisted bridge                   |
+| `schemas/`                      | checked HTTP and peer contract baselines                    |
+| `scripts/`                      | setup, policy, recovery, evidence, and runner helpers       |
+
+Generated declarations come from the contract script and are not hand-edited.
+The source-size gate rejects every maintained source file above 800 lines.
+Modules must be split along ownership boundaries before they can merge.
+
+## Change invariants
+
+- Validate at the Rust boundary even when the client already validates.
+- Never use loopback location alone as authentication.
+- Never log content, filenames, pairing links, credentials, or full identifiers.
+- Never weaken envelope, state, cache-AAD, invitation, or deletion rules without
+  an explicit version and migration plan.
+- Keep content-free UI preferences separate from sensitive Rust-owned state.
+- Do not infer platform/device/accessibility evidence from compilation.
+
+`./run.sh verify` is the local repository gate: formatting, lint/dead code,
+Svelte types, coverage, Clippy/tests, contracts/schemas, source ceilings,
+runtime-network and release policy, launch/recovery workflows, and Android
+project policy. UI work additionally runs `npm run test:browser`; dependency or
+release work runs `./run.sh audit`.

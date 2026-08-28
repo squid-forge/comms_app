@@ -5,7 +5,7 @@
 
 use anyhow::Result;
 use axum::{
-    Extension, Json,
+    Extension,
     extract::{
         State,
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -14,6 +14,7 @@ use axum::{
     response::IntoResponse,
 };
 use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration as StdDuration;
 use time::OffsetDateTime;
@@ -37,10 +38,22 @@ const FILE_SEND_TIMEOUT: StdDuration = StdDuration::from_secs(120);
 const CAPSULE_SEND_TIMEOUT: StdDuration = StdDuration::from_secs(20);
 const MEDIA_SEND_TIMEOUT: StdDuration = StdDuration::from_secs(8);
 
+/// Successful result of delivering one authenticated payload to the active
+/// peer. Keeping this boundary typed prevents local HTTP handlers from
+/// assembling or forwarding ad-hoc JSON objects.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PeerDeliveryResponse {
+    pub(crate) accepted: bool,
+    pub(crate) pairing_id: String,
+    pub(crate) envelope_id: Option<String>,
+    pub(crate) transfer: Option<FileResumeEntry>,
+}
+
 pub(crate) async fn send_payload_to_peer(
     state: &AppState,
     payload: Value,
-) -> Result<Json<Value>, AppError> {
+) -> Result<PeerDeliveryResponse, AppError> {
     send_payload_to_peer_for_pairing(state, payload, None).await
 }
 
@@ -48,7 +61,7 @@ pub(crate) async fn send_payload_to_expected_peer(
     state: &AppState,
     payload: Value,
     pairing_id: &str,
-) -> Result<Json<Value>, AppError> {
+) -> Result<PeerDeliveryResponse, AppError> {
     send_payload_to_peer_for_pairing(state, payload, Some(pairing_id)).await
 }
 
@@ -56,7 +69,7 @@ async fn send_payload_to_peer_for_pairing(
     state: &AppState,
     payload: Value,
     expected_pairing_id: Option<&str>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<PeerDeliveryResponse, AppError> {
     let payload_kind = payload_kind(&payload).to_string();
     let (send_attempts, send_timeout) = if is_media_packet_payload(&payload) {
         (MEDIA_SEND_ATTEMPTS, MEDIA_SEND_TIMEOUT)
@@ -135,12 +148,22 @@ async fn send_payload_to_peer_for_pairing(
         }
         return Err(AppError::bad_request(message));
     }
-    Ok(Json(json!({
-        "accepted": true,
-        "pairingId": pairing_id,
-        "envelopeId": envelope.get("envelopeId").cloned().unwrap_or(Value::Null),
-        "transfer": response.get("transfer").cloned().unwrap_or(Value::Null),
-    })))
+    let transfer = response
+        .get("transfer")
+        .filter(|value| !value.is_null())
+        .cloned()
+        .map(serde_json::from_value::<FileResumeEntry>)
+        .transpose()
+        .map_err(|_| AppError::bad_request("peer returned malformed file progress"))?;
+    Ok(PeerDeliveryResponse {
+        accepted: true,
+        pairing_id,
+        envelope_id: envelope
+            .get("envelopeId")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        transfer,
+    })
 }
 
 pub(crate) async fn send_capsule_with_retry(

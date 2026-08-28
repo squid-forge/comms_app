@@ -36,7 +36,7 @@ pub(crate) async fn client_file_chunk_batch(
     State(state): State<AppState>,
     Extension(session): Extension<SessionRecord>,
     Json(input): Json<FileChunkBatchInput>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<FileStageResponse>, AppError> {
     let input = ValidatedChunkBatch::new(input).map_err(map_file_transfer_error)?;
     let chunk_sizes = input.chunk_sizes();
     let first = input.chunks()[0].clone();
@@ -85,29 +85,29 @@ pub(crate) async fn client_file_chunk_batch(
     )
     .await
     .map_err(map_file_transfer_error)?;
-    Ok(Json(json!({
-        "staged": true,
-        "transfer": {
-            "transferId": staged.metadata.transfer_id,
-            "fileName": staged.metadata.file_name,
-            "mimeType": staged.metadata.mime_type,
-            "caption": staged.metadata.caption,
-            "contentSha256": staged.metadata.content_sha256,
-            "totalChunks": staged.metadata.total_chunks,
-            "stagedChunks": staged.staged_chunks,
-            "receivedChunks": staged.acknowledged_indices.len(),
-            "complete": false,
-            "outgoing": true,
-            "totalBytes": staged.metadata.size,
-        }
-    })))
+    Ok(Json(FileStageResponse {
+        staged: true,
+        transfer: OutboundTransferStatus {
+            transfer_id: staged.metadata.transfer_id,
+            file_name: staged.metadata.file_name,
+            mime_type: staged.metadata.mime_type,
+            caption: staged.metadata.caption,
+            content_sha256: staged.metadata.content_sha256,
+            total_chunks: staged.metadata.total_chunks,
+            staged_chunks: Some(staged.staged_chunks),
+            received_chunks: staged.acknowledged_indices.len(),
+            complete: false,
+            outgoing: true,
+            total_bytes: staged.metadata.size,
+        },
+    }))
 }
 
 pub(crate) async fn client_file_transfer_deliver(
     State(state): State<AppState>,
     Extension(session): Extension<SessionRecord>,
     Json(input): Json<FileTransferDeliverInput>,
-) -> Result<Json<Value>, AppError> {
+) -> Result<Json<FileDeliveryResponse>, AppError> {
     let cache = state.read_inner().receive_cache_context();
     let (spool, batch) = applets::file_transfer::outbound_spool_batch(
         state.file_dir.as_ref().map(|path| path.as_path()),
@@ -117,30 +117,35 @@ pub(crate) async fn client_file_transfer_deliver(
     .await
     .map_err(map_file_transfer_error)?;
     if batch.chunks.is_empty() {
-        return Ok(Json(json!({
-            "transfer": {
-                "transferId": spool.metadata.transfer_id,
-                "fileName": spool.metadata.file_name,
-                "mimeType": spool.metadata.mime_type,
-                "caption": spool.metadata.caption,
-                "contentSha256": spool.metadata.content_sha256,
-                "totalChunks": spool.metadata.total_chunks,
-                "receivedChunks": spool.acknowledged_indices.len(),
-                "complete": spool.acknowledged_indices.len() == spool.metadata.total_chunks,
-                "outgoing": true,
-                "totalBytes": spool.metadata.size,
-            }
-        })));
+        return Ok(Json(FileDeliveryResponse::Pending(
+            PendingFileDeliveryResponse {
+                transfer: OutboundTransferStatus {
+                    transfer_id: spool.metadata.transfer_id,
+                    file_name: spool.metadata.file_name,
+                    mime_type: spool.metadata.mime_type,
+                    caption: spool.metadata.caption,
+                    content_sha256: spool.metadata.content_sha256,
+                    total_chunks: spool.metadata.total_chunks,
+                    staged_chunks: None,
+                    received_chunks: spool.acknowledged_indices.len(),
+                    complete: spool.acknowledged_indices.len() == spool.metadata.total_chunks,
+                    outgoing: true,
+                    total_bytes: spool.metadata.size,
+                },
+            },
+        )));
     }
     let batch = ValidatedChunkBatch::new(batch).map_err(map_file_transfer_error)?;
-    deliver_outbound_batch(state, session, batch).await
+    deliver_outbound_batch(state, session, batch)
+        .await
+        .map(|response| Json(FileDeliveryResponse::Delivered(Box::new(response))))
 }
 
 async fn deliver_outbound_batch(
     state: AppState,
     session: SessionRecord,
     input: ValidatedChunkBatch,
-) -> Result<Json<Value>, AppError> {
+) -> Result<DeliveredFileResponse, AppError> {
     let chunk_sizes = input.chunk_sizes();
     let first = input.chunks()[0].clone();
     debug!(
@@ -292,21 +297,28 @@ async fn deliver_outbound_batch(
         offer_message = Some(entry);
     }
 
-    let Json(mut response) = send_payload_to_expected_peer(
+    let delivery = send_payload_to_expected_peer(
         &state,
         applets::file_transfer::chunk_batch_payload(input.input()),
         &pairing_id,
     )
     .await?;
-    let peer_acknowledgement = response
-        .get("transfer")
-        .cloned()
-        .ok_or_else(|| AppError::bad_request("peer did not return file progress"))
-        .and_then(|value| {
-            serde_json::from_value::<applets::file_transfer::FileResumeEntry>(value)
-                .map_err(|_| AppError::bad_request("peer returned malformed file progress"))
-        })?;
+    let peer_acknowledgement = delivery
+        .transfer
+        .clone()
+        .ok_or_else(|| AppError::bad_request("peer did not return file progress"))?;
+    let mut response = DeliveredFileResponse {
+        delivery,
+        message: None,
+        persistence_warning: None,
+    };
     validate_peer_file_acknowledgement(&first, chunk_sizes, &peer_acknowledgement)?;
+    // Completion updates both the encrypted outbound spool and durable message
+    // history. Serialize it with every other durable snapshot before taking the
+    // spool lock (the repository-wide mutation -> file-cache lock order), or an
+    // older concurrent settings/history snapshot can roll this acknowledgement
+    // back on disk.
+    let _mutation_guard = state.persistent_mutation_lock.lock().await;
     let _spool_guard = state.outbound_file_lock.lock().await;
     applets::file_transfer::mark_outbound_acknowledged(
         state.file_dir.as_ref().map(|path| path.as_path()),
@@ -359,8 +371,8 @@ async fn deliver_outbound_batch(
     if let Some((message, changed)) = completed_offer {
         if let Err(error) = state.persist().await {
             warn!(error = %error, transfer_id = %first.transfer_id, "peer acknowledged completed file but local history persistence failed");
-            response["persistenceWarning"] =
-                json!("file delivered but local history could not be written");
+            response.persistence_warning =
+                Some("file delivered but local history could not be written".to_string());
         }
         if changed {
             state.broadcast(WsEvent {
@@ -374,7 +386,7 @@ async fn deliver_outbound_batch(
         offer_message = Some(message);
     }
     if let Some(message) = offer_message {
-        response["message"] = serde_json::to_value(message).unwrap_or(Value::Null);
+        response.message = Some(message);
     }
     if peer_acknowledgement.complete {
         if let Err(error) = applets::file_transfer::remove_outbound_spool(
@@ -385,8 +397,8 @@ async fn deliver_outbound_batch(
         .await
         {
             warn!(error = ?error, transfer_id = %first.transfer_id, "completed outbound staging data could not be removed");
-            response["persistenceWarning"] =
-                json!("file delivered, but encrypted staging cleanup needs attention");
+            response.persistence_warning =
+                Some("file delivered, but encrypted staging cleanup needs attention".to_string());
         } else {
             state
                 .write_inner()
@@ -394,7 +406,7 @@ async fn deliver_outbound_batch(
                 .remove(&first.transfer_id);
         }
     }
-    Ok(Json(response))
+    Ok(response)
 }
 
 struct OutboundBatchLease {
@@ -582,3 +594,4 @@ use crate::support::util::*;
 use crate::transport::peer::*;
 use crate::transport::settings_protocol::*;
 use crate::web::outbound_files::prune_outbound_file_transfers;
+use crate::web::responses::*;

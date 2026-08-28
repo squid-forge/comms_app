@@ -7,5 +7,6 @@ pub(crate) mod handlers;
 pub(crate) mod media;
 pub(crate) mod messages;
 pub(crate) mod outbound_files;
+pub(crate) mod responses;
 pub(crate) mod settings;
 pub(crate) mod static_files;

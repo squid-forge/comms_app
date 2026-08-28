@@ -10,6 +10,11 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
+
+#[cfg(windows)]
+const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
 pub(crate) fn safe_file_label(value: &str) -> String {
     let mut label = String::new();
@@ -86,16 +91,48 @@ pub(crate) fn secure_write_file(path: &FsPath, body: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         secure_create_dir_all(parent)?;
     }
+    reject_non_regular_destination(path)?;
     let mut options = OpenOptions::new();
     options.create(true).truncate(true).write(true);
     #[cfg(unix)]
     {
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        // Open the reparse point itself instead of following it. The descriptor
+        // metadata check below then rejects symbolic links and other non-files.
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
     let mut file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "secure output destination is not a regular file",
+        ));
+    }
+    #[cfg(unix)]
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     file.write_all(body)?;
     file.sync_all()?;
-    secure_file_permissions(path)
+    #[cfg(not(unix))]
+    secure_file_permissions(path)?;
+    Ok(())
+}
+
+fn reject_non_regular_destination(path: &FsPath) -> io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "secure output destination is not a regular file",
+            ))
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn secure_write_file_atomic(path: &FsPath, body: &[u8]) -> io::Result<()> {
@@ -290,4 +327,25 @@ pub(crate) fn server_urls(bind_addr: SocketAddr) -> Vec<String> {
         Ipv4Addr::LOCALHOST,
         bind_addr.port()
     )]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn secure_write_file_rejects_symlink_without_touching_target() {
+        let root = std::env::temp_dir().join(random_id("secure-write-symlink-test"));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("keep.txt");
+        let link = root.join("diagnostic.json");
+        std::fs::write(&target, b"keep me").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert!(secure_write_file(&link, b"replace me").is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep me");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

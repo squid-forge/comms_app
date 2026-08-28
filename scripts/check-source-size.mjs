@@ -3,8 +3,6 @@ import { extname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
-const policyPath = join(repositoryRoot, "config/source-size-allowlist.json");
-const policy = JSON.parse(await readFile(policyPath, "utf8"));
 const sourceExtensions = new Set([
   ".css",
   ".kt",
@@ -16,41 +14,12 @@ const sourceExtensions = new Set([
 ]);
 const ignoredDirectories = new Set(["dist", "gen", "node_modules", "target"]);
 const violations = [];
-const today = new Date().toISOString().slice(0, 10);
-
-for (const [repositoryPath, allowance] of Object.entries(policy)) {
-  if (
-    !allowance ||
-    !Number.isInteger(allowance.maxLines) ||
-    allowance.maxLines <= 800 ||
-    typeof allowance.owner !== "string" ||
-    !allowance.owner.trim() ||
-    typeof allowance.splitPlan !== "string" ||
-    !allowance.splitPlan.trim() ||
-    !/^\d{4}-\d{2}-\d{2}$/u.test(allowance.reviewBy ?? "") ||
-    Number.isNaN(Date.parse(`${allowance.reviewBy}T00:00:00Z`))
-  ) {
-    violations.push(`${repositoryPath}: malformed source-size allowance`);
-  } else if (allowance.reviewBy < today) {
-    violations.push(
-      `${repositoryPath}: source-size allowance expired on ${allowance.reviewBy}`,
-    );
-  }
-}
-
 for (const path of await sourceFiles(repositoryRoot)) {
   const repositoryPath = relative(repositoryRoot, path).split(sep).join("/");
   const lines = lineCount(await readFile(path, "utf8"));
-  const allowance = policy[repositoryPath];
-  if (lines > 800 && !allowance) {
+  if (lines > 800) {
     violations.push(
-      `${repositoryPath}: ${lines} lines; add a split plan before merging`,
-    );
-    continue;
-  }
-  if (allowance && lines > allowance.maxLines) {
-    violations.push(
-      `${repositoryPath}: ${lines} lines exceeds its temporary ${allowance.maxLines}-line ceiling`,
+      `${repositoryPath}: ${lines} lines exceeds the 800-line ceiling`,
     );
   }
 }

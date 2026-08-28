@@ -15,7 +15,10 @@ const cargoManifest = await readFile(
   "utf8",
 );
 const cargoLock = await readFile(join(repositoryRoot, "Cargo.lock"), "utf8");
-const clientApp = await readFile(join(clientRoot, "src/App.svelte"), "utf8");
+const clientSync = await readFile(
+  join(clientRoot, "src/islands/appSync.svelte.ts"),
+  "utf8",
+);
 const clientMain = await readFile(join(clientRoot, "src/main.ts"), "utf8");
 const clientBootstrap = await readFile(
   join(clientRoot, "src/bootstrap.ts"),
@@ -170,10 +173,10 @@ const assertions = [
   ],
   [
     /location\.protocol\s*===\s*["']https:["']\s*\?\s*["']wss:["']\s*:\s*["']ws:["']/u.test(
-      clientApp,
+      clientSync,
     ) &&
       /`\$\{[A-Za-z_$][\w$]*\}\/\/\$\{location\.host\}\/ws\/client`/u.test(
-        clientApp,
+        clientSync,
       ),
     "client WebSocket must remain bound to the current loopback authority",
   ],

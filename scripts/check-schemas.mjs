@@ -13,8 +13,8 @@ const rustSources = Object.fromEntries(
   await Promise.all(
     [
       "crates/backend/src/applets/chat.rs",
-      "crates/backend/src/applets/file_transfer.rs",
       "crates/backend/src/applets/file_transfer/control.rs",
+      "crates/backend/src/applets/file_transfer/protocol.rs",
       "crates/backend/src/applets/iroh_media.rs",
       "crates/backend/src/domain/state_files.rs",
       "crates/backend/src/domain/state_types.rs",
@@ -280,7 +280,7 @@ function assertRustContracts() {
     ],
     [
       named("FileChunkBatch"),
-      "crates/backend/src/applets/file_transfer.rs",
+      "crates/backend/src/applets/file_transfer/protocol.rs",
       "FileChunkBatchInput",
     ],
     [
@@ -335,7 +335,7 @@ function assertRustContracts() {
   );
   assertRustStructMatchesSchema(
     chunkSchema,
-    rustSources["crates/backend/src/applets/file_transfer.rs"],
+    rustSources["crates/backend/src/applets/file_transfer/protocol.rs"],
     "FileChunkInput",
     true,
   );

@@ -103,6 +103,7 @@
     local: HTMLVideoElement,
     remoteFrame: HTMLImageElement,
     localFrame: HTMLImageElement,
+    remoteProgressiveFrame: HTMLCanvasElement,
   ) => void = () => {};
   export let onaccept: () => void | Promise<unknown> = () => {};
   export let onreject: () => void | Promise<unknown> = () => {};

@@ -31,6 +31,11 @@ use crate::{
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
+
+#[cfg(windows)]
+const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
 const HEALTH_INTERVAL_SECONDS: u64 = 10;
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 8 * 1024 * 1024;
@@ -272,6 +277,17 @@ fn secure_open_log(path: &FsPath, append: bool) -> io::Result<BoundedLogFile> {
     if let Some(parent) = path.parent() {
         secure_create_dir_all(parent)?;
     }
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "diagnostic log destination is not a regular file",
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
     let mut options = OpenOptions::new();
     options.create(true).write(true);
     if append {
@@ -281,12 +297,23 @@ fn secure_open_log(path: &FsPath, append: bool) -> io::Result<BoundedLogFile> {
     }
     #[cfg(unix)]
     {
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
     let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "diagnostic log destination is not a regular file",
+        ));
+    }
     #[cfg(unix)]
     {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
     BoundedLogFile::new(file, MAX_DIAGNOSTIC_LOG_BYTES)
 }
@@ -641,6 +668,22 @@ mod tests {
 
         assert!(runs_dir.join("2025-01-01-link").is_symlink());
         assert!(external.join("keep.txt").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diagnostic_log_rejects_symlink_without_truncating_target() {
+        let root = std::env::temp_dir().join(random_id("diagnostic-log-symlink-test"));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("keep.txt");
+        let link = root.join("latest.log");
+        std::fs::write(&target, b"keep me").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert!(secure_open_log(&link, false).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep me");
+
         std::fs::remove_dir_all(root).unwrap();
     }
 

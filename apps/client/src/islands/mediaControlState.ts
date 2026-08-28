@@ -11,14 +11,14 @@ interface PresentationShare {
 export function presentationMediaState(
   share: PresentationShare,
   mediaEpoch: number,
-  nativeFrames: boolean,
+  changeDrivenFrames: boolean,
 ): Record<string, unknown> {
   const { screen, camera, microphone, systemAudio, profile } = share;
   return {
     mediaEpoch,
     video: {
-      codec: nativeFrames ? "jpeg" : "vp8",
-      targetFps: nativeFrames ? Math.min(profile.fps, 8) : profile.fps,
+      codec: changeDrivenFrames ? "jpeg" : "vp8",
+      targetFps: changeDrivenFrames ? Math.min(profile.fps, 8) : profile.fps,
       resolution: profile.resolution,
       mergeMode:
         screen && camera
