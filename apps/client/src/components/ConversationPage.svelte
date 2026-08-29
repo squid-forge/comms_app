@@ -3,6 +3,7 @@
   import "./ConversationPage.css";
   import CallPanel from "./CallPanel.svelte";
   import Composer from "./Composer.svelte";
+  import ConversationHeader from "./ConversationHeader.svelte";
   import ContactsSidebar from "./ContactsSidebar.svelte";
   import FirstRunDialog from "./FirstRunDialog.svelte";
   import Icon from "./Icon.svelte";
@@ -175,7 +176,6 @@
   $: if (!mediaState.incoming) incomingCallAction = "";
   $: if (!callLive) ongoingCallAction = "";
   $: ongoingCallDetail = callMediaSummary(mediaState);
-  $: peerInitial = [...peerLabel.trim()][0]?.toLocaleUpperCase() || "?";
   $: synchronizeConversationScroll(
     pairingId,
     messagesReady,
@@ -371,8 +371,8 @@
 
   function closeDrawers() {
     const returnFocusId = settingsOpen
-      ? "composer-settings-toggle"
-      : "composer-contacts-toggle";
+      ? "conversation-settings-toggle"
+      : "conversation-contacts-toggle";
     onclosepanels();
     void tick().then(() => document.getElementById(returnFocusId)?.focus());
   }
@@ -413,74 +413,26 @@
 <svelte:window onkeydown={handleDrawerKeydown} />
 
 <main class="communications-page">
-  <header class="conversation-head">
-    <div class="titlebar-identity">
-      <span class="peer-avatar" aria-hidden="true">{peerInitial}</span>
-      <div class="conversation-title">
-        <h1><bdi>{peerLabel}</bdi></h1>
-        <p class="muted">
-          <span
-            class:online={peerVerified}
-            class="presence-dot"
-            aria-hidden="true"
-          ></span>
-          <span class="peer-status-copy"
-            >{pairingId ? peerStatus : "Pair a device to begin messaging"}</span
-          >
-          {#if pairingId}<span class:verified={peerVerified} class="trust-pill"
-              ><Icon name="shield" size={12} />{peerVerified
-                ? "Verified"
-                : "Verify contact"}</span
-            >{/if}
-        </p>
-      </div>
-    </div>
-    {#if notice}
-      <output
-        class={`notice titlebar-notice ${notice.level}`}
-        role={notice.level === "error" ? "alert" : "status"}
-        ><span>{notice.message}</span><button
-          class="notice-dismiss"
-          aria-label="Dismiss notification"
-          title="Dismiss"
-          onclick={ondismissnotice}><Icon name="close" size={14} /></button
-        ></output
-      >
-    {/if}
-    <div class="conversation-actions">
-      <button
-        class="toolbar-button icon-label"
-        disabled={!peerActionsReady ||
-          conversationBusy ||
-          !storageConfigured ||
-          messages.length === 0}
-        aria-label={conversationBusy
-          ? "Saving conversation"
-          : "Save conversation"}
-        title={!storageConfigured
-          ? "Encrypted saving is not configured for this app"
-          : "Save conversation with encrypted storage"}
-        onclick={onsaveconversation}
-        ><Icon name="save" /><span class="control-label">Export</span></button
-      >
-      {#if !callLive}
-        <button
-          class="call-button presentation-launch icon-label"
-          disabled={!peerActionsReady || callBusy}
-          aria-label={callBusy
-            ? "Sending stream invite"
-            : "Start a private stream"}
-          title={callBusy
-            ? "Sending stream invite"
-            : "Stream screen, camera, or audio"}
-          onclick={onstartcall}
-          ><Icon name="monitor" /><span
-            >{callBusy ? "Inviting…" : "Start stream"}</span
-          ></button
-        >
-      {/if}
-    </div>
-  </header>
+  <ConversationHeader
+    {peerLabel}
+    {pairingId}
+    {peerVerified}
+    {peerStatus}
+    {peerActionsReady}
+    {notice}
+    {contactsOpen}
+    {settingsOpen}
+    {conversationBusy}
+    {storageConfigured}
+    hasMessages={messages.length > 0}
+    {callLive}
+    {callBusy}
+    {ondismissnotice}
+    {ontogglecontacts}
+    {ontogglesettings}
+    {onsaveconversation}
+    {onstartcall}
+  />
 
   <div
     class="conversation-workspace"
@@ -588,7 +540,10 @@
         <div
           class="messages"
           bind:this={messagesElement}
+          role="log"
           aria-label="Conversation messages"
+          aria-live="polite"
+          aria-relevant="additions"
           onscroll={handleMessagesScroll}
         >
           {#if localServiceState === "starting"}
@@ -701,13 +656,9 @@
         {replyingTo}
         {oncancelreply}
         {removeFileMetadata}
-        {contactsOpen}
-        {settingsOpen}
-        {ontogglecontacts}
-        {ontogglesettings}
         disabled={!peerActionsReady}
         disabledReason={!pairingId
-          ? "Open Contacts beside the message field to add a contact."
+          ? "Open Contacts and add a contact before sending."
           : !peerVerified
             ? "Open this contact's details and verify it before sending."
             : "Reconnect to the local service before sending."}

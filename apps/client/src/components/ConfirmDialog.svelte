@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
+  import { trapFocus } from "../lib/focusTrap";
 
   let active = false;
   let message = "";
@@ -35,20 +36,7 @@
       resolve(false);
       return;
     }
-    if (event.key !== "Tab" || !panel) return;
-    const focusable = [
-      ...panel.querySelectorAll<HTMLButtonElement>("button:not([disabled])"),
-    ];
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocus(event, panel);
   }
 
   onDestroy(() => {

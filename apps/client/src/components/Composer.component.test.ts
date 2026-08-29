@@ -49,29 +49,16 @@ describe("Composer quality-of-life behavior", () => {
     ).toBe("");
   });
 
-  it("places the Contacts and Settings controls after the text input", async () => {
-    const ontogglecontacts = vi.fn();
-    const ontogglesettings = vi.fn();
+  it("keeps workspace navigation out of the message-creation controls", () => {
     const view = render(Composer, {
       onsend: vi.fn(() => Promise.resolve()),
-      ontogglecontacts,
-      ontogglesettings,
     });
-    const input = view.getByLabelText("Message");
-    const contacts = view.getByRole("button", { name: "Open contacts" });
-    const settings = view.getByRole("button", { name: "Open settings" });
+    expect(view.getByLabelText("Message")).toBeTruthy();
     expect(
-      input.compareDocumentPosition(contacts) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-    expect(
-      input.compareDocumentPosition(settings) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-    await fireEvent.click(contacts);
-    await fireEvent.click(settings);
-    expect(ontogglecontacts).toHaveBeenCalledTimes(1);
-    expect(ontogglesettings).toHaveBeenCalledTimes(1);
+      view.getByRole("button", { name: "Record a voice message" }),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Open contacts" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Open settings" })).toBeNull();
   });
 
   it("cancels a reply with Escape without discarding the draft", async () => {

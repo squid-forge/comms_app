@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
+  import { trapFocus } from "../lib/focusTrap";
   import {
     normalizeGpgFingerprint,
     type FileSaveMode,
@@ -52,22 +53,7 @@
       close();
       return;
     }
-    if (event.key !== "Tab" || !dialogPanel) return;
-    const focusable = [
-      ...dialogPanel.querySelectorAll<HTMLElement>(
-        "button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])",
-      ),
-    ];
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocus(event, dialogPanel);
   }
 
   const previousOverflow = document.body.style.overflow;

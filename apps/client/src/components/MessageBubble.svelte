@@ -209,7 +209,9 @@
     name: string,
     action: () => void | Promise<unknown>,
   ) {
+    const trigger = fileOptionsMenu?.querySelector<HTMLElement>("summary");
     closeFileOptions();
+    trigger?.focus();
     await act(name, action);
   }
 
@@ -296,11 +298,18 @@
         </span>
       </div>
 
-      <details class="message-menu">
+      <details
+        class="message-menu"
+        bind:this={fileOptionsMenu}
+        ontoggle={positionFileOptions}
+      >
         <summary aria-label="Message options" title="Message options"
           ><Icon name="more" /></summary
         >
-        <div class="menu-popover">
+        <div
+          class="menu-popover file-options-popover"
+          bind:this={fileOptionsPopover}
+        >
           {#if onreply}
             <button
               class="icon-label"
@@ -310,7 +319,9 @@
           {/if}
           <button
             class="icon-label"
-            onclick={() => copy(message.payload.body || "")}
+            disabled={Boolean(busyAction)}
+            onclick={() =>
+              fileAction("copy", () => copy(message.payload.body || ""))}
             ><Icon name="copy" />Copy text</button
           >
           {#if ondelete}
@@ -319,7 +330,8 @@
               disabled={!canPeerActions ||
                 messageDeliveryPending ||
                 Boolean(busyAction)}
-              onclick={() => act("delete", () => ondelete?.(message.messageId))}
+              onclick={() =>
+                fileAction("delete", () => ondelete?.(message.messageId))}
               ><Icon name="trash" />{busyAction === "delete"
                 ? "Deleting…"
                 : "Delete for both"}</button
@@ -620,8 +632,7 @@
       inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
     transition:
       border-color 140ms ease,
-      box-shadow 140ms ease,
-      transform 140ms ease;
+      box-shadow 140ms ease;
   }
 
   article.message-card:hover {
@@ -629,7 +640,6 @@
     box-shadow:
       0 12px 30px rgba(0, 0, 0, 0.14),
       inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
-    transform: translateY(-1px);
   }
 
   article.message-card.out {

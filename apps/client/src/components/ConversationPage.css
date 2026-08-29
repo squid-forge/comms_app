@@ -186,17 +186,17 @@
   margin-top: 4px;
 }
 
-.app-shell .presence-dot {
+.app-shell .trust-state-dot {
   width: 7px;
   height: 7px;
   flex: 0 0 auto;
   margin: 0;
   border-radius: 50%;
-  background: var(--muted);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--muted) 12%, transparent);
+  background: var(--warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 12%, transparent);
 }
 
-.app-shell .presence-dot.online {
+.app-shell .trust-state-dot.verified {
   background: var(--ok);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
 }
@@ -234,10 +234,22 @@
 .app-shell .conversation-actions {
   flex: 0 0 auto;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   align-items: center;
   gap: 5px;
+}
+
+.app-shell .workspace-navigation {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.app-shell .workspace-toggle.active {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .app-shell .presentation-launch {
@@ -523,8 +535,10 @@
 }
 
 @media (max-width: 900px) {
-  .app-shell .toolbar-button {
+  .app-shell .toolbar-button,
+  .app-shell .presentation-launch {
     width: 40px;
+    min-width: 40px;
     padding: 0;
   }
 
@@ -551,24 +565,30 @@
   }
 
   .app-shell .conversation-head {
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    padding: 10px 12px;
+    min-height: 58px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 8px;
+    padding: 7px 9px;
   }
 
   .app-shell .titlebar-identity {
-    flex: 1 0 100%;
+    min-width: 0;
   }
 
   .app-shell .conversation-actions {
-    width: 100%;
+    width: auto;
     justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .app-shell .workspace-navigation {
+    gap: 4px;
   }
 
   .app-shell .titlebar-notice {
-    order: 3;
+    grid-column: 1 / -1;
     max-width: none;
-    flex: 1 0 100%;
   }
 
   .app-shell .timeline {
@@ -587,12 +607,12 @@
     border-radius: 0;
   }
 
-  .app-shell .trust-pill {
+  .app-shell .peer-avatar {
     display: none;
   }
 
-  .app-shell .presentation-launch {
-    margin-right: auto;
+  .app-shell .trust-pill {
+    display: none;
   }
 
   .app-shell .jump-to-latest {
@@ -603,6 +623,85 @@
 .presentation-launch {
   min-width: max-content;
   padding-inline: 10px;
+}
+
+@media (max-width: 520px) {
+  .app-shell:is(
+      [data-ui-scale="large"],
+      [data-ui-scale="extra-large"],
+      [data-ui-scale="very-large"],
+      [data-ui-scale="maximum"]
+    )
+    .conversation-title
+    p {
+    margin-top: 0;
+    line-height: 1;
+  }
+
+  .app-shell:is(
+      [data-ui-scale="large"],
+      [data-ui-scale="extra-large"],
+      [data-ui-scale="very-large"],
+      [data-ui-scale="maximum"]
+    )
+    .peer-status-copy,
+  .app-shell:is(
+      [data-ui-scale="large"],
+      [data-ui-scale="extra-large"],
+      [data-ui-scale="very-large"],
+      [data-ui-scale="maximum"]
+    )
+    .trust-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .app-shell:is(
+      [data-ui-scale="large"],
+      [data-ui-scale="extra-large"],
+      [data-ui-scale="very-large"],
+      [data-ui-scale="maximum"]
+    )
+    .trust-state-dot {
+    display: none;
+  }
+
+  .app-shell:is(
+      [data-ui-scale="large"],
+      [data-ui-scale="extra-large"],
+      [data-ui-scale="very-large"],
+      [data-ui-scale="maximum"]
+    )
+    .trust-pill {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    display: inline-flex;
+    justify-content: center;
+    gap: 0;
+    margin-left: 0;
+    padding: 0;
+    border-radius: 50%;
+  }
+}
+
+.app-shell:is([data-ui-scale="very-large"], [data-ui-scale="maximum"])
+  :is(.toolbar-button, .presentation-launch) {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+
+.app-shell:is([data-ui-scale="very-large"], [data-ui-scale="maximum"])
+  .control-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 .call-notification {

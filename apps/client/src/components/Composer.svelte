@@ -20,10 +20,6 @@
   export let oncancelreply: () => void = () => {};
   export let disabled = false;
   export let removeFileMetadata = true;
-  export let contactsOpen = false;
-  export let settingsOpen = false;
-  export let ontogglecontacts: () => void = () => {};
-  export let ontogglesettings: () => void = () => {};
   export let disabledReason =
     "Open Contacts and add a contact before sending messages.";
 
@@ -387,7 +383,7 @@
             ? "Add a note…"
             : replyingTo
               ? "Write a reply…"
-              : "Write a message…"}
+              : "Write…"}
         aria-label="Message"
         aria-describedby={composerError
           ? "composer-guidance"
@@ -410,30 +406,6 @@
             void submit();
           }
         }}></textarea>
-
-      <button
-        id="composer-contacts-toggle"
-        type="button"
-        class="composer-panel-toggle"
-        class:active={contactsOpen}
-        aria-expanded={contactsOpen}
-        aria-controls="contacts-sidebar"
-        aria-label={contactsOpen ? "Close contacts" : "Open contacts"}
-        title={contactsOpen ? "Close contacts" : "Open contacts"}
-        onclick={ontogglecontacts}><Icon name="user-plus" /></button
-      >
-
-      <button
-        id="composer-settings-toggle"
-        type="button"
-        class="composer-panel-toggle"
-        class:active={settingsOpen}
-        aria-expanded={settingsOpen}
-        aria-controls="settings-sidebar"
-        aria-label={settingsOpen ? "Close settings" : "Open settings"}
-        title={settingsOpen ? "Close settings" : "Open settings"}
-        onclick={ontogglesettings}><Icon name="settings" /></button
-      >
 
       <button
         class="primary composer-send"
@@ -476,7 +448,7 @@
 
   section.composer form {
     display: grid;
-    grid-template-columns: 40px 40px minmax(0, 1fr) 40px 40px 40px;
+    grid-template-columns: 40px 40px minmax(0, 1fr) 40px;
     align-items: end;
     gap: 4px;
     padding: 5px;
@@ -499,8 +471,7 @@
   }
 
   section.composer .attach-button,
-  section.composer .voice-button,
-  section.composer .composer-panel-toggle {
+  section.composer .voice-button {
     width: 40px;
     height: 40px;
     min-height: 40px;
@@ -515,19 +486,13 @@
   }
 
   section.composer .attach-button:hover,
-  section.composer .voice-button:hover:not(:disabled),
-  section.composer .composer-panel-toggle:hover:not(:disabled) {
+  section.composer .voice-button:hover:not(:disabled) {
     color: var(--text);
     background: color-mix(in srgb, var(--raised) 82%, transparent) !important;
   }
 
-  section.composer .composer-panel-toggle.active {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--raised)) !important;
-  }
-
   section.composer textarea {
-    min-height: 40px;
+    min-height: max(40px, calc(1.45em + 18px));
     padding: 9px 10px;
     border: 0;
     border-radius: 12px;
@@ -599,19 +564,18 @@
     }
 
     section.composer form {
-      grid-template-columns: 40px 40px minmax(0, 1fr) 40px 40px 40px;
+      grid-template-columns: 40px 40px minmax(0, 1fr) 40px;
       border-radius: 17px;
     }
   }
 
   @media (pointer: coarse) {
     section.composer form {
-      grid-template-columns: 44px 44px minmax(0, 1fr) 44px 44px 44px;
+      grid-template-columns: 44px 44px minmax(0, 1fr) 44px;
     }
 
     section.composer .attach-button,
-    section.composer .voice-button,
-    section.composer .composer-panel-toggle {
+    section.composer .voice-button {
       width: 44px;
       height: 44px;
       min-height: 44px;

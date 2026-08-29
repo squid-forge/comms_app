@@ -99,4 +99,25 @@ describe("MessageBubble author labels", () => {
       view.container.querySelector(".reply-quote strong")?.textContent,
     ).toBe("Work laptop");
   });
+
+  it("closes text-message options after an action", async () => {
+    const oncopy = vi.fn();
+    const message: Message = {
+      messageId: "copy-message",
+      direction: "received",
+      receivedAt: "2026-08-14T12:00:00Z",
+      fromDisplayName: "Peer",
+      payload: { kind: "chat", body: "Copy me" },
+    };
+    const view = render(MessageBubble, { message, oncopy });
+    const trigger = view.getByLabelText("Message options");
+
+    await fireEvent.click(trigger);
+    const disclosure = trigger.closest("details");
+    expect(disclosure?.open).toBe(true);
+    await fireEvent.click(view.getByRole("button", { name: "Copy text" }));
+
+    expect(oncopy).toHaveBeenCalledWith("Copy me", undefined);
+    expect(disclosure?.open).toBe(false);
+  });
 });

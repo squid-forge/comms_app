@@ -47,3 +47,18 @@ test("legacy log-panel state restores as Settings", () => {
     { contactsOpen: false, settingsOpen: true },
   );
 });
+
+test("malformed or oversized stored state fails closed", () => {
+  assert.deepEqual(readSidebarState("{broken"), {
+    contactsOpen: false,
+    settingsOpen: false,
+  });
+  assert.deepEqual(
+    readSidebarState(JSON.stringify({ contactsOpen: true, padding: "x".repeat(600) })),
+    { contactsOpen: false, settingsOpen: false },
+  );
+  assert.deepEqual(readSidebarState("[]"), {
+    contactsOpen: false,
+    settingsOpen: false,
+  });
+});

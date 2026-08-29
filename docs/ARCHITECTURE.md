@@ -52,6 +52,52 @@ The Svelte/browser process may render state and submit user gestures. It is not
 trusted for identity, authorization, peer admission, durable truth, quotas,
 cryptographic acceptance, or deletion semantics; those remain Rust decisions.
 
+## Architecture philosophy
+
+The design follows an authority-first form of ports and adapters. Domain state
+and cryptographic policy sit at the center. Loopback HTTP/WebSocket, peer
+transport, platform credentials, browser launch, and Android IPC are adapters;
+they validate and translate requests but do not become alternate sources of
+truth. Dependencies should point toward policy, and every adapter must preserve
+the same bounds, authorization, and failure semantics.
+
+The client uses a matching but deliberately narrower boundary:
+
+```text
+App.svelte composition
+        │
+AppRuntime orchestration ── composed file/media/connection controllers
+        │
+components ── shared policies/contracts ── platform adapters
+        │
+user gestures and rendering only
+```
+
+- `AppRuntime` and `islands/` coordinate server snapshots, optimistic view
+  state, cancellation, and browser resource lifetimes. They never promote a
+  client assumption into durable truth.
+- Components receive bounded display models and callbacks. They may own
+  transient DOM state and direct-user-gesture resources such as a draft,
+  disclosure, object-URL preview, or recorder, but not identity, authorization,
+  durable history, quotas, or peer acceptance.
+- Shared policy is extracted into testable `lib/` modules. Runtime-specific
+  capability detection and native bridges stay in `platform/`; network access
+  stays in the authenticated local API adapter.
+- UI surfaces are task-oriented: the header owns workspace navigation and
+  conversation actions, the timeline owns reading, and the composer owns message
+  creation. Wide screens may attach one side panel; constrained screens use one
+  modal drawer without changing the underlying action model.
+- Failures are explicit states, not hidden fallbacks. Resource use is bounded,
+  cleanup is owned by the layer that allocates it, and external/device evidence
+  is never inferred from a successful build.
+
+The current `AppRuntime` is assembled through the four-level `AppState` →
+`AppContacts` → `AppInteractions` → `AppSync` inheritance chain. This keeps the
+existing reactive surface stable, but its shared mutable state and cross-layer
+abstract hooks make feature isolation harder. It is a transition boundary: new
+stateful workflows must use composed controllers, and no additional runtime
+inheritance layer should be added.
+
 ## Core flows
 
 ### Identity, contacts, and messages
@@ -129,9 +175,10 @@ recall data already exported outside the app.
 | `crates/backend/src/web/`       | authenticated local routes and response contracts           |
 | `crates/backend/src/transport/` | peer admission, envelopes, Iroh transport, payload dispatch |
 | `crates/backend/src/applets/`   | chat, crypto, bounded file/media operations                 |
-| `apps/client/src/components/`   | presentational Svelte components                            |
+| `apps/client/src/components/`   | rendering, accessibility, bounded transient interaction     |
 | `apps/client/src/islands/`      | stateful workflows, capture, packet assembly, playback      |
-| `apps/client/src/lib/`          | pure parsing, validation, contracts, preferences            |
+| `apps/client/src/lib/`          | shared policies, contracts, local API/browser primitives    |
+| `apps/client/src/platform/`     | runtime capability detection and allowlisted native bridge  |
 | `apps/client/src-tauri/`        | Android-only shell and allowlisted bridge                   |
 | `schemas/`                      | checked HTTP and peer contract baselines                    |
 | `scripts/`                      | setup, policy, recovery, evidence, and runner helpers       |
@@ -148,6 +195,8 @@ Modules must be split along ownership boundaries before they can merge.
 - Never weaken envelope, state, cache-AAD, invitation, or deletion rules without
   an explicit version and migration plan.
 - Keep content-free UI preferences separate from sensitive Rust-owned state.
+- Do not add another `AppRuntime` inheritance layer; compose a focused
+  controller when a workflow needs state or lifecycle ownership.
 - Do not infer platform/device/accessibility evidence from compilation.
 
 `./run.sh verify` is the local repository gate: formatting, lint/dead code,

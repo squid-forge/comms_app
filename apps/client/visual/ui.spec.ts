@@ -73,6 +73,15 @@ test("workspace reflows from large desktop to the 320 CSS-pixel zoom equivalent"
   await expect(composer).toBeVisible();
   await composer.focus();
   await expect(composer).toBeFocused();
+  const composerBox = await composer.boundingBox();
+  expect(composerBox?.width).toBeGreaterThanOrEqual(120);
+  const headerBox = await page.locator(".conversation-head").boundingBox();
+  expect(headerBox?.height).toBeLessThanOrEqual(72);
+  await expect(
+    page
+      .locator(".conversation-head")
+      .getByRole("button", { name: "Open contacts" }),
+  ).toBeVisible();
 
   for (const name of ["Open contacts", "Open settings"]) {
     const box = await page.getByRole("button", { name }).boundingBox();
@@ -98,6 +107,14 @@ test("mobile drawers trap focus, close with Escape, and restore their trigger", 
   await expect(
     drawer.getByRole("button", { name: "Add trusted contact" }),
   ).toBeVisible();
+  await expect(drawer.getByText("Selected conversation")).toBeVisible();
+  await expect(
+    drawer.getByRole("button", {
+      name: /Previous device Saved contact · unverified Last opened/,
+    }),
+  ).toBeVisible();
+  await expect(drawer.getByText(/Last opened/).first()).toBeVisible();
+  await expect(drawer.getByText(/Connected/)).toHaveCount(0);
   expect(
     await drawer.evaluate((element) => {
       const workspace = element.closest(".conversation-workspace");
@@ -150,8 +167,48 @@ test("mobile drawers trap focus, close with Escape, and restore their trigger", 
       element.contains(document.activeElement),
     ),
   ).toBe(true);
+  const lastDisclosure = settingsDrawer.locator("summary").last();
+  await lastDisclosure.focus();
+  await page.keyboard.press("Tab");
+  await expect(settingsClose).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(settings).toBeFocused();
+});
+
+test("high-scale mobile and short landscape keep primary work areas usable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/visual/ui-preview.html?scale=maximum");
+  const scaledHeader = await page.locator(".conversation-head").boundingBox();
+  const scaledComposer = await page
+    .getByRole("textbox", { name: "Message", exact: true })
+    .boundingBox();
+  expect(scaledHeader?.height).toBeLessThanOrEqual(80);
+  expect(scaledComposer?.width).toBeGreaterThanOrEqual(120);
+  await expect(page.locator(".trust-pill")).toBeVisible();
+  expect(
+    await page
+      .getByRole("textbox", { name: "Message", exact: true })
+      .evaluate(
+        (element) =>
+          (element as HTMLTextAreaElement).scrollHeight -
+          (element as HTMLTextAreaElement).clientHeight,
+      ),
+  ).toBeLessThanOrEqual(2);
+  await expectNoHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 720, height: 360 });
+  await page.goto("/visual/ui-preview.html");
+  const landscapeHeader = await page
+    .locator(".conversation-head")
+    .boundingBox();
+  const landscapeMessages = await page
+    .getByLabel("Conversation messages")
+    .boundingBox();
+  expect(landscapeHeader?.height).toBeLessThanOrEqual(72);
+  expect(landscapeMessages?.height).toBeGreaterThanOrEqual(140);
+  await expectNoHorizontalOverflow(page);
 });
 
 test("mobile settings remain above the backdrop and every group expands", async ({
@@ -312,4 +369,28 @@ test("image previews stay uncovered and stream controls remain compact", async (
   await page.setViewportSize({ width: 320, height: 720 });
   await expect(panel).toBeVisible();
   await expectNoHorizontalOverflow(page);
+});
+
+test("message option menus stay in the viewport and close after actions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const trigger = page.getByLabel("Message options").first();
+  await trigger.click();
+  const menu = page.locator(".file-options-popover[data-positioned='true']");
+  await expect(menu).toBeVisible();
+  expect(
+    await menu.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return (
+        bounds.top >= 7 &&
+        bounds.left >= 7 &&
+        bounds.right <= window.innerWidth - 7 &&
+        bounds.bottom <= window.innerHeight - 7
+      );
+    }),
+  ).toBe(true);
+  await menu.getByRole("button", { name: "Copy text" }).click();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
 });

@@ -145,21 +145,29 @@ describe("ConversationPage timeline", () => {
     });
 
     const composer = view.getByRole("region", { name: "Compose message" });
-    expect(composer.querySelector('[aria-label="Open contacts"]')).toBeTruthy();
+    const header = view.container.querySelector(".conversation-head");
+    expect(
+      header?.querySelector('[aria-label="Open contacts"]'),
+    ).toBeInstanceOf(HTMLButtonElement);
     expect(
       view.getByRole("button", { name: "Save conversation" }).textContent,
     ).toContain("Export");
-    expect(composer.querySelector('[aria-label="Open settings"]')).toBeTruthy();
     expect(
-      view.container.querySelector(
-        '.conversation-head [aria-label="Open contacts"]',
-      ),
-    ).toBeNull();
+      header?.querySelector('[aria-label="Open settings"]'),
+    ).toBeInstanceOf(HTMLButtonElement);
+    expect(composer.querySelector('[aria-label="Open contacts"]')).toBeNull();
+    expect(composer.querySelector('[aria-label="Open settings"]')).toBeNull();
     expect(view.getByText("Verified")).toBeTruthy();
     expect(view.container.querySelector(".peer-avatar")?.textContent).toBe("P");
+    expect(
+      view.getByRole("log", { name: "Conversation messages" }),
+    ).toBeTruthy();
 
     await view.rerender({ ...pageProps([]), peerVerified: false });
     expect(view.getByText("Verify contact")).toBeTruthy();
+    expect(
+      view.container.querySelector(".trust-state-dot")?.classList,
+    ).not.toContain("verified");
   });
 
   it("uses the contact nickname and local identity above chat bubbles", () => {

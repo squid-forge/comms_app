@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
+  import { trapFocus } from "../lib/focusTrap";
   import Icon from "./Icon.svelte";
 
   export let name = "";
@@ -14,22 +15,7 @@
   onMount(() => void tick().then(() => nameInput?.focus()));
 
   function handleKeydown(event: KeyboardEvent) {
-    if (event.key !== "Tab" || !dialogPanel) return;
-    const focusable = [
-      ...dialogPanel.querySelectorAll<HTMLElement>(
-        "button:not([disabled]), input:not([disabled])",
-      ),
-    ];
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocus(event, dialogPanel);
   }
 
   const previousOverflow = document.body.style.overflow;

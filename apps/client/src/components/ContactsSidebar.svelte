@@ -87,11 +87,11 @@
             <strong><bdi>{contact.nickname}</bdi></strong>
             <small>
               {contact.relationshipId === activeRelationshipId
-                ? "Active conversation"
-                : "Connected"}
+                ? "Selected conversation"
+                : "Saved contact"}
               · {contact.verified ? "verified" : "unverified"}
             </small>
-            <small>Last active {lastSeen(contact.lastSeenAt)}</small>
+            <small>Last opened {lastSeen(contact.lastSeenAt)}</small>
           </span>
         </button>
         {#if contact.relationshipId !== activeRelationshipId}
@@ -108,7 +108,8 @@
   </div>
 
   <p class="sidebar-footnote">
-    Relationship keys stay in this app's encrypted local state. All contacts can
-    remain connected; selecting one changes only the visible conversation.
+    Relationship keys stay in this app's encrypted local state. Retained
+    contacts can receive messages; selecting one changes the visible
+    conversation.
   </p>
 </aside>

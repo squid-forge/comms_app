@@ -151,7 +151,7 @@
     localStatusOk={true}
     localStatusLabel="Local service connected"
     bind:identityName
-    peerStatus="Encrypted peer connected"
+    peerStatus="Peer identity verified"
     storageLabel="Encrypted local profile"
     platform={{
       runtime: "browser",

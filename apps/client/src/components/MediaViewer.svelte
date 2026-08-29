@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { trapFocus } from "../lib/focusTrap";
   import { previewMediaKind } from "../lib/outgoingPreview";
   import type { Transfer } from "../lib/types";
   import Icon from "./Icon.svelte";
@@ -26,22 +27,7 @@
       onclose();
       return;
     }
-    if (event.key !== "Tab" || !panel) return;
-    const focusable = [
-      ...panel.querySelectorAll<HTMLElement>(
-        "button:not([disabled]), video[controls], audio[controls], [tabindex]:not([tabindex='-1'])",
-      ),
-    ];
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapFocus(event, panel);
   }
 
   onMount(() => {
