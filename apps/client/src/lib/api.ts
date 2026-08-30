@@ -32,6 +32,26 @@ export class ClientRequestError extends Error {
   }
 }
 
+export interface ApiRequestMetric {
+  at: number;
+  path: string;
+  method: string;
+  durationMs: number;
+  uploadBytes: number;
+  downloadBytes: number;
+  peerDelivery: boolean;
+  ok: boolean;
+}
+
+const requestMetricObservers = new Set<(metric: ApiRequestMetric) => void>();
+
+export function observeApiRequests(
+  observer: (metric: ApiRequestMetric) => void,
+): () => void {
+  requestMetricObservers.add(observer);
+  return () => requestMetricObservers.delete(observer);
+}
+
 export function userMessageForRequestFailure({
   path,
   status,
@@ -253,9 +273,14 @@ async function request<T = unknown>(
   }
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = monotonicNow();
+  let uploadBytes = 0;
+  let metricEmitted = false;
   try {
     const instanceId = await clientInstanceId();
     const proof = sessionProof();
+    const encodedBody = body === undefined ? undefined : JSON.stringify(body);
+    uploadBytes = encodedBody ? utf8Bytes(encodedBody) : 0;
     const requestInit: RequestInit = {
       method,
       credentials: "same-origin",
@@ -267,10 +292,21 @@ async function request<T = unknown>(
         ...(proof ? { "x-secure-comms-session-proof": proof } : {}),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(encodedBody === undefined ? {} : { body: encodedBody }),
     };
     const response = await fetch(path, requestInit);
     const data: unknown = await response.json().catch(() => ({}));
+    emitRequestMetric({
+      at: Date.now(),
+      path,
+      method,
+      durationMs: monotonicNow() - startedAt,
+      uploadBytes,
+      downloadBytes: utf8Bytes(JSON.stringify(data)),
+      peerDelivery: isPeerDeliveryPath(path),
+      ok: response.ok,
+    });
+    metricEmitted = true;
     if (!response.ok) {
       const serverMessage =
         isRecord(data) && typeof data.error === "string" ? data.error : "";
@@ -286,6 +322,18 @@ async function request<T = unknown>(
     }
     return data as T;
   } catch (error) {
+    if (!metricEmitted) {
+      emitRequestMetric({
+        at: Date.now(),
+        path,
+        method,
+        durationMs: monotonicNow() - startedAt,
+        uploadBytes,
+        downloadBytes: 0,
+        peerDelivery: isPeerDeliveryPath(path),
+        ok: false,
+      });
+    }
     if (error instanceof ClientRequestError) throw error;
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new ClientRequestError(
@@ -300,6 +348,34 @@ async function request<T = unknown>(
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+function emitRequestMetric(metric: ApiRequestMetric): void {
+  for (const observer of requestMetricObservers) {
+    try {
+      observer(metric);
+    } catch {
+      // Monitoring must never interfere with a user action.
+    }
+  }
+}
+
+function isPeerDeliveryPath(path: string): boolean {
+  return /^\/api\/client\/(?:messages|conversation\/both|media-control|media-packets\/batch|files\/(?:transfers\/deliver|transfer-control|[^/]+\/(?:both|note)))/u.test(
+    path,
+  );
+}
+
+function utf8Bytes(value: string): number {
+  return typeof TextEncoder === "function"
+    ? new TextEncoder().encode(value).byteLength
+    : value.length;
+}
+
+function monotonicNow(): number {
+  return typeof performance?.now === "function"
+    ? performance.now()
+    : Date.now();
 }
 
 async function requestBlob(path: string, timeoutMs = 90_000): Promise<Blob> {

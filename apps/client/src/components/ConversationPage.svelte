@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
   import "./ConversationPage.css";
+  import "./ConversationNotifications.css";
   import CallPanel from "./CallPanel.svelte";
   import Composer from "./Composer.svelte";
   import ConversationHeader from "./ConversationHeader.svelte";
@@ -28,6 +29,10 @@
     writeConversationScrollSnapshot,
     type ConversationScrollSnapshot,
   } from "../lib/conversationScroll";
+  import {
+    emptyInfrastructureMetrics,
+    type InfrastructureMetricsView,
+  } from "../lib/infrastructureMetrics";
   import { DRAWER_VIEWPORT_QUERY } from "../lib/uiLayout";
   import type { UiLogEntry } from "../lib/uiDiagnostics";
   import type {
@@ -72,6 +77,8 @@
   export let platform: PlatformInfo | null = null;
   export let storageBusy = "";
   export let callStateLabel = "";
+  export let infrastructureMetrics: InfrastructureMetricsView =
+    emptyInfrastructureMetrics();
   export let themeMode: ThemeMode = "system";
   export let accent: Accent = "blue";
   export let contrastMode: ContrastMode = "standard";
@@ -80,11 +87,16 @@
   export let unpairBusy = false;
   export let conversationClearBusy: "" | "local" | "both" = "";
   export let replyingTo: Message | null = null;
+  export let pairingSetupActive = false;
+  export let pairingSetupName = "";
+  export let pairingSetupStep: 1 | 2 = 1;
+  export let pairingSetupHandshake = "";
   export let ontogglecontacts: () => void = () => {};
   export let ontogglesettings: () => void = () => {};
   export let onclosepanels: () => void = () => {};
   export let ondismissnotice: () => void = () => {};
   export let onaddcontact: () => void = () => {};
+  export let onresumepairing: () => void = () => {};
   export let onselectcontact: (contact: Contact) => void = () => {};
   export let onremovecontact: (contact: Contact) => void = () => {};
   export let onclearlogs: () => void = () => {};
@@ -432,6 +444,7 @@
     {ontogglesettings}
     {onsaveconversation}
     {onstartcall}
+    {infrastructureMetrics}
   />
 
   <div
@@ -444,7 +457,11 @@
         {contacts}
         drawerMode={drawerViewport}
         activeRelationshipId={relationshipId}
+        pendingContactName={pairingSetupStep === 1 && pairingSetupActive
+          ? pairingSetupName
+          : ""}
         onadd={onaddcontact}
+        {onresumepairing}
         onselect={onselectcontact}
         onremove={onremovecontact}
         onclose={closeDrawers}
@@ -460,66 +477,116 @@
     {/if}
 
     <div class="conversation-core" inert={drawerOpen}>
-      {#if mediaState.incoming}
-        <section
-          class="call-notification incoming-call-notification"
-          role="alert"
-          aria-label="Presentation request"
-        >
-          <span class="call-live-dot" aria-hidden="true"></span>
-          <div class="call-notification__copy">
-            <strong>Presentation request</strong>
-            <span>Accept to view or share a private media stream.</span>
-          </div>
-          <div class="call-notification__actions">
-            <button
-              class="primary icon-label"
-              disabled={Boolean(incomingCallAction)}
-              onclick={() => actOnIncomingCall("accept", onaccept)}
-              ><Icon name="monitor" />{incomingCallAction === "accept"
-                ? "Accepting…"
-                : "Accept"}</button
+      {#if pairingSetupActive || mediaState.incoming || callLive}
+        <div class="conversation-notifications">
+          {#if pairingSetupActive}
+            <section
+              class="conversation-notification pairing-notification"
+              role="status"
+              aria-label="Contact pairing setup"
             >
-            <button
-              class="icon-label"
-              disabled={Boolean(incomingCallAction)}
-              onclick={() => actOnIncomingCall("reject", onreject)}
-              ><Icon name="close" />{incomingCallAction === "reject"
-                ? "Declining…"
-                : "Reject"}</button
+              <span class="pairing-notification-icon" aria-hidden="true"
+                ><Icon
+                  name={pairingSetupStep === 2 ? "shield" : "user-plus"}
+                /></span
+              >
+              <div class="conversation-notification__copy">
+                <strong>
+                  {pairingSetupStep === 2
+                    ? `Verify ${pairingSetupName || "contact"}`
+                    : `Finish pairing ${pairingSetupName || "new contact"}`}
+                </strong>
+                <span>
+                  {pairingSetupStep === 2
+                    ? "The original sharing link and identity check are retained."
+                    : "The contact name and pasted link are retained while this app stays open."}
+                </span>
+              </div>
+              <div class="conversation-notification__actions">
+                <button
+                  class="icon-label"
+                  disabled={!pairingSetupHandshake}
+                  onclick={() =>
+                    oncopy(
+                      pairingSetupHandshake,
+                      "Pairing link copied; clear your clipboard after sharing",
+                    )}><Icon name="copy" />Copy my link</button
+                >
+                <button class="primary icon-label" onclick={onresumepairing}
+                  ><Icon name="user-plus" />{pairingSetupStep === 2
+                    ? "Review verification"
+                    : "Continue pairing"}</button
+                >
+              </div>
+            </section>
+          {/if}
+
+          {#if mediaState.incoming}
+            <section
+              class="conversation-notification incoming-call-notification"
+              role="alert"
+              aria-label="Presentation request"
             >
-          </div>
-        </section>
-      {:else if callLive}
-        <section
-          class="call-notification ongoing-call-notification"
-          aria-label="Active presentation"
-        >
-          <span class="call-live-dot" aria-hidden="true"></span>
-          <div class="call-notification__copy" role="status" aria-live="polite">
-            <strong>{callStateLabel}</strong>
-            <span>{ongoingCallDetail}</span>
-          </div>
-          <div class="call-notification__actions">
-            <button
-              class="icon-label"
-              aria-pressed={callPanelOpen}
-              disabled={Boolean(ongoingCallAction)}
-              onclick={() => (callPanelOpen = !callPanelOpen)}
-              ><Icon name="monitor" />{callPanelOpen
-                ? "Hide stream panel"
-                : "Show stream panel"}</button
+              <span class="call-live-dot" aria-hidden="true"></span>
+              <div class="conversation-notification__copy">
+                <strong>Presentation request</strong>
+                <span>Accept to view or share a private media stream.</span>
+              </div>
+              <div class="conversation-notification__actions">
+                <button
+                  class="primary icon-label"
+                  disabled={Boolean(incomingCallAction)}
+                  onclick={() => actOnIncomingCall("accept", onaccept)}
+                  ><Icon name="monitor" />{incomingCallAction === "accept"
+                    ? "Accepting…"
+                    : "Accept"}</button
+                >
+                <button
+                  class="icon-label"
+                  disabled={Boolean(incomingCallAction)}
+                  onclick={() => actOnIncomingCall("reject", onreject)}
+                  ><Icon name="close" />{incomingCallAction === "reject"
+                    ? "Declining…"
+                    : "Reject"}</button
+                >
+              </div>
+            </section>
+          {:else if callLive}
+            <section
+              class="conversation-notification ongoing-call-notification"
+              aria-label="Active presentation"
             >
-            <button
-              class="danger-button icon-label"
-              disabled={Boolean(ongoingCallAction)}
-              onclick={() => actOnOngoingCall("hangup", onhangup)}
-              ><Icon name="close" />{ongoingCallAction === "hangup"
-                ? "Ending…"
-                : "End presentation"}</button
-            >
-          </div>
-        </section>
+              <span class="call-live-dot" aria-hidden="true"></span>
+              <div
+                class="conversation-notification__copy"
+                role="status"
+                aria-live="polite"
+              >
+                <strong>{callStateLabel}</strong>
+                <span>{ongoingCallDetail}</span>
+              </div>
+              <div class="conversation-notification__actions">
+                <button
+                  class="icon-label"
+                  aria-pressed={callPanelOpen}
+                  disabled={Boolean(ongoingCallAction)}
+                  onclick={() => (callPanelOpen = !callPanelOpen)}
+                  ><Icon name="monitor" />{callPanelOpen
+                    ? "Hide stream panel"
+                    : "Show stream panel"}</button
+                >
+                <button
+                  class="danger-button icon-label"
+                  disabled={Boolean(ongoingCallAction)}
+                  onclick={() => actOnOngoingCall("hangup", onhangup)}
+                  ><Icon name="close" />{ongoingCallAction === "hangup"
+                    ? "Ending…"
+                    : "End presentation"}</button
+                >
+              </div>
+            </section>
+          {/if}
+        </div>
       {/if}
 
       <CallPanel
@@ -694,6 +761,7 @@
         {onclearlocalchat}
         {onclearbothchat}
         {onclearkeys}
+        {infrastructureMetrics}
         onclear={onclearlogs}
         {oncopylogs}
         onclose={closeDrawers}

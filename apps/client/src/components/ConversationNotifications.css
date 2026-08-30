@@ -1,0 +1,91 @@
+.conversation-notifications {
+  display: grid;
+  gap: 8px;
+  padding: 12px 13px 0;
+}
+
+.conversation-notification {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 11px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  box-shadow: var(--shadow-soft);
+}
+
+.pairing-notification {
+  border-color: color-mix(in srgb, var(--warning) 34%, var(--line));
+  background: color-mix(in srgb, var(--warning) 7%, var(--panel));
+}
+
+.pairing-notification-icon {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+
+.call-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.incoming-call-notification .call-live-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 14%, transparent);
+  animation: call-live-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes call-live-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.conversation-notification__copy {
+  min-width: 0;
+}
+
+.conversation-notification__copy strong,
+.conversation-notification__copy span {
+  display: block;
+}
+
+.conversation-notification__copy span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.conversation-notification__actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+@media (max-width: 620px) {
+  .conversation-notification {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .conversation-notification__actions {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+
+  .conversation-notification__actions button {
+    flex: 1 1 0;
+  }
+}

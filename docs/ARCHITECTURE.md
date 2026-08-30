@@ -83,6 +83,12 @@ user gestures and rendering only
 - Shared policy is extracted into testable `lib/` modules. Runtime-specific
   capability detection and native bridges stay in `platform/`; network access
   stays in the authenticated local API adapter.
+- Monitoring preserves that boundary. Rust remains the only peer-network,
+  encryption, storage, and authorization authority. The renderer may keep a
+  short in-memory view of local API/acknowledgement timing, media encoder work,
+  bounded queue depth, and UI scheduling delay so users can locate a bottleneck;
+  it must not open an alternate peer transport, infer durable infrastructure
+  state, or emit external telemetry.
 - UI surfaces are task-oriented: the header owns workspace navigation and
   conversation actions, the timeline owns reading, and the composer owns message
   creation. Wide screens may attach one side panel; constrained screens use one

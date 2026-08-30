@@ -1,7 +1,14 @@
 <script lang="ts">
+  import {
+    emptyInfrastructureMetrics,
+    type InfrastructureMetricsView,
+  } from "../lib/infrastructureMetrics";
+  import ConnectionIndicator from "./ConnectionIndicator.svelte";
   import type { Notice } from "../lib/types";
   import Icon from "./Icon.svelte";
 
+  export let infrastructureMetrics: InfrastructureMetricsView =
+    emptyInfrastructureMetrics();
   export let peerLabel = "Not paired";
   export let pairingId = "";
   export let peerVerified = false;
@@ -64,6 +71,8 @@
       ></output
     >
   {/if}
+
+  <ConnectionIndicator metrics={infrastructureMetrics} />
 
   <div class="conversation-actions">
     <nav class="workspace-navigation" aria-label="Workspace">

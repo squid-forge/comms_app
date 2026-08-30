@@ -27,6 +27,12 @@ const PACKET_HEADROOM_RATIO = 0.1;
 const TILE_SIZE = 32;
 
 interface AttentionFrameCallbacks {
+  getCompressionPressure?: () => number;
+  onEncoded?: (metric: {
+    rawBytes: number;
+    encodedBytes: number;
+    durationMs: number;
+  }) => void;
   onError: (message: string) => void;
 }
 
@@ -265,7 +271,13 @@ export class AttentionFrameTransport {
       ) {
         throw new Error("progressive screen sectors lost grid coverage");
       }
+      const encodingStartedAt = monotonicNow();
       const packets = await this.encodePackets(reset, sectors, profile);
+      this.callbacks.onEncoded?.({
+        rawBytes: this.rawSectorBytes(sectors),
+        encodedBytes: packets.reduce((total, packet) => total + packet.size, 0),
+        durationMs: monotonicNow() - encodingStartedAt,
+      });
       if (
         !this.captureActive ||
         generation !== this.activeGeneration ||
@@ -320,6 +332,10 @@ export class AttentionFrameTransport {
     const packets: Blob[] = [];
     const pending = [...sectors];
     const targetBytes = this.packetTargetBytes();
+    const qualities = jpegQualitySteps(
+      profile,
+      this.callbacks.getCompressionPressure?.() ?? 0,
+    );
     let batch: ScreenTileSector[] = [];
     let batchPacket: Blob | null = null;
     let nextPacketResetsCanvas = reset;
@@ -330,7 +346,7 @@ export class AttentionFrameTransport {
       const candidatePacket = await this.encodeAtlasPacket(
         nextPacketResetsCanvas,
         candidate,
-        jpegQuality(profile, 2),
+        qualities[0]!,
       );
       if (candidatePacket && candidatePacket.size <= targetBytes) {
         batch = candidate;
@@ -343,6 +359,17 @@ export class AttentionFrameTransport {
         batch = [];
         batchPacket = null;
         pending.unshift(sector);
+        continue;
+      }
+      const compactPacket = await this.encodePacketAtQualities(
+        nextPacketResetsCanvas,
+        [sector],
+        qualities.slice(1),
+        targetBytes,
+      );
+      if (compactPacket) {
+        packets.push(compactPacket);
+        nextPacketResetsCanvas = false;
         continue;
       }
       const split = splitScreenSector(sector);
@@ -363,6 +390,26 @@ export class AttentionFrameTransport {
     }
     if (batchPacket) packets.push(batchPacket);
     return packets;
+  }
+
+  private async encodePacketAtQualities(
+    reset: boolean,
+    sectors: readonly ScreenTileSector[],
+    qualities: readonly number[],
+    targetBytes: number,
+  ): Promise<Blob | null> {
+    for (const quality of qualities) {
+      const packet = await this.encodeAtlasPacket(reset, sectors, quality);
+      if (packet && packet.size <= targetBytes) return packet;
+    }
+    return null;
+  }
+
+  private rawSectorBytes(sectors: readonly ScreenTileSector[]): number {
+    return sectors.reduce((total, sector) => {
+      const item = this.sectorItem(sector);
+      return total + item.destinationWidth * item.destinationHeight * 4;
+    }, 0);
   }
 
   private packetTargetBytes(): number {
@@ -556,7 +603,11 @@ export class AttentionFrameTransport {
   }
 }
 
-function jpegQuality(profile: QualityProfile, level: number): number {
+function jpegQuality(
+  profile: QualityProfile,
+  level: number,
+  pressure = 0,
+): number {
   const levels = [0.52, 0.66, 0.78];
   const profileAdjustment =
     profile.quality === "high" ? 0.04 : profile.quality === "low" ? -0.04 : 0;
@@ -564,8 +615,22 @@ function jpegQuality(profile: QualityProfile, level: number): number {
     0.4,
     Math.min(
       0.84,
-      (levels[Math.min(level, levels.length - 1)] ?? 0.52) + profileAdjustment,
+      (levels[Math.min(level, levels.length - 1)] ?? 0.52) +
+        profileAdjustment -
+        Math.max(0, Math.min(1, pressure)) * 0.16,
     ),
+  );
+}
+
+function jpegQualitySteps(profile: QualityProfile, pressure: number): number[] {
+  const preferred = jpegQuality(profile, 2, pressure);
+  return Array.from(
+    new Set(
+      [preferred, preferred - 0.12, preferred - 0.24, 0.4].map((quality) =>
+        Math.max(0.4, quality).toFixed(2),
+      ),
+    ),
+    Number,
   );
 }
 
@@ -576,4 +641,11 @@ function encodeJpeg(
   return new Promise((resolve) =>
     canvas.toBlob(resolve, "image/jpeg", quality),
   );
+}
+
+function monotonicNow(): number {
+  return typeof performance !== "undefined" &&
+    typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
 }

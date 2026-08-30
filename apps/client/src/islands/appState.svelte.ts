@@ -29,6 +29,8 @@ import {
   type UiLogEntry,
   type UiLogLevel,
 } from "../lib/uiDiagnostics";
+import { InfrastructureMetricsController } from "./infrastructureMetricsController.svelte.js";
+import { PairingSetupController } from "./pairingSetupController.svelte.js";
 
 export abstract class AppState {
   context: Context | null = $state<Context | null>(null);
@@ -65,8 +67,9 @@ export abstract class AppState {
   contacts: Contact[] = $state<Contact[]>([]);
   contactsOpen = $state(false);
   settingsOpen = $state(false);
-  addContactOpen = $state(false);
-  addContactInitialStep: 1 | 2 = $state<1 | 2>(1);
+  pairingSetup = new PairingSetupController();
+  infrastructureMetrics = new InfrastructureMetricsController();
+  metricsCleanup = () => {};
   replyingTo: Message | null = $state<Message | null>(null);
   uiLogs: UiLogEntry[] = $state<UiLogEntry[]>([]);
   diagnosticsCleanup = $state(() => {});

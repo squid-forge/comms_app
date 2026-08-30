@@ -93,11 +93,17 @@
     unpairBusy={app.unpairBusy}
     conversationClearBusy={app.conversationClearBusy}
     replyingTo={app.replyingTo}
+    infrastructureMetrics={app.infrastructureMetrics.view}
+    pairingSetupActive={app.pairingSetup.active}
+    pairingSetupName={app.pairingSetup.contactName}
+    pairingSetupStep={app.pairingSetup.step}
+    pairingSetupHandshake={app.pairingSetup.handshake}
     ontogglecontacts={app.toggleContacts}
     ontogglesettings={app.toggleSettings}
     onclosepanels={app.closeSidebars}
     ondismissnotice={() => (app.notice = null)}
     onaddcontact={() => app.openAddContact()}
+    onresumepairing={() => app.openAddContact(app.pairingSetup.step)}
     onselectcontact={app.selectContact}
     onremovecontact={app.removeContact}
     onclearlogs={() => (app.uiLogs = [])}
@@ -154,16 +160,18 @@
     oncancelreply={() => (app.replyingTo = null)}
   />
 
-  {#if app.addContactOpen}
+  {#if app.pairingSetup.open}
     <AddContactDialog
-      initialStep={app.addContactInitialStep}
-      handshake={app.handshake}
+      initialStep={app.pairingSetup.step}
+      handshake={app.pairingSetup.handshake}
       verificationCode={app.peerVerificationCode}
-      contactName={app.activeContactName}
+      bind:contactName={app.pairingSetup.contactName}
+      bind:peerLink={app.pairingSetup.peerLink}
       onpair={app.pairContact}
       onverify={app.markPeerVerified}
       onfinish={app.finishAddContact}
       onclose={app.closeAddContact}
+      ondiscard={app.discardAddContact}
       oncopy={app.copyText}
     />
   {/if}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  adaptiveRecorderBitrates,
   emptyRemoteShareView,
   mediaQualityProfile,
   remoteShareView,
@@ -55,6 +56,30 @@ test("media quality profiles fall back to bounded protocol defaults", () => {
     ).width,
     854,
   );
+});
+
+test("adaptive recorder bitrate preserves quality until congestion requires compression", () => {
+  const profile = mediaQualityProfile(undefined, "balanced");
+  assert.deepEqual(adaptiveRecorderBitrates(profile, 0), {
+    videoBitsPerSecond: 96_000,
+    audioBitsPerSecond: 24_000,
+    pressure: 0,
+  });
+  assert.deepEqual(adaptiveRecorderBitrates(profile, 0.6), {
+    videoBitsPerSecond: 67_000,
+    audioBitsPerSecond: 24_000,
+    pressure: 0.6,
+  });
+  assert.deepEqual(adaptiveRecorderBitrates(profile, 2), {
+    videoBitsPerSecond: 48_000,
+    audioBitsPerSecond: 24_000,
+    pressure: 1,
+  });
+  assert.deepEqual(adaptiveRecorderBitrates(profile, Number.NaN), {
+    videoBitsPerSecond: 96_000,
+    audioBitsPerSecond: 24_000,
+    pressure: 0,
+  });
 });
 
 test("remote share metadata is bounded before entering UI state", () => {

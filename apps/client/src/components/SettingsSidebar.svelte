@@ -1,5 +1,6 @@
 <script lang="ts">
   import AppearanceSettings from "./AppearanceSettings.svelte";
+  import ConnectionMetricsSettings from "./ConnectionMetricsSettings.svelte";
   import DiagnosticsSettings from "./DiagnosticsSettings.svelte";
   import Icon from "./Icon.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
@@ -12,6 +13,10 @@
     ThemeMode,
     UiScale,
   } from "../lib/appearance";
+  import {
+    emptyInfrastructureMetrics,
+    type InfrastructureMetricsView,
+  } from "../lib/infrastructureMetrics";
   import type { PlatformInfo } from "../lib/types";
   import { focusWhenActive, handleDrawerKeydown } from "../lib/drawerKeyboard";
   import type { UiLogEntry } from "../lib/uiDiagnostics";
@@ -34,6 +39,8 @@
   export let canClearBoth = false;
   export let conversationClearBusy: "" | "local" | "both" = "";
   export let unpairBusy = false;
+  export let infrastructureMetrics: InfrastructureMetricsView =
+    emptyInfrastructureMetrics();
 
   export let onsaveidentity: () => boolean | Promise<boolean> = () => false;
   export let onchoosedirectory: () => void | Promise<unknown> = () => {};
@@ -119,6 +126,8 @@
       onchoose={onchoosedirectory}
       onclear={oncleardirectory}
     />
+
+    <ConnectionMetricsSettings metrics={infrastructureMetrics} />
 
     <AppearanceSettings
       bind:themeMode

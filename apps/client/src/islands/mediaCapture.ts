@@ -5,6 +5,7 @@ import {
   takeOldestMediaItem,
 } from "../lib/mediaFlow.js";
 import {
+  adaptiveRecorderBitrates,
   mediaQualityProfile,
   selectMediaRecorderMimeType,
   type QualityProfile,
@@ -160,6 +161,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         systemAudio: capturedSystemAudio,
         profile,
       });
+      applyVideoContentHint(this.outputStream, screen ? "detail" : "motion");
       this.activeShare = {
         screen,
         camera,
@@ -243,6 +245,10 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     try {
       this.activeShare = share;
       this.outputStream = this.composeOutputStream(share);
+      applyVideoContentHint(
+        this.outputStream,
+        share.screen ? "detail" : "motion",
+      );
       this.elements.localPreview.srcObject = this.outputStream;
       this.elements.localPreview.hidden = false;
       this.elements.localPreview.play().catch(() => {});
@@ -327,6 +333,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     if (stopSources) {
       for (const track of sourceTracks) tracksToStop.add(track);
     }
+    this.reportMediaQueue();
     for (const track of tracksToStop) track.stop();
     this.outputStream = null;
   }
@@ -383,11 +390,20 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       throw new Error("VP8/Opus WebM recording is unavailable in this runtime");
     }
     const recorderEpoch = this.epoch;
+    const bitrates = adaptiveRecorderBitrates(
+      profile,
+      this.getCompressionPressure(),
+    );
     const options: MediaRecorderOptions = {
       mimeType,
-      videoBitsPerSecond: profile.videoBitrate,
-      audioBitsPerSecond: profile.audioBitrate,
+      videoBitsPerSecond: bitrates.videoBitsPerSecond,
+      audioBitsPerSecond: bitrates.audioBitsPerSecond,
     };
+    this.onMetric({
+      kind: "encoder-config",
+      targetVideoBps: bitrates.videoBitsPerSecond,
+      compressionPressure: bitrates.pressure,
+    });
     const standalone = this.forceStandaloneSegments;
     if (!this.outputStream) {
       throw new Error("no local media stream is available to record");
@@ -399,6 +415,15 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       if (event.data.size > 0 && recorderEpoch === this.epoch) {
         producedData = true;
         this.emptyRecorderSlices = 0;
+        this.onMetric({
+          kind: "encoded",
+          rawBytes: estimatedUncompressedBytes(
+            this.activeShare,
+            this.recorderSliceMs(),
+          ),
+          encodedBytes: event.data.size,
+          durationMs: 0,
+        });
         void this.queueBlob(event.data, mimeType, recorderEpoch, standalone);
       }
     });
@@ -492,16 +517,19 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       standalone,
     };
     this.mediaBlobQueue.push(next);
+    const queueCapacity = this.maxPendingBlobs();
+    this.reportMediaQueue();
     if (
       standalone &&
-      mediaQueueExceeded(this.mediaBlobQueue.length, this.maxPendingBlobs())
+      mediaQueueExceeded(this.mediaBlobQueue.length, queueCapacity)
     ) {
+      const dropped = Math.max(0, this.mediaBlobQueue.length - 1);
       keepNewestMediaItems(this.mediaBlobQueue, 1);
+      this.reportMediaQueue(dropped);
       return this.drainMediaSendQueue();
     }
-    if (
-      mediaQueueExceeded(this.mediaBlobQueue.length, this.maxPendingBlobs())
-    ) {
+    if (mediaQueueExceeded(this.mediaBlobQueue.length, queueCapacity)) {
+      this.reportMediaQueue(1);
       // Dropping one chunk from a continuous WebM stream makes all following
       // chunks undecodable. Reset the epoch so the receiver gets fresh init data.
       this.setState({
@@ -534,6 +562,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   protected async sendQueuedMedia(): Promise<void> {
     while (this.mediaBlobQueue.length) {
       const next = takeOldestMediaItem<MediaBlobQueueItem>(this.mediaBlobQueue);
+      this.reportMediaQueue();
       if (!next) break;
       if (next.mediaEpoch !== this.epoch) {
         continue;
@@ -545,6 +574,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
           durationMs: this.recorderSliceMs(),
           packetBytes: this.packetBytes(),
           packetBatch: this.packetBatchPackets(),
+          onBatch: (metric) => this.onMetric({ kind: "sent", ...metric }),
         });
       } catch (error) {
         const message =
@@ -571,6 +601,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         if (!next.standalone) break;
       }
     }
+    this.reportMediaQueue();
   }
 
   async restartRecorderForPeer() {
@@ -676,6 +707,15 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     );
   }
 
+  protected reportMediaQueue(dropped = 0) {
+    this.onMetric({
+      kind: "queue",
+      depth: this.mediaBlobQueue.length,
+      capacity: this.maxPendingBlobs(),
+      dropped,
+    });
+  }
+
   maxPendingBlobs() {
     return Math.min(
       4,
@@ -699,6 +739,38 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   protected preferStandaloneSegments() {
     const platform = this.getPlatform();
     return platform?.runtime === "tauri" && platform.os === "linux";
+  }
+}
+
+function estimatedUncompressedBytes(
+  share: ActiveShare | null,
+  durationMs: number,
+): number {
+  if (!share) return 0;
+  const seconds = Math.max(0.001, durationMs / 1_000);
+  const videoBytes =
+    share.screen || share.camera
+      ? share.profile.width *
+        share.profile.height *
+        share.profile.fps *
+        4 *
+        seconds
+      : 0;
+  const audioBytes =
+    share.microphone || share.systemAudio ? 48_000 * 2 * 2 * seconds : 0;
+  return Math.max(1, Math.round(videoBytes + audioBytes));
+}
+
+function applyVideoContentHint(
+  stream: MediaStream,
+  hint: "detail" | "motion",
+): void {
+  for (const track of stream.getVideoTracks()) {
+    try {
+      track.contentHint = hint;
+    } catch {
+      // Older WebViews expose the property but reject assignments.
+    }
   }
 }
 

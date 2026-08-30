@@ -6,6 +6,7 @@ import {
   remoteShareView,
   type QualityProfile,
 } from "../lib/mediaProfiles.js";
+import type { MediaTransportMetric } from "../lib/infrastructureMetrics.js";
 import {
   hasRenderableVideoFrame,
   RemotePlaybackHandoff,
@@ -54,6 +55,8 @@ export interface MediaPipelineOptions {
   getPlatform: () => PlatformInfo | null | undefined;
   getProtocol: () => ProtocolConfig | null | undefined;
   onState: (patch: Partial<MediaView>) => void;
+  onMetric?: (metric: MediaTransportMetric) => void;
+  getCompressionPressure?: () => number;
 }
 
 export interface ActiveShare extends Omit<ShareOptions, "quality"> {
@@ -79,6 +82,8 @@ export abstract class MediaSessionPipeline {
   protected readonly getPeerReady: () => boolean;
   protected readonly getPlatform: () => PlatformInfo | null | undefined;
   protected readonly getProtocol: () => ProtocolConfig | null | undefined;
+  protected readonly getCompressionPressure: () => number;
+  protected readonly onMetric: (metric: MediaTransportMetric) => void;
   protected readonly onState: (patch: Partial<MediaView>) => void;
   protected acceptedSessionId: string;
   protected activeShare: ActiveShare | null;
@@ -149,15 +154,19 @@ export abstract class MediaSessionPipeline {
   protected abstract stopCapture(): void;
 
   constructor({
+    getCompressionPressure,
     getPlatform,
     getProtocol,
     getPeerReady,
+    onMetric,
     onState,
     elements,
   }: MediaPipelineOptions) {
+    this.getCompressionPressure = getCompressionPressure ?? (() => 0);
     this.getPlatform = getPlatform;
     this.getProtocol = getProtocol;
     this.getPeerReady = getPeerReady;
+    this.onMetric = onMetric ?? (() => {});
     this.onState = onState;
     this.elements = elements;
     const restored = loadMediaCallSession();
@@ -184,6 +193,8 @@ export abstract class MediaSessionPipeline {
     this.userStream = null;
     this.outputStream = null;
     this.attentionFrames = new AttentionFrameTransport({
+      getCompressionPressure: () => this.getCompressionPressure(),
+      onEncoded: (metric) => this.onMetric({ kind: "encoded", ...metric }),
       onError: (message) => void this.endLocalPublishing(message),
     });
     this.progressiveFrames = new ProgressiveFrameRenderer(

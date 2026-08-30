@@ -22,4 +22,8 @@ test("setup retains its sharing link while pairing advances", () => {
   const link = "securecomms://connect?profile=secret";
   assert.equal(retainSetupPairingLink("", `  ${link}  `), link);
   assert.equal(retainSetupPairingLink(link, ""), link);
+  assert.equal(
+    retainSetupPairingLink(link, "securecomms://connect?profile=rotated"),
+    link,
+  );
 });

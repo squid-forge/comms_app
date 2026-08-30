@@ -242,4 +242,36 @@ describe("ConversationPage timeline", () => {
     await fireEvent.click(settingsClose as HTMLButtonElement);
     expect(close).toHaveBeenCalledTimes(2);
   });
+
+  it("pins a named pairing setup above the conversation and in contacts", async () => {
+    const resume = vi.fn();
+    const copy = vi.fn();
+    const view = render(ConversationPage, {
+      props: {
+        ...pageProps([]),
+        contactsOpen: true,
+        pairingSetupActive: true,
+        pairingSetupName: "Casey",
+        pairingSetupHandshake: "securecomms://connect?profile=mine",
+        onresumepairing: resume,
+        oncopy: copy,
+      },
+    });
+
+    expect(view.getByLabelText("Contact pairing setup").textContent).toContain(
+      "Finish pairing Casey",
+    );
+    expect(view.getByText("Pairing setup incomplete")).toBeTruthy();
+
+    await fireEvent.click(
+      view.getByRole("button", { name: "Continue pairing" }),
+    );
+    expect(resume).toHaveBeenCalledTimes(1);
+
+    await fireEvent.click(view.getByRole("button", { name: "Copy my link" }));
+    expect(copy).toHaveBeenCalledWith(
+      "securecomms://connect?profile=mine",
+      "Pairing link copied; clear your clipboard after sharing",
+    );
+  });
 });

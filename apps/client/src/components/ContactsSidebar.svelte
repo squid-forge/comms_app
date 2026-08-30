@@ -5,7 +5,9 @@
 
   export let contacts: Contact[] = [];
   export let activeRelationshipId = "";
+  export let pendingContactName = "";
   export let onadd: () => void = () => {};
+  export let onresumepairing: () => void = () => {};
   export let onselect: (contact: Contact) => void = () => {};
   export let onremove: (contact: Contact) => void = () => {};
   export let onclose: () => void = () => {};
@@ -58,7 +60,7 @@
   >
 
   <div class="contact-list">
-    {#if contacts.length === 0}
+    {#if contacts.length === 0 && !pendingContactName}
       <div class="sidebar-empty">
         <strong>No contacts yet</strong>
         <span>
@@ -66,6 +68,27 @@
           use their authenticated display name.
         </span>
       </div>
+    {/if}
+
+    {#if pendingContactName}
+      <article class="contact-card pending-contact">
+        <button class="contact-select" onclick={onresumepairing}>
+          <span class="contact-avatar" aria-hidden="true"
+            >{contactInitials(pendingContactName)}</span
+          >
+          <span class="contact-copy">
+            <strong><bdi>{pendingContactName}</bdi></strong>
+            <small>Pairing setup incomplete</small>
+            <small>Choose to continue with the retained link</small>
+          </span>
+        </button>
+        <button
+          class="contact-remove ghost"
+          aria-label={`Continue pairing ${pendingContactName}`}
+          title="Continue pairing"
+          onclick={onresumepairing}><Icon name="user-plus" size={15} /></button
+        >
+      </article>
     {/if}
 
     {#each contacts as contact (contact.relationshipId)}

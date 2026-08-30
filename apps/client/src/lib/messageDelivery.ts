@@ -1,4 +1,5 @@
 import type { Message } from "./types.js";
+import { deduplicateConversationMessages } from "./messageList.ts";
 
 const LOCAL_DELIVERY_STATES = new Set(["sending", "failed", "unconfirmed"]);
 
@@ -53,7 +54,9 @@ export function reconcileDeliveryMessages(
       LOCAL_DELIVERY_STATES.has(message.deliveryStatus || "") &&
       !synchronizedClientIds.has(message.payload.clientMessageId),
   );
-  return [...delivered, ...pending].slice(-100);
+  return deduplicateConversationMessages([...delivered, ...pending]).slice(
+    -100,
+  );
 }
 
 export function deliveryFailureStatus(

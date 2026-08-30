@@ -14,10 +14,17 @@ function renderDialog(onpair: (link: string) => Promise<boolean>) {
 describe("AddContactDialog", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("uses the name in the other app's one-use link", async () => {
+  it("requires a private contact name and pairs with the other app's link", async () => {
     const onpair = vi.fn(() => Promise.resolve(true));
     const view = renderDialog(onpair);
 
+    expect(
+      (view.getByRole("button", { name: "Pair contact" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await fireEvent.input(view.getByLabelText("Contact name"), {
+      target: { value: "Casey" },
+    });
     await fireEvent.input(
       view.getByLabelText("Contact’s secret pairing link"),
       { target: { value: "securecomms://connect?profile=theirs" } },
@@ -29,13 +36,16 @@ describe("AddContactDialog", () => {
         "securecomms://connect?profile=theirs",
       ),
     );
-    expect(view.queryByLabelText("Contact name (optional)")).toBeNull();
+    expect(view.getByText("Saved as").textContent).toContain("Casey");
   });
 
   it("rejects this instance's own link before contacting the backend", async () => {
     const onpair = vi.fn(() => Promise.resolve(true));
     const view = renderDialog(onpair);
 
+    await fireEvent.input(view.getByLabelText("Contact name"), {
+      target: { value: "Casey" },
+    });
     await fireEvent.input(
       view.getByLabelText("Contact’s secret pairing link"),
       { target: { value: "securecomms://connect?profile=mine" } },

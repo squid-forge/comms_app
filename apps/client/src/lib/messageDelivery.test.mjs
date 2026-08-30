@@ -41,6 +41,32 @@ test("unrelated pending messages survive synchronization", () => {
   );
 });
 
+test("history synchronization renders one bubble for duplicate image offers", () => {
+  const first = {
+    messageId: "file-offer-event",
+    direction: "sent",
+    receivedAt: "2026-08-30T12:00:00Z",
+    fromDisplayName: "Alice",
+    payload: {
+      kind: "file_offer",
+      transferId: "image-transfer-1",
+      mimeType: "image/png",
+      complete: false,
+    },
+  };
+  const completed = {
+    ...first,
+    messageId: "file-offer-response",
+    payload: { ...first.payload, complete: true },
+  };
+
+  const reconciled = reconcileDeliveryMessages([first, completed], []);
+
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].messageId, "file-offer-response");
+  assert.equal(reconciled[0].payload.complete, true);
+});
+
 test("only definitive HTTP rejection is labeled not sent", () => {
   assert.equal(deliveryFailureStatus(400), "failed");
   assert.equal(deliveryFailureStatus(503), "unconfirmed");

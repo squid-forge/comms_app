@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ApiRequestMetric } from "../lib/api";
+import { InfrastructureMetricsController } from "./infrastructureMetricsController.svelte";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function apiMetric(
+  overrides: Partial<ApiRequestMetric> = {},
+): ApiRequestMetric {
+  return {
+    at: Date.now(),
+    path: "/api/client/state",
+    method: "GET",
+    durationMs: 20,
+    uploadBytes: 0,
+    downloadBytes: 0,
+    peerDelivery: false,
+    ok: true,
+    ...overrides,
+  };
+}
+
+describe("InfrastructureMetricsController", () => {
+  it("separates service and peer timing and recovers from recent congestion", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const controller = new InfrastructureMetricsController();
+    controller.setSocketState("connected");
+
+    controller.recordApi(apiMetric({ durationMs: 40 }));
+    expect(controller.view.localRttMs).toBe(40);
+    expect(controller.view.peerRttMs).toBe(0);
+    expect(controller.view.health).toBe("good");
+
+    controller.recordApi(
+      apiMetric({
+        path: "/api/client/messages",
+        durationMs: 300,
+        uploadBytes: 200,
+        peerDelivery: true,
+      }),
+    );
+    expect(controller.view.peerRttMs).toBe(300);
+    expect(controller.view.localRttMs).toBe(40);
+    expect(controller.view.health).toBe("fair");
+    expect(controller.view.bottleneck).toBe("Encrypted peer path latency");
+
+    controller.recordSocketBytes(1_000);
+    controller.recordMedia({
+      kind: "sent",
+      bytes: 300,
+      durationMs: 120,
+    });
+    controller.sample(Date.now() + 1_000);
+    expect(controller.view.uploadBps).toBe(4_000);
+    expect(controller.view.downloadBps).toBe(8_000);
+    expect(controller.view.history).toHaveLength(1);
+
+    controller.recordMedia({
+      kind: "encoder-config",
+      targetVideoBps: 67_000,
+      compressionPressure: 2,
+    });
+    expect(controller.view.targetVideoBps).toBe(67_000);
+    expect(controller.view.compressionPressure).toBe(1);
+
+    controller.recordMedia({
+      kind: "queue",
+      depth: 2,
+      capacity: 2,
+      dropped: 1,
+    });
+    expect(controller.view.health).toBe("poor");
+    expect(controller.view.droppedMediaItems).toBe(1);
+
+    vi.advanceTimersByTime(10_001);
+    controller.recordMedia({ kind: "queue", depth: 0, capacity: 2 });
+    expect(controller.view.health).toBe("good");
+
+    controller.recordApi(
+      apiMetric({
+        at: Date.now(),
+        path: "/api/client/messages",
+        peerDelivery: true,
+        ok: false,
+      }),
+    );
+    expect(controller.view.failedPeerRequests).toBe(1);
+    expect(controller.view.health).toBe("poor");
+    expect(controller.view.bottleneck).toBe("Encrypted peer delivery");
+  });
+
+  it("identifies main-thread scheduling as a distinct bottleneck", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const controller = new InfrastructureMetricsController();
+    controller.setSocketState("connected");
+    controller.sample(1_000);
+    controller.sample(2_300);
+    expect(controller.view.eventLoopLagMs).toBe(300);
+    expect(controller.view.health).toBe("poor");
+    expect(controller.view.bottleneck).toBe("Main thread scheduling");
+  });
+});

@@ -9,5 +9,5 @@ export function retainSetupPairingLink(
   retainedLink: string,
   availableLink: string,
 ): string {
-  return availableLink.trim() || retainedLink;
+  return retainedLink.trim() || availableLink.trim();
 }

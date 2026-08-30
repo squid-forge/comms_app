@@ -18,6 +18,8 @@ interface ClientConnectionOptions {
   onEvent: (event: WebSocketEvent) => void;
   onConnected: () => void;
   onInvalidEvent: () => void;
+  onMessageBytes?: (bytes: number) => void;
+  onOpenMetric?: (durationMs: number) => void;
   onLog: (
     level: "debug" | "warning",
     message: string,
@@ -123,6 +125,7 @@ export class ClientConnectionController {
     }
     if (!this.isCurrent(generation)) return;
 
+    const socketStartedAt = monotonicNow();
     let client: WebSocket;
     try {
       client = this.createSocket(this.options.socketUrl(), [
@@ -141,10 +144,12 @@ export class ClientConnectionController {
       this.reconnectAttempt = 0;
       this.options.onStateChange("connected");
       this.options.onLog("debug", "WebSocket connected");
+      this.options.onOpenMetric?.(monotonicNow() - socketStartedAt);
       this.options.onConnected();
     };
     client.onmessage = (event) => {
       if (this.socket !== client) return;
+      this.options.onMessageBytes?.(wireBytes(event.data));
       const parsed = this.parseEvent(event.data);
       if (!parsed) {
         this.options.onLog("warning", "Ignored an invalid WebSocket event");
@@ -208,4 +213,23 @@ export class ClientConnectionController {
     this.clearTimeoutFn(this.reconnectTimer);
     this.reconnectTimer = 0;
   }
+}
+
+function wireBytes(value: unknown): number {
+  if (typeof value === "string") {
+    return typeof TextEncoder === "function"
+      ? new TextEncoder().encode(value).byteLength
+      : value.length;
+  }
+  if (value instanceof ArrayBuffer) return value.byteLength;
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  if (typeof Blob === "function" && value instanceof Blob) return value.size;
+  return 0;
+}
+
+function monotonicNow(): number {
+  return typeof performance !== "undefined" &&
+    typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
 }

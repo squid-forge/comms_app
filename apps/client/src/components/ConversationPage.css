@@ -30,7 +30,7 @@
   overflow: hidden;
 }
 
-.app-shell .conversation-core > .call-notification {
+.app-shell .conversation-core > .conversation-notifications {
   grid-row: 1;
 }
 
@@ -443,6 +443,11 @@
   border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
 }
 
+.app-shell .pending-contact {
+  border-color: color-mix(in srgb, var(--warning) 38%, var(--line));
+  background: color-mix(in srgb, var(--warning) 7%, var(--soft));
+}
+
 .app-shell .settings-scroll {
   gap: 10px;
   padding: 10px;
@@ -702,75 +707,4 @@
   height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
-}
-
-.call-notification {
-  flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 13px 0;
-  padding: 11px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
-  box-shadow: var(--shadow-soft);
-}
-
-.call-live-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 14%, transparent);
-}
-
-.incoming-call-notification .call-live-dot {
-  background: var(--accent);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 14%, transparent);
-  animation: call-live-pulse 1.2s ease-in-out infinite alternate;
-}
-
-@keyframes call-live-pulse {
-  to {
-    opacity: 0.45;
-  }
-}
-
-.call-notification__copy {
-  min-width: 0;
-}
-
-.call-notification__copy strong,
-.call-notification__copy span {
-  display: block;
-}
-
-.call-notification__copy span {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 0.72rem;
-  overflow-wrap: anywhere;
-}
-
-.call-notification__actions {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-@media (max-width: 620px) {
-  .call-notification {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .call-notification__actions {
-    grid-column: 1 / -1;
-    justify-content: stretch;
-  }
-
-  .call-notification__actions button {
-    flex: 1 1 0;
-  }
 }

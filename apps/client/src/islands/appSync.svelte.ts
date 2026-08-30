@@ -1,5 +1,5 @@
 import { SvelteDate, SvelteSet } from "svelte/reactivity";
-import { api, ClientRequestError } from "../lib/api";
+import { api, ClientRequestError, observeApiRequests } from "../lib/api";
 import {
   callStatus,
   localServiceStatus,
@@ -460,7 +460,14 @@ export class AppSync extends AppInteractions {
       return `${protocol}//${location.host}/ws/client`;
     },
     getPairingId: () => this.context?.settings.peer.pairingId || "",
-    onStateChange: (state) => (this.socketState = state),
+    onStateChange: (state) => {
+      this.socketState = state;
+      this.infrastructureMetrics.setSocketState(state);
+    },
+    onMessageBytes: (bytes) =>
+      this.infrastructureMetrics.recordSocketBytes(bytes),
+    onOpenMetric: (durationMs) =>
+      this.infrastructureMetrics.recordSocketOpen(durationMs),
     onEvent: this.handleClientEvent,
     onConnected: () => void this.resyncClientState(),
     onInvalidEvent: () => this.tell("Ignored an invalid server event", "error"),
@@ -513,6 +520,10 @@ export class AppSync extends AppInteractions {
     return callStatus(this.mediaState.callState);
   }
   mount = () => {
+    this.metricsCleanup = observeApiRequests((metric) =>
+      this.infrastructureMetrics.recordApi(metric),
+    );
+    this.infrastructureMetrics.start();
     this.diagnosticsCleanup = installGlobalUiErrorCapture(
       (entry) => (this.uiLogs = [entry, ...this.uiLogs].slice(0, 200)),
     );
@@ -565,9 +576,11 @@ export class AppSync extends AppInteractions {
             "Platform detection failed",
             platformResult.reason,
           );
-        if (handshakeResult.status === "fulfilled")
+        if (handshakeResult.status === "fulfilled") {
           this.handshake = handshakeResult.value.handshakeLink || "";
-        else
+          if (this.pairingSetup.active && this.pairingSetup.step === 1)
+            this.pairingSetup.rememberHandshake(this.handshake);
+        } else
           this.logUi(
             "warning",
             "network",
@@ -587,6 +600,8 @@ export class AppSync extends AppInteractions {
     this.syncPolicy = null;
     this.sessionRotationCleanup();
     this.connection.stop();
+    this.metricsCleanup();
+    this.infrastructureMetrics.stop();
     clearTimeout(this.fileTimer);
     clearTimeout(this.noticeTimer);
     window.removeEventListener("pageshow", this.resyncVisibleState);

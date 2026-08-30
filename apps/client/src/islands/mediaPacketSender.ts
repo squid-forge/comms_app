@@ -8,6 +8,7 @@ import {
 interface SendMediaBlobOptions {
   blob: Blob;
   capturedAtMs: number;
+  onBatch?: (metric: { bytes: number; durationMs: number }) => void;
   durationMs: number;
   mediaEpoch: number;
   mimeType: string;
@@ -48,10 +49,28 @@ export async function sendMediaBlob(options: SendMediaBlobOptions) {
       ),
     ),
   }));
-  for (let index = 0; index < packets.length; index += options.packetBatch)
+  for (let index = 0; index < packets.length; index += options.packetBatch) {
+    const startedAt = monotonicNow();
     await api.mediaPacketBatch(
       packets.slice(index, index + options.packetBatch),
     );
+    const byteStart = index * options.packetBytes;
+    const byteEnd = Math.min(
+      bytes.length,
+      (index + options.packetBatch) * options.packetBytes,
+    );
+    options.onBatch?.({
+      bytes: Math.max(0, byteEnd - byteStart),
+      durationMs: monotonicNow() - startedAt,
+    });
+  }
+}
+
+function monotonicNow(): number {
+  return typeof performance !== "undefined" &&
+    typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
 }
 
 function buildMediaPacketId(

@@ -8,7 +8,7 @@ import { formatAppDiagnostics } from "../lib/appDiagnostics";
 import { encryptedFileName, type FileSaveOptions } from "../lib/fileSave";
 import * as messageDelivery from "../lib/messageDelivery";
 import { mediaErrorMessage } from "../lib/mediaErrorMessage";
-import { withoutMessage } from "../lib/messageList";
+import * as messageList from "../lib/messageList";
 import * as outgoingPreview from "../lib/outgoingPreview";
 import { didPairingScopeChange } from "../lib/pairingScope";
 import { messageDomId, replyReference } from "../lib/replyState";
@@ -40,6 +40,7 @@ export abstract class AppInteractions extends AppContacts {
       messageCount: this.messages.length,
       transfers: this.transfers,
       platform: this.platform,
+      infrastructure: this.infrastructureMetrics.view,
     });
     void this.copyText(report, "Software diagnostics copied");
   };
@@ -119,15 +120,10 @@ export abstract class AppInteractions extends AppContacts {
     this.tell("Local file copy removed", "ok");
   };
   upsertMessage = (next: Message) => {
-    const existing = this.messages.findIndex(
-      (message) => message.messageId === next.messageId,
-    );
-    this.messages =
-      existing < 0
-        ? [...this.messages, next].slice(-100)
-        : this.messages.map((message, index) =>
-            index === existing ? next : message,
-          );
+    const existing = messageList.logicalMessageIndex(this.messages, next);
+    this.messages = messageList
+      .upsertConversationMessage(this.messages, next)
+      .slice(-100);
     if (existing < 0 && next.direction === "received") {
       this.liveAnnouncement = `New message from ${next.fromDisplayName || "your peer"}`;
     }
@@ -140,7 +136,10 @@ export abstract class AppInteractions extends AppContacts {
     this.upsertMessage({ ...next, deliveryStatus: "delivered" });
   };
   applyMessageDeletion = (message: Message) => {
-    this.messages = withoutMessage(this.messages, message.messageId);
+    this.messages = messageList.withoutMessage(
+      this.messages,
+      message.messageId,
+    );
     if (this.replyingTo?.messageId === message.messageId)
       this.replyingTo = null;
     const transferId =
@@ -462,6 +461,9 @@ export abstract class AppInteractions extends AppContacts {
       getPlatform: () => this.platform,
       getProtocol: () => this.context?.protocol,
       getPeerReady: () => Boolean(this.context?.settings?.peer?.pairingId),
+      getCompressionPressure: () =>
+        this.infrastructureMetrics.compressionPressure,
+      onMetric: (metric) => this.infrastructureMetrics.recordMedia(metric),
       elements: {
         remoteVideo: this.remoteVideo,
         localPreview: this.localVideo,

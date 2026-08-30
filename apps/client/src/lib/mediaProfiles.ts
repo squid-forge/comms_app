@@ -11,6 +11,14 @@ export interface QualityProfile {
   audioBitrate: number;
 }
 
+export interface RecorderBitrates {
+  videoBitsPerSecond: number;
+  audioBitsPerSecond: number;
+  pressure: number;
+}
+
+const MIN_VIDEO_BITRATE = 32_000;
+
 export function mediaQualityProfile(
   qualities: MediaQualityConfig[] | undefined,
   value: string,
@@ -68,6 +76,30 @@ export function selectMediaRecorderMimeType(): string {
       recorder.isTypeSupported(mimeType),
     ) ?? ""
   );
+}
+
+/**
+ * Lower the video target when the encrypted peer route is backing up. Audio is
+ * kept at the selected profile target because it is already small and speech
+ * intelligibility is more important than the marginal bandwidth reduction.
+ */
+export function adaptiveRecorderBitrates(
+  profile: QualityProfile,
+  pressure: number,
+): RecorderBitrates {
+  const boundedPressure = Number.isFinite(pressure)
+    ? Math.max(0, Math.min(1, pressure))
+    : 0;
+  const minimumVideo = Math.min(profile.videoBitrate, MIN_VIDEO_BITRATE);
+  const videoScale = 1 - boundedPressure * 0.5;
+  return {
+    videoBitsPerSecond: Math.max(
+      minimumVideo,
+      Math.round((profile.videoBitrate * videoScale) / 1_000) * 1_000,
+    ),
+    audioBitsPerSecond: profile.audioBitrate,
+    pressure: boundedPressure,
+  };
 }
 
 function fallbackQualityProfile(value: string): QualityProfile {

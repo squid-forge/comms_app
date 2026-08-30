@@ -1,36 +1,32 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { trapFocus } from "../lib/focusTrap";
-  import { retainSetupPairingLink } from "../lib/pairingScope.js";
   import Icon from "./Icon.svelte";
 
   export let initialStep: 1 | 2 = 1;
   export let handshake = "";
   export let verificationCode = "";
   export let contactName = "";
+  export let peerLink = "";
   export let onpair: (link: string) => Promise<boolean>;
   export let onverify: () => Promise<boolean>;
   export let onfinish: () => void = () => {};
   export let onclose: () => void = () => {};
+  export let ondiscard: () => void = () => {};
   export let oncopy: (
     value: string,
     message?: string,
   ) => void | Promise<unknown> = () => {};
 
   let step: 1 | 2 = initialStep;
-  let peerLink = "";
   let error = "";
   let busy = false;
-  let setupHandshake = "";
   const shareAvailable =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
   let dialogPanel: HTMLElement;
   let firstInput: HTMLInputElement;
   let skipButton: HTMLButtonElement;
   const priorFocus = document.activeElement as HTMLElement | null;
-
-  $: rememberSetupHandshake(handshake);
-  $: savedContactName = contactName;
 
   focusCurrentStep();
 
@@ -40,10 +36,6 @@
 
   function close() {
     if (!busy) onclose();
-  }
-
-  function rememberSetupHandshake(availableLink: string) {
-    setupHandshake = retainSetupPairingLink(setupHandshake, availableLink);
   }
 
   async function pasteLink() {
@@ -59,12 +51,12 @@
   }
 
   async function shareLink() {
-    if (!setupHandshake || !shareAvailable) return;
+    if (!handshake || !shareAvailable) return;
     error = "";
     try {
       await navigator.share({
         title: "Comms App contact link",
-        text: setupHandshake,
+        text: handshake,
       });
     } catch (shareError) {
       if (
@@ -77,8 +69,8 @@
   }
 
   async function pair() {
-    if (busy || !peerLink.trim()) return;
-    if (peerLink.trim() === setupHandshake) {
+    if (busy || !contactName.trim() || !peerLink.trim()) return;
+    if (peerLink.trim() === handshake) {
       error =
         "That is this app’s own pairing link. Paste the link from the other app.";
       return;
@@ -180,19 +172,32 @@
           link. A successful pairing consumes this link and the app immediately
           creates a different one for the next contact.
         </p>
+        <label>
+          <span>Contact name</span>
+          <input
+            bind:this={firstInput}
+            bind:value={contactName}
+            type="text"
+            autocomplete="off"
+            maxlength="80"
+            placeholder="For example, Casey"
+            disabled={busy}
+            required
+          />
+        </label>
         <div class="link-box contact-link-box">
           <code
-            >{setupHandshake
+            >{handshake
               ? "Your secret link is ready · hidden"
               : "Generating link…"}</code
           >
           <button
             type="button"
             class="icon-label"
-            disabled={!setupHandshake}
+            disabled={!handshake}
             onclick={() =>
               oncopy(
-                setupHandshake,
+                handshake,
                 "Pairing link copied; clear your clipboard after sharing",
               )}><Icon name="copy" />Copy link</button
           >
@@ -200,7 +205,7 @@
             <button
               type="button"
               class="icon-label"
-              disabled={!setupHandshake}
+              disabled={!handshake}
               onclick={shareLink}><Icon name="share" />Share link</button
             >
           {/if}
@@ -208,7 +213,6 @@
         <label>
           <span>Contact’s secret pairing link</span>
           <input
-            bind:this={firstInput}
             bind:value={peerLink}
             type="password"
             autocomplete="off"
@@ -220,8 +224,14 @@
           />
         </label>
         <div class="contact-dialog-actions">
+          <button
+            type="button"
+            class="ghost icon-label"
+            disabled={busy}
+            onclick={ondiscard}><Icon name="trash" />Discard setup</button
+          >
           <button type="button" class="ghost icon-label" onclick={close}
-            ><Icon name="close" />Cancel</button
+            ><Icon name="close" />Finish later</button
           >
           <button
             type="button"
@@ -229,7 +239,9 @@
             disabled={busy}
             onclick={pasteLink}><Icon name="paste" />Paste</button
           >
-          <button class="primary icon-label" disabled={busy || !peerLink.trim()}
+          <button
+            class="primary icon-label"
+            disabled={busy || !contactName.trim() || !peerLink.trim()}
             ><Icon name="user-plus" />{busy
               ? "Pairing…"
               : "Pair contact"}</button
@@ -242,9 +254,9 @@
           Compare this case-sensitive code over a separate trusted channel.
           Skipping keeps messaging locked until you verify from Contacts.
         </p>
-        {#if savedContactName && savedContactName !== "Not paired"}
+        {#if contactName && contactName !== "Not paired"}
           <p class="contact-name-summary">
-            Saved as <strong><bdi>{savedContactName}</bdi></strong>
+            Saved as <strong><bdi>{contactName}</bdi></strong>
           </p>
         {/if}
         <div class="setup-link-reminder">
@@ -258,10 +270,10 @@
           <button
             type="button"
             class="icon-label"
-            disabled={!setupHandshake}
+            disabled={!handshake}
             onclick={() =>
               oncopy(
-                setupHandshake,
+                handshake,
                 "Pairing link copied; clear your clipboard after sharing",
               )}><Icon name="copy" />Copy my link</button
           >

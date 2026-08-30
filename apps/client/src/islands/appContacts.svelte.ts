@@ -123,12 +123,24 @@ export abstract class AppContacts extends AppState {
     );
   };
   openAddContact = (initialStep: 1 | 2 = 1) => {
-    this.addContactInitialStep = initialStep;
-    this.addContactOpen = true;
+    if (
+      initialStep === 2 &&
+      this.pairingSetup.active &&
+      this.pairingSetup.step === 1
+    ) {
+      this.tell("Finish or discard the pending contact setup first", "info");
+      this.pairingSetup.begin(this.handshake);
+    } else if (initialStep === 2) {
+      if (!this.pairingSetup.active)
+        this.pairingSetup.contactName = this.activeContactName;
+      this.pairingSetup.reviewVerification();
+    } else this.pairingSetup.begin(this.handshake);
   };
   closeAddContact = () => {
-    this.addContactOpen = false;
-    this.addContactInitialStep = 1;
+    this.pairingSetup.close();
+  };
+  discardAddContact = () => {
+    this.pairingSetup.finish();
   };
   selectContact = async (contact: Contact) => {
     if (contact.relationshipId === this.relationshipId) {
@@ -197,8 +209,8 @@ export abstract class AppContacts extends AppState {
     });
   };
   finishAddContact = () => {
-    this.rememberContact();
-    this.closeAddContact();
+    this.rememberContact(this.pairingSetup.contactName);
+    this.pairingSetup.finish();
     this.applySidebarState({
       contactsOpen: false,
       settingsOpen: this.settingsOpen,
@@ -226,8 +238,22 @@ export abstract class AppContacts extends AppState {
     this.pairingBusy = true;
     try {
       await this.applyContext(await api.peer(link.trim()));
-      this.rememberContact(this.context?.settings.peer.label);
-      this.handshake = (await api.handshake()).handshakeLink || "";
+      this.rememberContact(
+        this.pairingSetup.contactName || this.context?.settings.peer.label,
+      );
+      this.pairingSetup.paired();
+      try {
+        this.handshake = (await api.handshake()).handshakeLink || "";
+      } catch (error) {
+        // The relationship is already committed. Keep the original retained
+        // sharing link available and refresh the next-contact link later.
+        this.logUi(
+          "warning",
+          "contacts",
+          "The next pairing link could not be refreshed",
+          error,
+        );
+      }
       this.tell(
         "Contact paired. Compare the identity code before sending.",
         "ok",
