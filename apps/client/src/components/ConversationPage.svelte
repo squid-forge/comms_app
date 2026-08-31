@@ -34,6 +34,7 @@
     type InfrastructureMetricsView,
   } from "../lib/infrastructureMetrics";
   import { DRAWER_VIEWPORT_QUERY } from "../lib/uiLayout";
+  import type { FileTransferPresentation } from "../lib/transferSync";
   import type { UiLogEntry } from "../lib/uiDiagnostics";
   import type {
     CaptureCapabilities,
@@ -59,8 +60,10 @@
   export let storageConfigured = false;
   export let messages: Message[] = [];
   export let messagesReady = false;
-  export let offerTransfersByMessageId = new Map<string, Transfer>();
-  export let unlinkedTransfers: Transfer[] = [];
+  export let fileTransferPresentation: FileTransferPresentation = {
+    byMessageId: new Map(),
+    unlinked: [],
+  };
   export let conversationBusy = false;
   export let callBusy = false;
   export let contacts: Contact[] = [];
@@ -192,7 +195,7 @@
     pairingId,
     messagesReady,
     messages,
-    unlinkedTransfers,
+    fileTransferPresentation.unlinked,
   );
 
   function synchronizeCallPanelAfterStateChange(callState: string) {
@@ -240,7 +243,8 @@
     if (!messagesElement) return;
     atLatestMessage = isNearConversationBottom(scrollMetrics());
     showJumpToLatest =
-      (messages.length > 0 || unlinkedTransfers.length > 0) && !atLatestMessage;
+      (messages.length > 0 || fileTransferPresentation.unlinked.length > 0) &&
+      !atLatestMessage;
     if (atLatestMessage) newMessagesBelow = 0;
   }
 
@@ -483,7 +487,9 @@
             <section
               class="conversation-notification pairing-notification"
               role="status"
-              aria-label="Contact pairing setup"
+              aria-label={pairingSetupStep === 2
+                ? "Identity verification"
+                : "Contact pairing setup"}
             >
               <span class="pairing-notification-icon" aria-hidden="true"
                 ><Icon
@@ -493,12 +499,12 @@
               <div class="conversation-notification__copy">
                 <strong>
                   {pairingSetupStep === 2
-                    ? `Verify ${pairingSetupName || "contact"}`
+                    ? `Pairing complete · verify ${pairingSetupName || "contact"}`
                     : `Finish pairing ${pairingSetupName || "new contact"}`}
                 </strong>
                 <span>
                   {pairingSetupStep === 2
-                    ? "The original sharing link and identity check are retained."
+                    ? "Compare identities before sending; pairing is already complete."
                     : "The contact name and pasted link are retained while this app stays open."}
                 </span>
               </div>
@@ -514,7 +520,7 @@
                 >
                 <button class="primary icon-label" onclick={onresumepairing}
                   ><Icon name="user-plus" />{pairingSetupStep === 2
-                    ? "Review verification"
+                    ? "Verify identity"
                     : "Continue pairing"}</button
                 >
               </div>
@@ -626,7 +632,7 @@
                 ><Icon name="refresh" />Retry connection</button
               >
             </div>
-          {:else if messages.length === 0 && unlinkedTransfers.length === 0}
+          {:else if messages.length === 0 && fileTransferPresentation.unlinked.length === 0}
             <div class="empty-state">
               <span class="empty-state-icon" aria-hidden="true"
                 ><Icon
@@ -655,8 +661,9 @@
                 authorLabel={messageAuthor(message)}
                 {replyTarget}
                 replyAuthorLabel={messageAuthor(replyTarget)}
-                transfer={offerTransfersByMessageId.get(message.messageId) ||
-                  null}
+                transfer={fileTransferPresentation.byMessageId.get(
+                  message.messageId,
+                ) || null}
                 timestamp={message.receivedAt}
                 {onview}
                 {oncopy}
@@ -684,7 +691,7 @@
             {/if}
           {/each}
 
-          {#each unlinkedTransfers as transfer (transfer.transferId)}
+          {#each fileTransferPresentation.unlinked as transfer (`${transfer.outgoing ? "sent" : "received"}:${transfer.transferId}`)}
             <MessageBubble
               {transfer}
               authorLabel={transfer.outgoing

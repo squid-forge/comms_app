@@ -41,11 +41,13 @@
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line));
+  border: 0;
   border-radius: 11px;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--raised));
-  box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow:
+    0 8px 20px color-mix(in srgb, var(--accent) 15%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 8%, transparent);
 }
 .settings-head-actions {
   flex: 0 0 auto;

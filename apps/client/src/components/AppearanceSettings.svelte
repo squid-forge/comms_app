@@ -73,6 +73,7 @@
   title="Color and scale"
   description={`${themeOption.label} theme · ${scaleOption.description}`}
   icon="palette"
+  tone="appearance"
 >
   <div class="appearance-content">
     <div class="appearance-heading">

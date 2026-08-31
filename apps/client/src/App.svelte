@@ -74,8 +74,7 @@
     storageConfigured={Boolean(app.context?.settings?.storage?.gpgRecipient)}
     messages={app.messages}
     messagesReady={app.messagesReady}
-    offerTransfersByMessageId={app.offerTransfersByMessageId}
-    unlinkedTransfers={app.unlinkedTransfers}
+    fileTransferPresentation={app.fileTransferPresentation}
     conversationBusy={app.conversationBusy}
     callBusy={app.callBusy}
     contacts={app.contacts}

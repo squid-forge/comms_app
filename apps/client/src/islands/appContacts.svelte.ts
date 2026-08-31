@@ -129,12 +129,12 @@ export abstract class AppContacts extends AppState {
       this.pairingSetup.step === 1
     ) {
       this.tell("Finish or discard the pending contact setup first", "info");
-      this.pairingSetup.begin(this.handshake);
+      this.pairingSetup.begin(this.handshake, this.pairingId);
     } else if (initialStep === 2) {
       if (!this.pairingSetup.active)
         this.pairingSetup.contactName = this.activeContactName;
       this.pairingSetup.reviewVerification();
-    } else this.pairingSetup.begin(this.handshake);
+    } else this.pairingSetup.begin(this.handshake, this.pairingId);
   };
   closeAddContact = () => {
     this.pairingSetup.close();
@@ -241,7 +241,6 @@ export abstract class AppContacts extends AppState {
       this.rememberContact(
         this.pairingSetup.contactName || this.context?.settings.peer.label,
       );
-      this.pairingSetup.paired();
       try {
         this.handshake = (await api.handshake()).handshakeLink || "";
       } catch (error) {

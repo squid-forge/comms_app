@@ -1,4 +1,4 @@
-import { SvelteDate, SvelteSet } from "svelte/reactivity";
+import { SvelteDate } from "svelte/reactivity";
 import { api, ClientRequestError, observeApiRequests } from "../lib/api";
 import {
   callStatus,
@@ -474,24 +474,8 @@ export class AppSync extends AppInteractions {
     onLog: (level, message, detail) =>
       this.logUi(level, "network", message, detail),
   });
-  get offerTransfersByMessageId() {
-    return transferSync.linkFileOfferTransfers(this.messages, this.transfers);
-  }
-  get offeredTransferIds() {
-    return new SvelteSet(
-      this.messages
-        .map((message) =>
-          message.payload?.kind === "file_offer"
-            ? message.payload.transferId
-            : null,
-        )
-        .filter(Boolean),
-    );
-  }
-  get unlinkedTransfers() {
-    return this.transfers.filter(
-      (transfer) => !this.offeredTransferIds.has(transfer.transferId),
-    );
+  get fileTransferPresentation() {
+    return transferSync.fileTransferPresentation(this.messages, this.transfers);
   }
   get callLive() {
     return (

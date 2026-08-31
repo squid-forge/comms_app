@@ -8,13 +8,86 @@ import { updateTransferEta } from "./transferEta.ts";
 import { MAX_FILE_TRANSFER_CHUNKS } from "./fileLimits.ts";
 import { enforceLocalPreviewBudget } from "./previewCache.ts";
 
+export interface FileTransferPresentation {
+  byMessageId: Map<string, Transfer>;
+  unlinked: Transfer[];
+}
+
+function transferKey(transfer: Transfer): string {
+  return `${transfer.outgoing ? "sent" : "received"}:${transfer.transferId}`;
+}
+
+function messageTransferKey(message: Message): string {
+  return `${message.direction}:${message.payload.transferId || ""}`;
+}
+
+function pendingTransferForMessage(
+  message: Message,
+  transfers: Transfer[],
+): Transfer | null {
+  if (message.direction !== "sent") return null;
+  const fileName = message.payload.fileName;
+  const size = Number(message.payload.size || 0);
+  if (typeof fileName !== "string" || !fileName || size <= 0) return null;
+  const mimeType = message.payload.mimeType || "application/octet-stream";
+  const caption =
+    typeof message.payload.caption === "string" ? message.payload.caption : "";
+  const candidates = transfers.filter(
+    (transfer) =>
+      transfer.outgoing &&
+      transfer.transferId.startsWith("pending-") &&
+      transfer.fileName === fileName &&
+      transfer.totalBytes === size &&
+      (transfer.mimeType || "application/octet-stream") === mimeType &&
+      (transfer.caption || "") === caption,
+  );
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
+}
+
+function coalesceTransfers(items: Transfer[]): Transfer[] {
+  const unique: Transfer[] = [];
+  const byKey = new Map<string, Transfer>();
+  for (const transfer of items) {
+    const key = transferKey(transfer);
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, transfer);
+      unique.push(transfer);
+      continue;
+    }
+    existing.totalChunks = Math.max(existing.totalChunks, transfer.totalChunks);
+    existing.receivedChunks = Math.min(
+      existing.totalChunks,
+      Math.max(existing.receivedChunks, transfer.receivedChunks),
+    );
+    existing.stagedChunks = Math.max(
+      existing.stagedChunks || 0,
+      transfer.stagedChunks || 0,
+    );
+    existing.complete ||= transfer.complete;
+    if (!existing.previewUrl && transfer.previewUrl)
+      existing.previewUrl = transfer.previewUrl;
+    if (
+      existing.previewBytes === undefined &&
+      transfer.previewBytes !== undefined
+    )
+      existing.previewBytes = transfer.previewBytes;
+    if (!existing.contentSha256 && transfer.contentSha256)
+      existing.contentSha256 = transfer.contentSha256;
+    if (existing.totalBytes === undefined && transfer.totalBytes !== undefined)
+      existing.totalBytes = transfer.totalBytes;
+  }
+  return unique;
+}
+
 export function capTransfers(items: Transfer[], maximum = 200): Transfer[] {
-  let kept = items;
-  if (items.length > maximum) {
-    const active = items
+  const unique = coalesceTransfers(items);
+  let kept = unique;
+  if (unique.length > maximum) {
+    const active = unique
       .filter((transfer) => !transfer.complete)
       .slice(-maximum);
-    const completed = items.filter((transfer) => transfer.complete);
+    const completed = unique.filter((transfer) => transfer.complete);
     const remaining = Math.max(0, maximum - active.length);
     kept = [...(remaining ? completed.slice(-remaining) : []), ...active];
   }
@@ -38,8 +111,11 @@ export function canonicalTransferForAction(
   rendered: Transfer,
 ): Transfer {
   return (
-    transfers.find((transfer) => transfer.transferId === rendered.transferId) ??
-    rendered
+    transfers.find(
+      (transfer) =>
+        transfer.transferId === rendered.transferId &&
+        Boolean(transfer.outgoing) === Boolean(rendered.outgoing),
+    ) ?? rendered
   );
 }
 
@@ -217,25 +293,41 @@ export function removedTransferTombstone(transfer: Transfer): Transfer {
   };
 }
 
-export function linkFileOfferTransfers(
+export function fileTransferPresentation(
   messages: Message[],
   transfers: Transfer[],
-): Map<string, Transfer> {
-  const transfersById = new Map(
-    transfers.map((transfer) => [transfer.transferId, transfer]),
+): FileTransferPresentation {
+  const uniqueTransfers = coalesceTransfers(transfers);
+  const transfersByKey = new Map(
+    uniqueTransfers.map((transfer) => [transferKey(transfer), transfer]),
   );
-  return new Map(
-    messages
-      .filter((message) => message.payload?.kind === "file_offer")
-      .map((message) => {
-        const transfer =
-          transfersById.get(message.payload?.transferId ?? "") ??
-          transferFromPersistedOffer(message);
-        const caption = message.payload.caption;
-        return [
-          message.messageId,
-          typeof caption !== "string" ? transfer : { ...transfer, caption },
-        ];
-      }),
-  );
+  const linkedKeys = new Set<string>();
+  const byMessageId = new Map<string, Transfer>();
+  for (const message of messages) {
+    if (message.payload.kind !== "file_offer") continue;
+    const key = messageTransferKey(message);
+    const live = transfersByKey.get(key);
+    // The backend can publish a durable offer just before the allocation
+    // response gives the optimistic preview its final transfer ID. During
+    // that narrow window both objects represent one send. Prefer the unique
+    // local preview and mark both identities linked so the timeline never
+    // flashes (or gets stuck with) two attachment bubbles.
+    const pending = pendingTransferForMessage(message, uniqueTransfers);
+    if (live) linkedKeys.add(key);
+    if (pending) linkedKeys.add(transferKey(pending));
+    const transfer = pending ?? live ?? transferFromPersistedOffer(message);
+    const caption = message.payload.caption;
+    byMessageId.set(
+      message.messageId,
+      typeof caption !== "string" || caption === transfer.caption
+        ? transfer
+        : { ...transfer, caption },
+    );
+  }
+  return {
+    byMessageId,
+    unlinked: uniqueTransfers.filter(
+      (transfer) => !linkedKeys.has(transferKey(transfer)),
+    ),
+  };
 }

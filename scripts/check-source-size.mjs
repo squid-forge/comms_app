@@ -12,10 +12,24 @@ const sourceExtensions = new Set([
   ".svelte",
   ".ts",
 ]);
-const ignoredDirectories = new Set(["dist", "gen", "node_modules", "target"]);
+const ignoredDirectories = new Set([
+  "coverage",
+  "dist",
+  "gen",
+  "node_modules",
+  "playwright-report",
+  "target",
+  "test-results",
+]);
+const residueSuffixes = [".bak", ".orig", ".rej"];
 const violations = [];
-for (const path of await sourceFiles(repositoryRoot)) {
+for (const path of await maintainedFiles(repositoryRoot)) {
   const repositoryPath = relative(repositoryRoot, path).split(sep).join("/");
+  if (residueSuffixes.some((suffix) => path.endsWith(suffix))) {
+    violations.push(`${repositoryPath}: remove editor or patch residue`);
+  }
+  if (!sourceExtensions.has(extname(path)) && repositoryPath !== "run.sh")
+    continue;
   const lines = lineCount(await readFile(path, "utf8"));
   if (lines > 800) {
     violations.push(
@@ -28,21 +42,18 @@ if (violations.length > 0) {
   process.stderr.write(`${violations.join("\n")}\n`);
   process.exitCode = 1;
 } else {
-  process.stdout.write("Source-size policy passed.\n");
+  process.stdout.write("Source policy passed.\n");
 }
 
-async function sourceFiles(directory) {
+async function maintainedFiles(directory) {
   const files = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.name.startsWith(".") && entry.name !== ".github") continue;
     if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue;
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      files.push(...(await sourceFiles(path)));
-    } else if (
-      sourceExtensions.has(extname(entry.name)) ||
-      entry.name === "run.sh"
-    ) {
+      files.push(...(await maintainedFiles(path)));
+    } else {
       files.push(path);
     }
   }

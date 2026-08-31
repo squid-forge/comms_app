@@ -10,12 +10,10 @@ function apiMetric(
   overrides: Partial<ApiRequestMetric> = {},
 ): ApiRequestMetric {
   return {
-    at: Date.now(),
     path: "/api/client/state",
     method: "GET",
     durationMs: 20,
     uploadBytes: 0,
-    downloadBytes: 0,
     peerDelivery: false,
     ok: true,
     ...overrides,
@@ -81,7 +79,6 @@ describe("InfrastructureMetricsController", () => {
 
     controller.recordApi(
       apiMetric({
-        at: Date.now(),
         path: "/api/client/messages",
         peerDelivery: true,
         ok: false,
@@ -102,5 +99,41 @@ describe("InfrastructureMetricsController", () => {
     expect(controller.view.eventLoopLagMs).toBe(300);
     expect(controller.view.health).toBe("poor");
     expect(controller.view.bottleneck).toBe("Main thread scheduling");
+  });
+
+  it("bounds malformed counters before they reach health and history", () => {
+    const controller = new InfrastructureMetricsController();
+    controller.setSocketState("connected");
+
+    controller.recordApi(
+      apiMetric({
+        uploadBytes: Number.POSITIVE_INFINITY,
+        peerDelivery: true,
+      }),
+    );
+    controller.recordSocketBytes(Number.NaN);
+    controller.recordMedia({
+      kind: "encoded",
+      rawBytes: Number.POSITIVE_INFINITY,
+      encodedBytes: 1,
+      durationMs: Number.NaN,
+    });
+    controller.recordMedia({
+      kind: "queue",
+      depth: Number.NaN,
+      capacity: Number.POSITIVE_INFINITY,
+      dropped: Number.NEGATIVE_INFINITY,
+    });
+    controller.sample(Number.NaN);
+
+    expect(controller.view.mediaQueueDepth).toBe(0);
+    expect(controller.view.mediaQueueCapacity).toBe(0);
+    expect(controller.view.droppedMediaItems).toBe(0);
+    expect(controller.view.compressionRatio).toBe(0);
+    expect(controller.compressionPressure).toBe(0);
+    expect(controller.view.history).toHaveLength(1);
+    expect(
+      Object.values(controller.view.history[0]!).every(Number.isFinite),
+    ).toBe(true);
   });
 });

@@ -6,13 +6,22 @@
   export let title: string;
   export let description: string;
   export let icon = "settings";
+  export let tone:
+    | "accent"
+    | "profile"
+    | "runtime"
+    | "infrastructure"
+    | "appearance"
+    | "privacy"
+    | "diagnostics"
+    | "about" = "accent";
   export let open = false;
   export let badge = "";
   export let badgeLabel = "";
   export let children: Snippet | undefined = undefined;
 </script>
 
-<details class="settings-section" {open}>
+<details class={`settings-section settings-tone-${tone}`} {open}>
   <summary>
     <span class="settings-group-icon" aria-hidden="true">
       <Icon name={icon} size={17} />
@@ -37,6 +46,10 @@
 </details>
 
 <style>
+  details {
+    --settings-tone: var(--accent);
+  }
+
   summary {
     min-height: 54px;
     display: grid;
@@ -56,15 +69,45 @@
     height: 36px;
     display: grid;
     place-items: center;
-    border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+    border: 0;
     border-radius: 12px;
-    color: var(--accent);
+    color: var(--settings-tone);
     background: linear-gradient(
       145deg,
-      color-mix(in srgb, var(--accent) 17%, var(--raised)),
-      color-mix(in srgb, var(--accent) 5%, var(--soft))
+      color-mix(in srgb, var(--settings-tone) 22%, var(--raised)),
+      color-mix(in srgb, var(--settings-tone) 8%, var(--soft))
     );
-    box-shadow: inset 0 1px 0 color-mix(in srgb, white 8%, transparent);
+    box-shadow:
+      0 8px 18px color-mix(in srgb, var(--settings-tone) 13%, transparent),
+      inset 0 1px 0 color-mix(in srgb, white 9%, transparent);
+  }
+
+  .settings-tone-profile {
+    --settings-tone: var(--settings-profile);
+  }
+
+  .settings-tone-runtime {
+    --settings-tone: var(--settings-runtime);
+  }
+
+  .settings-tone-infrastructure {
+    --settings-tone: var(--settings-infrastructure);
+  }
+
+  .settings-tone-appearance {
+    --settings-tone: var(--settings-appearance);
+  }
+
+  .settings-tone-privacy {
+    --settings-tone: var(--settings-privacy);
+  }
+
+  .settings-tone-diagnostics {
+    --settings-tone: var(--settings-diagnostics);
+  }
+
+  .settings-tone-about {
+    --settings-tone: var(--settings-about);
   }
 
   .settings-group-copy,
@@ -75,6 +118,7 @@
 
   .settings-group-copy .eyebrow {
     margin-bottom: 2px;
+    color: var(--settings-tone);
     font-size: 0.62rem;
   }
 
@@ -98,16 +142,20 @@
   .settings-group-chevron {
     display: grid;
     color: var(--muted);
-    transition: transform 140ms ease;
+    transition:
+      color 140ms ease,
+      transform 140ms ease;
   }
 
   details[open] .settings-group-chevron {
+    color: var(--settings-tone);
     transform: rotate(180deg);
   }
 
   .settings-group-content {
     padding-top: 14px;
-    border-top: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
+    border-top: 1px solid
+      color-mix(in srgb, var(--settings-tone) 20%, var(--line));
   }
 
   details[open] summary {

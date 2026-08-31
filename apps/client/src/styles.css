@@ -109,6 +109,8 @@ button:disabled {
 .icon-button {
   width: 38px;
   padding: 0;
+  border: 0;
+  background: transparent;
 }
 .ui-icon {
   flex: 0 0 auto;

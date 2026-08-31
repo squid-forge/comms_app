@@ -64,9 +64,11 @@ test("workspace reflows from large desktop to the 320 CSS-pixel zoom equivalent"
   await expect(
     page.getByRole("button", { name: "Open settings" }),
   ).toBeVisible();
+  await expect(page.locator(".connection-indicator")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 320, height: 720 });
+  await expect(page.locator(".connection-indicator")).toBeHidden();
   await expectNoHorizontalOverflow(page);
   await expect(page.getByLabel("Conversation messages")).toBeVisible();
   const composer = page.getByRole("textbox", { name: "Message", exact: true });

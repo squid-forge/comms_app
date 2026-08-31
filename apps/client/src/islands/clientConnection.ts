@@ -1,4 +1,5 @@
 import * as clientEvents from "../lib/clientEvents.js";
+import { monotonicNow } from "../lib/monotonicClock.js";
 import type { SocketState } from "../lib/appPresentation.js";
 import type { WebSocketEvent } from "../lib/types.js";
 
@@ -225,11 +226,4 @@ function wireBytes(value: unknown): number {
   if (ArrayBuffer.isView(value)) return value.byteLength;
   if (typeof Blob === "function" && value instanceof Blob) return value.size;
   return 0;
-}
-
-function monotonicNow(): number {
-  return typeof performance !== "undefined" &&
-    typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
 }

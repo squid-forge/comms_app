@@ -76,9 +76,6 @@ keystore.properties
 *.log
 *debug.log*
 *.tmp
-*.bak
-*.orig
-*.rej
 *.pid
 *.dmp
 *.hprof

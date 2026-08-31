@@ -20,6 +20,7 @@
     ? "Metadata cleaning is on"
     : "Metadata cleaning is off"}
   icon="shield"
+  tone="privacy"
 >
   <label class="privacy-option">
     <input

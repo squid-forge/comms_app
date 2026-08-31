@@ -29,6 +29,7 @@
     ? `${entries.length} recent entries`
     : "No entries yet"}
   icon="terminal"
+  tone="diagnostics"
   badge={issueCount ? String(issueCount) : ""}
   badgeLabel={`${issueCount} warning or error log entries`}
 >

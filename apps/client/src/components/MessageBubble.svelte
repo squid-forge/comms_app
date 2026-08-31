@@ -449,7 +449,11 @@
               class="danger-menu-item icon-label"
               disabled={!canPeerActions || Boolean(busyAction)}
               onclick={() =>
-                fileAction("delete", () => ondeletefile?.(transfer.transferId))}
+                fileAction("delete", () =>
+                  ondeletefile?.(
+                    message.payload.transferId || transfer.transferId,
+                  ),
+                )}
               ><Icon name="trash" />{busyAction === "delete"
                 ? "Deleting…"
                 : "Delete for both"}</button

@@ -34,4 +34,22 @@ describe("PairingSetupController", () => {
     expect(setup.contactName).toBe("");
     expect(setup.handshake).toBe("");
   });
+
+  it("reconciles an externally completed pairing instead of retaining step one", () => {
+    const setup = new PairingSetupController();
+    setup.begin("securecomms://connect?profile=mine", "current-pairing");
+
+    setup.synchronizePeer("current-pairing", false, "Current contact");
+    expect(setup.step).toBe(1);
+    expect(setup.contactName).toBe("");
+
+    setup.synchronizePeer("pairing-from-peer", false, "Casey");
+    expect(setup.active).toBe(true);
+    expect(setup.step).toBe(2);
+    expect(setup.contactName).toBe("Casey");
+
+    setup.synchronizePeer("pairing-from-peer", true, "Casey");
+    expect(setup.active).toBe(false);
+    expect(setup.open).toBe(false);
+  });
 });

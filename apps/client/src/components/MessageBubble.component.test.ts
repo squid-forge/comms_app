@@ -63,6 +63,37 @@ describe("MessageBubble file previews", () => {
       view.container.querySelector(".message-head strong")?.textContent,
     ).toBe("Work laptop");
   });
+
+  it("uses the durable offer id for actions while its preview is pending", async () => {
+    const ondeletefile = vi.fn();
+    const message: Message = {
+      messageId: "file-message",
+      direction: "sent",
+      receivedAt: "2026-08-14T12:00:00Z",
+      fromDisplayName: "You",
+      payload: {
+        kind: "file_offer",
+        transferId: "allocated-transfer",
+        fileName: "preview.png",
+      },
+    };
+    const view = render(MessageBubble, {
+      message,
+      transfer: transfer({
+        transferId: "pending-local-preview",
+        complete: false,
+        receivedChunks: 0,
+      }),
+      ondeletefile,
+    });
+
+    await fireEvent.click(view.getByLabelText("File options"));
+    await fireEvent.click(
+      view.getByRole("button", { name: "Delete for both" }),
+    );
+
+    expect(ondeletefile).toHaveBeenCalledWith("allocated-transfer");
+  });
 });
 
 describe("MessageBubble author labels", () => {

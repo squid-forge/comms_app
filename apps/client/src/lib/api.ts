@@ -1,3 +1,4 @@
+import { monotonicNow } from "./monotonicClock.ts";
 import type {
   Context,
   FileProtocolConfig,
@@ -33,12 +34,10 @@ export class ClientRequestError extends Error {
 }
 
 export interface ApiRequestMetric {
-  at: number;
   path: string;
   method: string;
   durationMs: number;
   uploadBytes: number;
-  downloadBytes: number;
   peerDelivery: boolean;
   ok: boolean;
 }
@@ -274,6 +273,7 @@ async function request<T = unknown>(
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = monotonicNow();
+  const peerDelivery = isPeerDeliveryPath(path);
   let uploadBytes = 0;
   let metricEmitted = false;
   try {
@@ -297,13 +297,11 @@ async function request<T = unknown>(
     const response = await fetch(path, requestInit);
     const data: unknown = await response.json().catch(() => ({}));
     emitRequestMetric({
-      at: Date.now(),
       path,
       method,
       durationMs: monotonicNow() - startedAt,
       uploadBytes,
-      downloadBytes: utf8Bytes(JSON.stringify(data)),
-      peerDelivery: isPeerDeliveryPath(path),
+      peerDelivery,
       ok: response.ok,
     });
     metricEmitted = true;
@@ -324,13 +322,11 @@ async function request<T = unknown>(
   } catch (error) {
     if (!metricEmitted) {
       emitRequestMetric({
-        at: Date.now(),
         path,
         method,
         durationMs: monotonicNow() - startedAt,
         uploadBytes,
-        downloadBytes: 0,
-        peerDelivery: isPeerDeliveryPath(path),
+        peerDelivery,
         ok: false,
       });
     }
@@ -370,12 +366,6 @@ function utf8Bytes(value: string): number {
   return typeof TextEncoder === "function"
     ? new TextEncoder().encode(value).byteLength
     : value.length;
-}
-
-function monotonicNow(): number {
-  return typeof performance?.now === "function"
-    ? performance.now()
-    : Date.now();
 }
 
 async function requestBlob(path: string, timeoutMs = 90_000): Promise<Blob> {

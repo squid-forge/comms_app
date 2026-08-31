@@ -13,6 +13,7 @@
   title="Your identity"
   description={name.trim() || "Set the name contacts see"}
   icon="user"
+  tone="profile"
   open
 >
   <form

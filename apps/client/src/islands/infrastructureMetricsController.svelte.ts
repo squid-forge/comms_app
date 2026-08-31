@@ -41,22 +41,26 @@ export class InfrastructureMetricsController {
   }
 
   recordApi(metric: ApiRequestMetric): void {
+    const recordedAt = Date.now();
     const mediaBatch = metric.path === "/api/client/media-packets/batch";
     if (!metric.peerDelivery) {
       this.view.localRttMs = smooth(this.view.localRttMs, metric.durationMs);
     } else if (metric.ok && !mediaBatch) {
       this.view.peerRttMs = smooth(this.view.peerRttMs, metric.durationMs);
-      this.uploadBytes += metric.uploadBytes;
+      this.uploadBytes = saturatingAdd(this.uploadBytes, metric.uploadBytes);
     } else if (!metric.ok) {
-      this.view.failedPeerRequests += 1;
-      this.lastPeerFailureAt = metric.at;
+      this.view.failedPeerRequests = saturatingAdd(
+        this.view.failedPeerRequests,
+        1,
+      );
+      this.lastPeerFailureAt = recordedAt;
     }
-    this.view.updatedAt = metric.at;
+    this.view.updatedAt = recordedAt;
     this.refreshHealth();
   }
 
   recordSocketBytes(bytes: number): void {
-    this.downloadBytes += boundedBytes(bytes);
+    this.downloadBytes = saturatingAdd(this.downloadBytes, bytes);
     this.view.updatedAt = Date.now();
   }
 
@@ -68,22 +72,25 @@ export class InfrastructureMetricsController {
 
   recordMedia(metric: MediaTransportMetric): void {
     if (metric.kind === "sent") {
-      this.uploadBytes += boundedBytes(metric.bytes);
+      this.uploadBytes = saturatingAdd(this.uploadBytes, metric.bytes);
       this.view.peerRttMs = smooth(this.view.peerRttMs, metric.durationMs);
     } else if (metric.kind === "encoded") {
       this.view.encoderMs = smooth(this.view.encoderMs, metric.durationMs);
-      const ratio = metric.encodedBytes
-        ? metric.rawBytes / metric.encodedBytes
-        : 0;
+      const rawBytes = boundedCount(metric.rawBytes);
+      const encodedBytes = boundedCount(metric.encodedBytes);
+      const ratio = encodedBytes ? rawBytes / encodedBytes : 0;
       this.view.compressionRatio = smooth(this.view.compressionRatio, ratio);
     } else if (metric.kind === "encoder-config") {
-      this.view.targetVideoBps = boundedBytes(metric.targetVideoBps);
+      this.view.targetVideoBps = boundedCount(metric.targetVideoBps);
       this.view.compressionPressure = boundedUnit(metric.compressionPressure);
     } else {
-      this.view.mediaQueueDepth = Math.max(0, Math.floor(metric.depth));
-      this.view.mediaQueueCapacity = Math.max(0, Math.floor(metric.capacity));
-      const dropped = Math.max(0, Math.floor(metric.dropped || 0));
-      this.view.droppedMediaItems += dropped;
+      this.view.mediaQueueDepth = boundedCount(metric.depth);
+      this.view.mediaQueueCapacity = boundedCount(metric.capacity);
+      const dropped = boundedCount(metric.dropped ?? 0);
+      this.view.droppedMediaItems = saturatingAdd(
+        this.view.droppedMediaItems,
+        dropped,
+      );
       if (dropped) this.lastDropAt = Date.now();
     }
     this.view.updatedAt = Date.now();
@@ -91,8 +98,10 @@ export class InfrastructureMetricsController {
   }
 
   sample(now = Date.now()): void {
-    const previousSampleAt = this.lastSampleAt || now - SAMPLE_INTERVAL_MS;
-    const elapsedMs = Math.max(1, now - previousSampleAt);
+    const sampledAt = boundedTimestamp(now);
+    const previousSampleAt =
+      this.lastSampleAt || sampledAt - SAMPLE_INTERVAL_MS;
+    const elapsedMs = Math.max(1, sampledAt - previousSampleAt);
     this.view.eventLoopLagMs = smooth(
       this.view.eventLoopLagMs,
       Math.max(0, elapsedMs - SAMPLE_INTERVAL_MS),
@@ -103,11 +112,11 @@ export class InfrastructureMetricsController {
     this.view.downloadBps = rateSample(this.view.downloadBps, activeDownload);
     this.uploadBytes = 0;
     this.downloadBytes = 0;
-    this.lastSampleAt = now;
+    this.lastSampleAt = sampledAt;
     this.view.history = [
       ...this.view.history,
       {
-        at: now,
+        at: sampledAt,
         uploadBps: this.view.uploadBps,
         downloadBps: this.view.downloadBps,
         peerRttMs: this.view.peerRttMs,
@@ -204,12 +213,27 @@ export class InfrastructureMetricsController {
   }
 }
 
-function boundedBytes(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+function boundedCount(value: number): number {
+  return Number.isFinite(value)
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(value)))
+    : 0;
 }
 
 function boundedUnit(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+function boundedTimestamp(value: number): number {
+  return Number.isFinite(value)
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(value)))
+    : Date.now();
+}
+
+function saturatingAdd(left: number, right: number): number {
+  return Math.min(
+    Number.MAX_SAFE_INTEGER,
+    boundedCount(left) + boundedCount(right),
+  );
 }
 
 function smooth(previous: number, next: number): number {

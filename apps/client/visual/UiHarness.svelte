@@ -115,7 +115,10 @@
     status: "Received",
     totalBytes: 2048,
   };
-  const offerTransfersByMessageId = new Map([["file-offer-visual", transfer]]);
+  const fileTransferPresentation = {
+    byMessageId: new Map([["file-offer-visual", transfer]]),
+    unlinked: [],
+  };
 
   function closePanels() {
     contactsOpen = false;
@@ -144,7 +147,7 @@
     callLive={showStream}
     mediaState={{ callState: showStream ? "connected" : "idle" }}
     {messages}
-    {offerTransfersByMessageId}
+    {fileTransferPresentation}
     {contacts}
     {contactsOpen}
     {settingsOpen}

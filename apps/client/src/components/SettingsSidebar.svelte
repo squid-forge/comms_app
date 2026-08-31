@@ -156,6 +156,7 @@
       title="Comms App Alpha"
       description="Local-first private communications"
       icon="info"
+      tone="about"
     >
       <div class="about-brand">
         <span class="brand-mark" aria-hidden="true">SC</span>

@@ -1,13 +1,127 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  capTransfers,
   canonicalTransferForAction,
+  fileTransferPresentation,
   hydrateIncomingTransfers,
-  linkFileOfferTransfers,
   reconcileResumedTransfers,
   removedTransferTombstone,
   transferFromPersistedOffer,
 } from "./transferSync.ts";
+
+function linkedTransfers(messages, transfers) {
+  return fileTransferPresentation(messages, transfers).byMessageId;
+}
+
+test("a late allocation response collapses its restored transfer into the preview bubble", () => {
+  const preview = {
+    transferId: "pending-local-picture",
+    fileName: "photo.png",
+    mimeType: "image/png",
+    totalChunks: 1,
+    receivedChunks: 0,
+    complete: false,
+    outgoing: true,
+    previewUrl: "blob:local-picture",
+    status: "Preparing…",
+  };
+  const restored = {
+    ...preview,
+    transferId: "file-server-picture",
+    previewUrl: undefined,
+    status: "Source needed — select this file again",
+  };
+  const raced = reconcileResumedTransfers(
+    [preview],
+    [],
+    [restored],
+    1_000,
+  ).items;
+  assert.equal(raced.length, 2);
+
+  preview.transferId = restored.transferId;
+  preview.status = "Sending…";
+  const transfers = capTransfers(raced);
+
+  assert.equal(transfers.length, 1);
+  assert.equal(transfers[0], preview);
+  assert.equal(transfers[0].previewUrl, "blob:local-picture");
+
+  const message = sentOffer(false);
+  message.payload.transferId = restored.transferId;
+  message.payload.fileName = "photo.png";
+  message.payload.mimeType = "image/png";
+  const presentation = fileTransferPresentation([message], transfers);
+  assert.equal(
+    presentation.byMessageId.get(message.messageId).transferId,
+    preview.transferId,
+  );
+  assert.equal(
+    presentation.byMessageId.get(message.messageId).previewUrl,
+    preview.previewUrl,
+  );
+  assert.deepEqual(presentation.unlinked, []);
+});
+
+test("an allocated offer and its pending local preview render as one bubble", () => {
+  const preview = {
+    transferId: "pending-local-picture",
+    fileName: "photo.png",
+    mimeType: "image/png",
+    caption: "Reference image",
+    totalChunks: 1,
+    receivedChunks: 0,
+    complete: false,
+    outgoing: true,
+    previewUrl: "blob:local-picture",
+    totalBytes: 2048,
+    status: "Preparing…",
+  };
+  const message = sentOffer(false);
+  message.payload.transferId = "file-server-picture";
+  message.payload.fileName = preview.fileName;
+  message.payload.mimeType = preview.mimeType;
+  message.payload.caption = preview.caption;
+  message.payload.size = preview.totalBytes;
+  const restored = {
+    ...transferFromPersistedOffer(message),
+    status: "Transfer in progress",
+  };
+
+  const presentation = fileTransferPresentation([message], [preview, restored]);
+
+  assert.equal(presentation.byMessageId.get(message.messageId), preview);
+  assert.deepEqual(presentation.unlinked, []);
+});
+
+test("ambiguous identical pending sends are not guessed into an offer", () => {
+  const message = sentOffer(false);
+  message.payload.fileName = "photo.png";
+  message.payload.mimeType = "image/png";
+  message.payload.caption = "Same note";
+  message.payload.size = 2048;
+  const pending = ["one", "two"].map((suffix) => ({
+    transferId: `pending-${suffix}`,
+    fileName: "photo.png",
+    mimeType: "image/png",
+    caption: "Same note",
+    totalChunks: 1,
+    receivedChunks: 0,
+    complete: false,
+    outgoing: true,
+    totalBytes: 2048,
+    status: "Preparing…",
+  }));
+
+  const presentation = fileTransferPresentation([message], pending);
+
+  assert.equal(
+    presentation.byMessageId.get(message.messageId).transferId,
+    message.payload.transferId,
+  );
+  assert.deepEqual(presentation.unlinked, pending);
+});
 
 test("durable outgoing snapshots reuse live objects and select resumable work", () => {
   const live = {
@@ -57,6 +171,30 @@ test("file actions resolve caption-rendered copies to canonical state", () => {
   const rendered = { ...canonical, caption: "Rendered message note" };
   assert.equal(canonicalTransferForAction([canonical], rendered), canonical);
   assert.equal(canonicalTransferForAction([], rendered), rendered);
+});
+
+test("the same transfer token in each direction keeps separate canonical files", () => {
+  const sent = sentOffer(false);
+  const received = {
+    ...sent,
+    messageId: "received-file-offer",
+    direction: "received",
+  };
+  const outgoing = transferFromPersistedOffer(sent);
+  const incoming = { ...transferFromPersistedOffer(received), outgoing: false };
+
+  const presentation = fileTransferPresentation(
+    [sent, received],
+    [outgoing, incoming],
+  );
+
+  assert.equal(presentation.byMessageId.get(sent.messageId), outgoing);
+  assert.equal(presentation.byMessageId.get(received.messageId), incoming);
+  assert.deepEqual(presentation.unlinked, []);
+  assert.equal(
+    canonicalTransferForAction([outgoing, incoming], incoming),
+    incoming,
+  );
 });
 
 test("a partially staged outbound transfer requests its source instead of attempting delivery", () => {
@@ -164,7 +302,7 @@ test("a receiver transfer update replaces the zero-progress offer fallback", () 
     messageId: "received-file-offer",
     direction: "received",
   };
-  const initial = linkFileOfferTransfers([received], []);
+  const initial = linkedTransfers([received], []);
   assert.equal(initial.get(received.messageId).receivedChunks, 0);
 
   const authoritative = {
@@ -177,7 +315,7 @@ test("a receiver transfer update replaces the zero-progress offer fallback", () 
     outgoing: false,
     status: "Received",
   };
-  const updated = linkFileOfferTransfers([received], [authoritative]);
+  const updated = linkedTransfers([received], [authoritative]);
   assert.equal(updated.get(received.messageId), authoritative);
   assert.equal(updated.get(received.messageId).receivedChunks, 3);
   assert.equal(updated.get(received.messageId).complete, true);
@@ -200,9 +338,7 @@ test("a removed local file stays removed when its persisted offer is rendered", 
     downloadUrl: "/api/files/download/file-1",
   });
 
-  const linked = linkFileOfferTransfers([received], [removed]).get(
-    received.messageId,
-  );
+  const linked = linkedTransfers([received], [removed]).get(received.messageId);
   assert.equal(linked, removed);
   assert.equal(linked.removed, true);
   assert.equal(linked.previewUrl, "");
@@ -219,9 +355,7 @@ test("an updated persisted note overrides stale live transfer metadata", () => {
     caption: "Old local caption",
   };
 
-  const linked = linkFileOfferTransfers([message], [live]).get(
-    message.messageId,
-  );
+  const linked = linkedTransfers([message], [live]).get(message.messageId);
   assert.equal(linked.caption, "Updated for both sides");
 });
 
@@ -237,7 +371,7 @@ test("malformed persisted captions never replace typed transfer metadata", () =>
 
   assert.equal(transferFromPersistedOffer(message).caption, "");
   assert.equal(
-    linkFileOfferTransfers([message], [live]).get(message.messageId).caption,
+    linkedTransfers([message], [live]).get(message.messageId).caption,
     "Known safe caption",
   );
 });

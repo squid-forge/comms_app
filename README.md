@@ -5,9 +5,9 @@ and experimental screen/camera/audio presentation for desktop and Android.
 
 > [!WARNING]
 >
-> This is unaudited alpha software. It has no reviewed forward secrecy or key
-> rotation and is not suitable for production, emergency, or safety-critical
-> communication.
+> This is unaudited alpha software. It has no reviewed forward secrecy or
+> ongoing peer-key rotation and is not suitable for production, emergency, or
+> safety-critical communication.
 
 Report vulnerabilities privately through [SECURITY.md](SECURITY.md). Never put
 pairing links, profile data, credentials, or unredacted diagnostics in an issue.
@@ -51,10 +51,11 @@ is acceptable.
 
 ## Product boundary
 
-The app retains up to 64 verified contacts and receives chat from each of them.
-One selected conversation owns outbound files and live presentation at a time.
-It supports text/replies, deletion controls, voice clips, file notes, encrypted
-staging, pause/resume, preview/export, and consent-driven media capture.
+The app retains up to 64 contacts. Peer data is sent or accepted only after the
+relationship is verified locally. One selected conversation owns outbound files
+and live presentation at a time. The app supports text and replies, deletion
+controls, voice clips, file notes, encrypted staging, pause/resume,
+preview/export, and consent-driven media capture.
 
 It does not provide hosted accounts, telemetry, analytics, advertising, cloud
 profiles, groups, iOS support, or multi-device synchronization. Pairing links
@@ -87,21 +88,6 @@ strict Host/Origin/body checks, encrypted atomic state, encrypted file staging,
 bounded replay windows and quotas, verified in-memory UI assets, redacted
 bounded diagnostics, and fail-closed profile ownership.
 
-## Presentation behavior
-
-Screen-only sharing without audio is change-driven. The sender samples for
-movement, maps changed cells to exact 32-pixel regions, recursively combines
-dense areas, and splits oversized regions until every descriptor-wrapped JPEG
-fits one packet with headroom. The first generation covers the full canvas;
-later generations regenerate only changed regions. Patch edges include hidden
-JPEG context, and the receiver crops exact cores so grid lines are never drawn.
-
-Camera, microphone, system-audio, and combined modes use continuous recorder
-segments. Codec support, capture choices, system audio, and latency depend on
-the browser and operating system. Android has no native MediaProjection
-fallback. See [issues.md](issues.md) for the complete active risk and evidence
-register.
-
 ## Development
 
 ```text
@@ -117,10 +103,16 @@ requirements, ownership, and change-invariant reference. [issues.md](issues.md)
 contains only unresolved risks and exit conditions. Historical reviews and
 resolved findings stay in version control instead of duplicated snapshot docs.
 
-For UI changes, run `cd apps/client && npm run test:browser` in addition to
-`./run.sh verify`. Release work also requires `./run.sh audit`, protected checks
-on the exact revision, signed artifacts, checksums/manifests, and retained
-platform evidence.
+Run the relevant gates before review:
+
+```sh
+./run.sh verify
+(cd apps/client && npm run test:browser) # required for UI changes
+./run.sh audit                          # required for dependency/release work
+```
+
+Release work also requires protected checks on the exact revision, signed
+artifacts, checksums/manifests, and retained platform evidence.
 
 ## License
 

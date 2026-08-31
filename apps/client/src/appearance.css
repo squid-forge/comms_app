@@ -27,6 +27,13 @@
   --drawer-backdrop: rgba(2, 6, 10, 0.62);
   --theme-glow: #246e9f;
   --theme-glow-secondary: #274783;
+  --settings-profile: #8fb5ff;
+  --settings-runtime: #55dfbd;
+  --settings-infrastructure: #62c7ff;
+  --settings-appearance: #c6a0ff;
+  --settings-privacy: #69dc98;
+  --settings-diagnostics: #ffc56d;
+  --settings-about: #a9b7c9;
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 20px;
@@ -114,6 +121,13 @@
   --danger: #b42339;
   --danger-text: #a61b31;
   --warning: #805300;
+  --settings-profile: #315fa8;
+  --settings-runtime: #087863;
+  --settings-infrastructure: #006a9c;
+  --settings-appearance: #7241a8;
+  --settings-privacy: #18794e;
+  --settings-diagnostics: #8a5900;
+  --settings-about: #526071;
 }
 
 .app-shell[data-theme="dark"] {
@@ -311,6 +325,27 @@
 .app-shell button:hover:not(:disabled) {
   border-color: var(--control-hover-line);
   background: var(--control-hover);
+}
+
+.app-shell .icon-button,
+.app-shell .icon-button:hover:not(:disabled) {
+  border: 0;
+}
+
+.app-shell .icon-button {
+  color: var(--muted);
+  background: transparent;
+}
+
+.app-shell .icon-button:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--raised) 76%, transparent);
+}
+
+.app-shell .icon-button .ui-icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.2;
 }
 
 .app-shell .file-preview-hitbox,

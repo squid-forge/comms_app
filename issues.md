@@ -1,11 +1,10 @@
 # Engineering issues
 
-Last maintained review: 2026-08-29.
+Last maintained review: 2026-08-31.
 
-Active risks, product limitations, and observable exit conditions live here. The
-current implementation review also retains the findings resolved in this pass so
-its finding-to-evidence trail is explicit; older resolved findings and
-historical verification logs remain in version control and CI artifacts.
+Only unresolved risks, product limitations, evidence gaps, and their observable
+exit conditions live here. Resolved findings and historical verification output
+remain in version control and CI artifacts.
 
 ## Active issues
 
@@ -56,51 +55,6 @@ historical verification logs remain in version control and CI artifacts.
   WebView display-capture support and has no MediaProjection bridge. Exit: a
   consent-bound foreground-service lifecycle with revocation, bounded frames,
   and device tests.
-
-## Current implementation review
-
-The 2026-08-29 architecture and responsive-UI review found and resolved the
-following repository-actionable defects.
-
-- **REVIEW-016 · High · Resolved — Small-screen composition efficiency.** At a
-  320 CSS-pixel viewport, five fixed-width utility controls share the composer
-  row with the message field, leaving room for only a few typed characters. The
-  conversation header also wraps into a tall second action row, especially in
-  landscape and at the supported 200% interface scale. Resolution: workspace
-  navigation now lives in a compact conversation header and the composer keeps
-  only attachment, voice, text, and send actions. Chromium asserts a practical
-  text width, compact header, and usable timeline at 320 pixels, maximum scale,
-  and short landscape.
-- **REVIEW-017 · Medium · Resolved — Keyboard and timeline semantics.** The
-  mobile drawer focus loop does not include native `summary` controls, so
-  forward Tab can leave Settings. Message option disclosures are not
-  consistently closed or viewport-positioned, and the updating conversation has
-  no explicit log semantics. Resolution: drawers and dialogs share one
-  visible-focus policy that includes disclosures, text and file menus use the
-  same bounded popover behavior and restore focus after actions, and the
-  labelled timeline is a polite live log. Component and browser tests cover
-  these paths.
-- **REVIEW-018 · Medium · Resolved — Trust and activity accuracy.** Verification
-  is styled as an online-presence signal, saved contacts are described as
-  connected, and a locally updated selection timestamp is labelled “Last
-  active.” The UI has no authoritative peer-presence signal for those claims.
-  Resolution: the header presents an identity-verification state, and contacts
-  now say selected/saved, last opened, and verified/unverified. Browser
-  accessible-name assertions guard the corrected vocabulary.
-- **REVIEW-019 · Medium · Resolved — Preference recovery and client
-  boundaries.** A malformed sidebar JSON value throws from its parser, and
-  conversation-header navigation is coupled to the already near-ceiling
-  composer/conversation components. Resolution: bounded malformed preferences
-  fail closed with unit coverage, workspace actions moved to
-  `ConversationHeader`, focus behavior is shared, and the architecture document
-  now defines allowed transient component state and prohibits extending the
-  runtime inheritance chain.
-
-Final evidence: `./run.sh verify` passes 166 Rust tests, 180 client policy/unit
-tests, 74 workflow/component tests, formatting, lint/dead-code, type checks,
-contracts, theme contrast, source-size, network/release policy, recovery checks,
-and the production build. The separate Chromium UI suite passes all 9 responsive
-and interaction scenarios.
 
 ## Product limitations
 

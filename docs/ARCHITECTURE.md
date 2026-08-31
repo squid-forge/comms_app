@@ -83,12 +83,10 @@ user gestures and rendering only
 - Shared policy is extracted into testable `lib/` modules. Runtime-specific
   capability detection and native bridges stay in `platform/`; network access
   stays in the authenticated local API adapter.
-- Monitoring preserves that boundary. Rust remains the only peer-network,
-  encryption, storage, and authorization authority. The renderer may keep a
-  short in-memory view of local API/acknowledgement timing, media encoder work,
-  bounded queue depth, and UI scheduling delay so users can locate a bottleneck;
-  it must not open an alternate peer transport, infer durable infrastructure
-  state, or emit external telemetry.
+- Monitoring preserves that boundary. Rust remains the peer-network, encryption,
+  storage, and authorization authority. The renderer keeps only a bounded
+  in-memory view of timing, encoder work, queue depth, and scheduling delay;
+  detailed metrics live in Settings and never leave the device.
 - UI surfaces are task-oriented: the header owns workspace navigation and
   conversation actions, the timeline owns reading, and the composer owns message
   creation. Wide screens may attach one side panel; constrained screens use one
@@ -115,6 +113,10 @@ a separate trusted channel before marking it verified. Successful import
 consumes and rotates the current local invitation without changing previously
 retained relationship keys.
 
+The pairing UI records the active pairing when a new-contact draft begins.
+Settings refreshes for that same pairing leave the draft untouched; a changed
+authoritative pairing advances it to the distinct identity-verification state.
+
 Outbound messages are validated locally, wrapped in a versioned relationship
 scope, authenticated/encrypted, and sent over Iroh/QUIC. The receiver validates
 the transport peer, envelope, replay state, payload bounds, and relationship
@@ -129,6 +131,10 @@ final SHA-256 commitment. Receiver acknowledgement updates spool and history
 under the durable-mutation/cache lock order. Completed staging survives restart;
 a partial browser upload still requires exact source reselection. Export is an
 explicit local action and exported plaintext leaves the app's protection.
+
+The renderer coalesces live uploads, durable resume snapshots, and file-offer
+history by direction plus transfer ID before rendering. A transfer therefore
+owns one canonical bubble even when allocation and refresh responses race.
 
 ### Live presentation
 
@@ -190,8 +196,9 @@ recall data already exported outside the app.
 | `scripts/`                      | setup, policy, recovery, evidence, and runner helpers       |
 
 Generated declarations come from the contract script and are not hand-edited.
-The source-size gate rejects every maintained source file above 800 lines.
-Modules must be split along ownership boundaries before they can merge.
+The source-policy gate rejects editor or patch residue and every maintained
+source file above 800 lines. Modules must be split along ownership boundaries
+before they can merge.
 
 ## Change invariants
 

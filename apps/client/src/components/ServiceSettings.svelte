@@ -17,6 +17,7 @@
   title="Service and storage"
   description={statusLabel}
   icon="activity"
+  tone="runtime"
 >
   <div class="status-row">
     <span>Local service</span><strong class:ok={statusOk}>{statusLabel}</strong>

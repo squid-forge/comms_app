@@ -274,4 +274,21 @@ describe("ConversationPage timeline", () => {
       "Pairing link copied; clear your clipboard after sharing",
     );
   });
+
+  it("labels successful pairing as verification instead of unfinished pairing", () => {
+    const view = render(ConversationPage, {
+      props: {
+        ...pageProps([]),
+        pairingSetupActive: true,
+        pairingSetupName: "Casey",
+        pairingSetupStep: 2,
+      },
+    });
+
+    expect(view.queryByLabelText("Contact pairing setup")).toBeNull();
+    expect(view.getByLabelText("Identity verification").textContent).toContain(
+      "Pairing complete · verify Casey",
+    );
+    expect(view.getByRole("button", { name: "Verify identity" })).toBeTruthy();
+  });
 });

@@ -1,3 +1,4 @@
+import { monotonicNow } from "../lib/monotonicClock.js";
 import type {
   ProgressiveFrameDescriptor,
   ProgressiveFramePatch,
@@ -641,11 +642,4 @@ function encodeJpeg(
   return new Promise((resolve) =>
     canvas.toBlob(resolve, "image/jpeg", quality),
   );
-}
-
-function monotonicNow(): number {
-  return typeof performance !== "undefined" &&
-    typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
 }

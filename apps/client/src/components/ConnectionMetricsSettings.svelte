@@ -30,6 +30,7 @@
   title="Connection performance"
   description={metrics.healthLabel}
   icon="activity"
+  tone="infrastructure"
   open={true}
 >
   <div class="metrics-health health-{metrics.health}" role="status">

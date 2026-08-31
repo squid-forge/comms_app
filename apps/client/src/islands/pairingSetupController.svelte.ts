@@ -7,18 +7,20 @@ export class PairingSetupController {
   contactName = $state("");
   peerLink = $state("");
   handshake = $state("");
+  private startingPairingId = "";
 
   rememberHandshake(availableHandshake: string): void {
     this.handshake = retainSetupPairingLink(this.handshake, availableHandshake);
   }
 
-  begin(availableHandshake: string): void {
+  begin(availableHandshake: string, currentPairingId = ""): void {
     if (!this.active) {
       this.active = true;
       this.step = 1;
       this.contactName = "";
       this.peerLink = "";
       this.handshake = "";
+      this.startingPairingId = currentPairingId;
     }
     this.rememberHandshake(availableHandshake);
     this.open = true;
@@ -35,6 +37,14 @@ export class PairingSetupController {
     this.step = 2;
   }
 
+  synchronizePeer(pairingId: string, verified: boolean, peerLabel = ""): void {
+    if (!this.active || !pairingId) return;
+    if (this.step === 1 && pairingId === this.startingPairingId) return;
+    if (!this.contactName && peerLabel) this.contactName = peerLabel;
+    if (verified) this.finish();
+    else this.paired();
+  }
+
   close(): void {
     this.open = false;
   }
@@ -46,5 +56,6 @@ export class PairingSetupController {
     this.contactName = "";
     this.peerLink = "";
     this.handshake = "";
+    this.startingPairingId = "";
   }
 }

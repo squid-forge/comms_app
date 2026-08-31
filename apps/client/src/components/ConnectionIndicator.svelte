@@ -16,19 +16,14 @@
 
 <div
   class="connection-indicator health-{metrics.health}"
-  role="status"
+  role="img"
   aria-label={statusLabel}
   title={`${statusLabel} Bottleneck: ${metrics.bottleneck}`}
 >
   <span class="connection-icon" aria-hidden="true"
     ><Icon name="activity" size={15} /></span
   >
-  <svg
-    class="connection-sparkline"
-    viewBox="0 0 64 20"
-    role="img"
-    aria-label="Recent upload and download bandwidth"
-  >
+  <svg class="connection-sparkline" viewBox="0 0 64 20" aria-hidden="true">
     <path d="M0 18.5H64" class="sparkline-baseline" />
     {#if chart.download}
       <polyline points={chart.download} class="sparkline-download" />
@@ -68,7 +63,7 @@
 
   .health-poor .connection-icon,
   .health-offline .connection-icon {
-    color: var(--error);
+    color: var(--danger);
   }
 
   .connection-sparkline {
@@ -129,16 +124,9 @@
     }
   }
 
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     .connection-indicator {
-      grid-column: 1 / -1;
-      justify-self: stretch;
-      justify-content: center;
-      order: 3;
-    }
-
-    .metric-copy {
-      display: grid;
+      display: none;
     }
   }
 </style>

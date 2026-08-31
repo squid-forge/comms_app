@@ -1,4 +1,5 @@
 import { api } from "../lib/api.js";
+import { monotonicNow } from "../lib/monotonicClock.js";
 import { bytesToBase64Url } from "../lib/base64.js";
 import {
   MAX_MEDIA_PACKET_ID_CHARS,
@@ -64,13 +65,6 @@ export async function sendMediaBlob(options: SendMediaBlobOptions) {
       durationMs: monotonicNow() - startedAt,
     });
   }
-}
-
-function monotonicNow(): number {
-  return typeof performance !== "undefined" &&
-    typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
 }
 
 function buildMediaPacketId(

@@ -313,6 +313,11 @@ export abstract class AppInteractions extends AppContacts {
     if (pairingChanged) this.messagesReady = false;
     this.context = nextContext;
     this.contactRoster.sync(nextContext.settings.contacts);
+    this.pairingSetup.synchronizePeer(
+      nextContext.settings.peer.pairingId,
+      nextContext.settings.peer.verified,
+      nextContext.settings.peer.label,
+    );
     this.contextMutationSequence += 1;
     if (pairingChanged) await this.clearPairingScopedClientState();
     this.synchronizeActiveContact();
