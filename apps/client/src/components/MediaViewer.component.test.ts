@@ -34,6 +34,21 @@ describe("MediaViewer", () => {
     expect(onclose).toHaveBeenCalledTimes(1);
   });
 
+  it("loads video metadata and exposes native playback controls", () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer({
+        fileName: "clip.webm",
+        mimeType: "video/webm; codecs=vp8",
+      }),
+    });
+
+    const video = view.getByLabelText("Preview of clip.webm");
+    expect(video.tagName).toBe("VIDEO");
+    expect(video.hasAttribute("controls")).toBe(true);
+    expect(video.hasAttribute("playsinline")).toBe(true);
+    expect(video.getAttribute("preload")).toBe("metadata");
+  });
+
   it("shows an actionable fallback when media decoding fails", async () => {
     const view = render(MediaViewer, {
       transfer: previewTransfer(),

@@ -1,40 +1,50 @@
 .sidebar-head {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  padding: 14px;
-  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line-subtle);
 }
+
 .sidebar-head h2,
 .sidebar-head p {
   margin: 0;
 }
+
 .sidebar-head h2 {
-  font-size: 0.96rem;
+  font-size: 0.92rem;
+  letter-spacing: -0.015em;
 }
+
 .settings-title,
 .settings-head-actions {
   min-width: 0;
   display: flex;
   align-items: center;
 }
+
 .settings-title {
   gap: 10px;
 }
+
 .settings-title > div {
   min-width: 0;
 }
+
 .settings-title h2,
 .settings-title p {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .settings-title p {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 0.67rem;
+  font-size: 0.65rem;
 }
+
 .settings-title-icon {
   width: 34px;
   height: 34px;
@@ -44,46 +54,47 @@
   border: 0;
   border-radius: 11px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
-  box-shadow:
-    0 8px 20px color-mix(in srgb, var(--accent) 15%, transparent),
-    inset 0 1px 0 color-mix(in srgb, white 8%, transparent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface-2));
 }
+
 .settings-head-actions {
   flex: 0 0 auto;
-  gap: 7px;
+  gap: 5px;
 }
+
 .settings-service-state {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 4px 7px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 999px;
   color: var(--muted);
-  background: var(--soft);
-  font-size: 0.65rem;
-  font-weight: 750;
+  background: var(--surface-2);
+  font-size: 0.62rem;
+  font-weight: 760;
 }
+
 .settings-service-state > span {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--warning);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 12%, transparent);
 }
+
 .settings-service-state.ok {
   color: var(--ok-text);
-  border-color: color-mix(in srgb, var(--ok) 30%, var(--line));
-  background: color-mix(in srgb, var(--ok) 7%, var(--soft));
+  background: color-mix(in srgb, var(--ok) 8%, var(--surface-2));
 }
+
 .settings-service-state.ok > span {
   background: var(--ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 12%, transparent);
 }
+
 .sidebar-primary-action {
-  margin: 12px 12px 8px;
+  margin: 10px 10px 6px;
 }
+
 .contact-list,
 .log-list {
   min-height: 0;
@@ -92,12 +103,14 @@
   overscroll-behavior: contain;
   scrollbar-color: var(--line) transparent;
 }
+
 .contact-list {
   display: grid;
   align-content: start;
-  gap: 7px;
-  padding: 5px 9px 12px;
+  gap: 6px;
+  padding: 6px 9px 12px;
 }
+
 .contact-card {
   position: relative;
   min-width: 0;
@@ -105,13 +118,27 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   border: 1px solid transparent;
-  border-radius: 11px;
-  background: var(--soft);
+  border-radius: 12px;
+  background: transparent;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
+
+.contact-card:hover {
+  background: var(--surface-hover);
+}
+
 .contact-card.active-contact {
-  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--soft));
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-1));
 }
+
+.pending-contact {
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+  background: color-mix(in srgb, var(--warning) 6%, var(--surface-1));
+}
+
 .contact-select {
   min-width: 0;
   display: grid;
@@ -123,24 +150,28 @@
   background: transparent;
   text-align: left;
 }
-.contact-select:hover {
+
+.contact-select:hover:not(:disabled) {
   border: 0;
   background: transparent;
 }
+
 .contact-avatar {
   width: 36px;
   height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 11px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 13%, var(--raised));
-  font-size: 0.78rem;
-  font-weight: 850;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  font-size: 0.74rem;
+  font-weight: 820;
 }
+
 .contact-copy {
   min-width: 0;
 }
+
 .contact-copy strong,
 .contact-copy small {
   display: block;
@@ -148,208 +179,236 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .contact-copy strong {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
 }
+
 .contact-copy small {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.66rem;
 }
+
 .contact-remove {
-  width: 30px;
-  min-height: 30px;
-  margin: 6px 6px 0 0;
+  width: 32px;
+  min-height: 32px;
+  margin: 5px 5px 0 0;
   padding: 0;
+  border: 0;
   color: var(--muted);
+  background: transparent;
 }
+
 .sidebar-empty {
   display: grid;
   gap: 5px;
-  margin: 16px 8px;
-  padding: 16px 10px;
+  margin: 14px 8px;
+  padding: 16px 12px;
   border: 1px dashed var(--line);
-  border-radius: 10px;
+  border-radius: 11px;
   color: var(--muted);
+  background: var(--soft);
   text-align: center;
 }
+
 .sidebar-empty strong {
-  color: inherit;
-  font-size: 0.78rem;
+  color: var(--text);
+  font-size: 0.76rem;
 }
+
 .sidebar-empty span {
-  font-size: 0.73rem;
-  line-height: 1.4;
+  font-size: 0.69rem;
+  line-height: 1.45;
 }
+
 .sidebar-footnote {
   margin: 0;
   padding: 10px 12px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line-subtle);
   color: var(--muted);
-  font-size: 0.71rem;
-  line-height: 1.4;
-}
-.log-list {
-  display: grid;
-  align-content: start;
-  gap: 7px;
-  padding: 5px 10px 12px;
-}
-.log-entry {
-  padding: 9px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
   background: var(--soft);
+  font-size: 0.66rem;
+  line-height: 1.45;
 }
-.log-entry header {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.log-entry strong,
-.log-entry p {
-  overflow-wrap: anywhere;
-}
-.log-entry strong {
-  font-size: 0.72rem;
-}
-.log-entry time,
-.log-entry > span {
-  color: var(--muted);
-  font-size: 0.7rem;
-}
-.log-entry > span {
-  display: block;
-  margin-top: 3px;
-  text-transform: capitalize;
-}
-.log-entry p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-family: ui-monospace, monospace;
-  font-size: 0.7rem;
-  line-height: 1.4;
-}
-.log-warning {
-  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
-}
-.log-error {
-  border-color: color-mix(in srgb, var(--danger) 42%, transparent);
-}
+
 .settings-scroll {
-  flex: 1;
   min-height: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-color: var(--line) transparent;
 }
-.settings-section {
-  padding: 14px;
-  border-bottom: 1px solid var(--line);
-}
-.settings-section:last-child {
-  border-bottom: 0;
-}
-.settings-section > .eyebrow,
-.settings-section h3 {
+
+.settings-section h3,
+.settings-section > .eyebrow {
   margin: 0;
 }
+
 .settings-section h3 {
   overflow-wrap: anywhere;
-  font-size: 0.86rem;
+  font-size: 0.82rem;
 }
+
 .sidebar-form {
   display: grid;
   gap: 8px;
-  margin-top: 11px;
 }
+
 .sidebar-form label {
   display: grid;
   gap: 5px;
 }
+
 .sidebar-form label span,
 .settings-help {
   color: var(--muted);
-  font-size: 0.73rem;
+  font-size: 0.7rem;
 }
+
 .sidebar-form input {
   width: 100%;
-  height: 38px;
-  padding: 8px 9px;
+  height: 40px;
+  padding: 8px 10px;
   background: var(--soft);
 }
+
 .settings-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 6px;
   margin-top: 10px;
 }
+
 .settings-actions button:only-child {
-  grid-column: 1/-1;
+  grid-column: 1 / -1;
 }
+
 .issue-badge {
-  min-width: 26px;
+  min-width: 25px;
   padding: 4px 7px;
-  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  border: 0;
   border-radius: 999px;
-  color: var(--warning, #ffc56d);
-  background: color-mix(in srgb, var(--warning) 7%, transparent);
-  font-size: 0.72rem;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  font-size: 0.69rem;
   font-weight: 800;
   text-align: center;
 }
+
 .settings-help {
   margin: 7px 0 10px;
-  line-height: 1.4;
+  line-height: 1.45;
 }
+
 .data-actions {
   display: grid;
   gap: 6px;
 }
+
 .data-actions button {
   width: 100%;
   justify-content: flex-start;
 }
+
 .data-actions small {
-  margin: 0 2px 7px;
+  margin: 0 2px 6px;
   color: var(--muted);
-  font-size: 0.71rem;
+  font-size: 0.67rem;
   line-height: 1.4;
 }
-.data-actions small:last-child {
-  margin-bottom: 0;
-}
+
 .contact-name-summary {
   margin: 0;
   padding: 9px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-subtle);
   border-radius: 9px;
-  background: var(--soft);
   color: var(--muted);
-  font-size: 0.72rem;
+  background: var(--soft);
+  font-size: 0.7rem;
 }
+
 .contact-name-summary strong {
   color: var(--text);
 }
+
+.log-list {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 5px 9px 12px;
+}
+
 .settings-section .log-list {
-  flex: 1;
-  min-height: 140px;
+  min-height: 120px;
   max-height: 240px;
   padding: 0;
-  overflow: auto;
 }
+
+.log-entry {
+  padding: 9px;
+  border: 1px solid var(--line-subtle);
+  border-radius: 9px;
+  background: var(--soft);
+}
+
+.log-entry header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.log-entry strong,
+.log-entry p {
+  overflow-wrap: anywhere;
+}
+
+.log-entry strong {
+  font-size: 0.69rem;
+}
+
+.log-entry time,
+.log-entry > span {
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.log-entry > span {
+  display: block;
+  margin-top: 3px;
+  text-transform: capitalize;
+}
+
+.log-entry p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.65rem;
+  line-height: 1.4;
+}
+
+.log-warning {
+  border-color: color-mix(in srgb, var(--warning) 30%, var(--line));
+}
+
+.log-error {
+  border-color: color-mix(in srgb, var(--danger) 34%, var(--line));
+}
+
 .about-brand {
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
 }
+
 .about-brand > div {
   min-width: 0;
 }
+
 .about-brand .eyebrow,
 .about-brand h3,
 .about-brand > div > span {
@@ -358,14 +417,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .about-brand > div > span {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 0.72rem;
-}
-.settings-section .sidebar-empty {
-  margin: 8px 0;
+  font-size: 0.68rem;
 }
 
 @media (max-width: 390px) {

@@ -12,6 +12,7 @@
     "browser:install": "node scripts/run-playwright.mjs install chromium",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "check:contracts": "node scripts/check-contracts.mjs",
+    "check:css-vars": "node ../../scripts/check-css-variables.mjs",
     "check:themes": "node ../../scripts/check-theme-contrast.mjs",
     "contracts:generate": "node scripts/check-contracts.mjs --write",
     "format": "prettier --write \"src/**/*.{ts,svelte,css}\" \"visual/**/*.{ts,svelte,html}\" \"scripts/*.mjs\" \"*.{html,js,json,ts}\" \"../../scripts/*.mjs\" \"../../schemas/*.json\" \"../../docs/*.md\" \"../../{README,SECURITY,issues}.md\"",
@@ -22,7 +23,7 @@
     "test:browser": "node scripts/run-playwright.mjs test",
     "test:workflow": "vitest run --coverage",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/lib/*.ts --test-coverage-lines=75 --test-coverage-branches=70 --test-coverage-functions=60 src/lib/*.test.mjs",
-    "verify": "npm run format:check && npm run lint && npm run lint:dead-code && npm run check && npm run check:contracts && npm run check:themes && npm run test:coverage && npm run test:workflow && npm run build:web"
+    "verify": "npm run format:check && npm run lint && npm run lint:dead-code && npm run check && npm run check:contracts && npm run check:css-vars && npm run check:themes && npm run test:coverage && npm run test:workflow && npm run build:web"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

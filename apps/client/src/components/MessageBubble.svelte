@@ -778,7 +778,15 @@
 
   @media (pointer: coarse) {
     .message-menu summary {
+      width: 44px;
+      height: 44px;
+      margin: -6px -8px -6px 0;
+      border-radius: 12px;
       opacity: 0.72;
+    }
+
+    .menu-popover button {
+      min-height: 44px;
     }
   }
 </style>

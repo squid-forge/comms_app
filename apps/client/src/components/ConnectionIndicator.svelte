@@ -45,10 +45,10 @@
     align-items: center;
     gap: 7px;
     padding: 6px 8px;
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 0;
     border-radius: 11px;
     color: var(--muted);
-    background: color-mix(in srgb, var(--raised) 68%, transparent);
+    background: color-mix(in srgb, var(--raised) 44%, transparent);
   }
 
   .connection-icon {

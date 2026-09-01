@@ -4,6 +4,7 @@ import { storeSessionProof } from "./sessionProof.ts";
 const INITIAL_ROTATION_DELAY_MS = 60_000;
 const RETRY_DELAY_MS = 5 * 60_000;
 const MIN_ROTATION_DELAY_MS = 60_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /** Rotate both local auth factors without changing the logical session owner. */
 export function rotateSessionPeriodically({
@@ -30,18 +31,17 @@ export function rotateSessionPeriodically({
   const rotate = async () => {
     try {
       const response = await rotateSession();
+      const rotationDelay = secondsToTimerDelay(response.rotateAfterSeconds);
       if (
-        !Number.isFinite(response.absoluteLifetimeSeconds) ||
-        response.absoluteLifetimeSeconds <= 0 ||
-        !Number.isFinite(response.rotateAfterSeconds) ||
-        response.rotateAfterSeconds <= 0 ||
+        !isPositiveSafeInteger(response.absoluteLifetimeSeconds) ||
+        rotationDelay === null ||
         !storeSessionProof(response.requestProof)
       ) {
         throw new Error(
           "local service returned invalid rotated session credentials",
         );
       }
-      schedule(response.rotateAfterSeconds * 1_000);
+      schedule(rotationDelay);
     } catch {
       schedule(RETRY_DELAY_MS);
     }
@@ -51,4 +51,18 @@ export function rotateSessionPeriodically({
     stopped = true;
     clearTimeoutFn(timer);
   };
+}
+
+function isPositiveSafeInteger(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+function secondsToTimerDelay(value: number): number | null {
+  if (
+    !isPositiveSafeInteger(value) ||
+    value > Math.floor(MAX_TIMER_DELAY_MS / 1_000)
+  ) {
+    return null;
+  }
+  return value * 1_000;
 }

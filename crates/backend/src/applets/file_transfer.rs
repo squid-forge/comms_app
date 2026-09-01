@@ -7,6 +7,7 @@
 //! `inbound_file_lock`, reassembles only when all chunks are present, and serves
 //! preview/download/save responses with strict path and MIME handling.
 
+use serde_json::Value;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -74,6 +75,24 @@ pub(crate) const MAX_FILE_BATCH_CHUNKS: usize = 2;
 const MAX_FILE_BATCH_BASE64_CHARS: usize = MAX_FILE_BATCH_CHUNKS * MAX_FILE_CHUNK_BASE64_CHARS;
 // Base64url without padding for exactly 512 KiB of raw bytes.
 const MAX_FILE_CHUNK_BASE64_CHARS: usize = 699_051;
+
+fn manifest_total_chunks(manifest: &Value) -> Option<usize> {
+    manifest
+        .get("totalChunks")
+        .and_then(Value::as_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .filter(|value| (1..=MAX_FILE_CHUNKS).contains(value))
+}
+
+pub(crate) fn file_chunk_count(size: u64, chunk_bytes: usize) -> Option<usize> {
+    let chunk_bytes = u64::try_from(chunk_bytes).ok().filter(|value| *value > 0)?;
+    if size == 0 || size > MAX_FILE_TRANSFER_BYTES {
+        return None;
+    }
+    usize::try_from(size.div_ceil(chunk_bytes))
+        .ok()
+        .filter(|value| (1..=MAX_FILE_CHUNKS).contains(value))
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct ReceiveCacheContext {

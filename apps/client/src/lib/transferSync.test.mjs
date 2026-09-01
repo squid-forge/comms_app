@@ -289,6 +289,36 @@ test("a persisted final acknowledgement reconstructs a completed sent file", () 
   assert.equal(transfer.status, "Delivered");
 });
 
+test("a final sender acknowledgement replaces stale live sending status", () => {
+  const live = {
+    ...transferFromPersistedOffer(sentOffer(false)),
+    receivedChunks: 2,
+    status: "Sending 3 of 3…",
+  };
+
+  const rendered = linkedTransfers([sentOffer(true)], [live]).get(
+    "file-offer-file-1",
+  );
+
+  assert.equal(rendered.complete, true);
+  assert.equal(rendered.receivedChunks, 3);
+  assert.equal(rendered.status, "Delivered");
+  assert.equal(live.complete, false);
+});
+
+test("an older sender offer never regresses live acknowledgement progress", () => {
+  const message = sentOffer(false);
+  message.payload.receivedChunks = 1;
+  const live = {
+    ...transferFromPersistedOffer(message),
+    receivedChunks: 2,
+    status: "Sending…",
+  };
+
+  assert.equal(linkedTransfers([message], [live]).get(message.messageId), live);
+  assert.equal(live.receivedChunks, 2);
+});
+
 test("an unacknowledged sent offer is not mislabeled as a delivered file", () => {
   const transfer = transferFromPersistedOffer(sentOffer(false));
   assert.equal(transfer.complete, false);

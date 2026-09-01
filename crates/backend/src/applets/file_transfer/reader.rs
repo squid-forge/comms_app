@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use tokio::{fs, io::AsyncReadExt};
 
 use super::{
-    CacheObject, ENCRYPTED_FILE_MAGIC, FileTransferError, MAX_FILE_CHUNK_BYTES, MAX_FILE_CHUNKS,
+    CacheObject, ENCRYPTED_FILE_MAGIC, FileTransferError, MAX_FILE_CHUNK_BYTES,
     MAX_FILE_PREVIEW_BYTES, ReceiveCacheContext, cache_object_aad, decrypt_bytes,
-    manifest_content_sha256, read_encrypted_manifest, require_manifest_cache_scope,
-    sanitize_path_component, saved_chunk_progress, scoped_receive_cache_dir, valid_transfer_id,
-    verify_chunks_sha256, verify_sha256,
+    manifest_content_sha256, manifest_total_chunks, read_encrypted_manifest,
+    require_manifest_cache_scope, sanitize_path_component, saved_chunk_progress,
+    scoped_receive_cache_dir, valid_transfer_id, verify_chunks_sha256, verify_sha256,
 };
 
 pub(crate) struct CompletedTransferReader {
@@ -76,15 +76,9 @@ pub(crate) async fn open_completed_transfer_download(
     let transfer_dir = scoped_receive_cache_dir(file_dir, cache).join(&transfer_id);
     let manifest = read_encrypted_manifest(&transfer_dir, cache, &transfer_id).await?;
     require_manifest_cache_scope(&manifest, cache)?;
-    let total_chunks = manifest
-        .get("totalChunks")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as usize;
+    let total_chunks = manifest_total_chunks(&manifest).unwrap_or(0);
     let chunks_dir = transfer_dir.join("chunks");
-    if total_chunks == 0
-        || total_chunks > MAX_FILE_CHUNKS
-        || !all_chunks_present(&chunks_dir, total_chunks).await
-    {
+    if total_chunks == 0 || !all_chunks_present(&chunks_dir, total_chunks).await {
         return Err(FileTransferError::BadRequest(
             "transfer download is not complete".to_string(),
         ));
@@ -151,14 +145,8 @@ async fn read_completed_transfer_bounded(
             "file type is not safe for inline preview".to_string(),
         ));
     }
-    let total_chunks = manifest
-        .get("totalChunks")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as usize;
-    if total_chunks == 0
-        || total_chunks > MAX_FILE_CHUNKS
-        || !all_chunks_present(&transfer_dir.join("chunks"), total_chunks).await
-    {
+    let total_chunks = manifest_total_chunks(&manifest).unwrap_or(0);
+    if total_chunks == 0 || !all_chunks_present(&transfer_dir.join("chunks"), total_chunks).await {
         return Err(FileTransferError::BadRequest(
             "transfer preview is not complete".to_string(),
         ));

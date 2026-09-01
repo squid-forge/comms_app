@@ -20,15 +20,14 @@ pub(crate) async fn client_file_transfer_start(
     Extension(session): Extension<SessionRecord>,
     Json(input): Json<FileTransferStartInput>,
 ) -> Result<Json<FileTransferStartResponse>, AppError> {
-    validate_source(&input)?;
+    let protocol = protocol_config().file;
+    let total_chunks = validate_source(&input, protocol.chunk_bytes)?;
     if !state.read_inner().settings.peer.verified {
         return Err(AppError::forbidden(
             "verify the active peer identity before sending files",
         ));
     }
 
-    let protocol = protocol_config().file;
-    let total_chunks = input.size.div_ceil(protocol.chunk_bytes as u64) as usize;
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
     let (pairing_id, cache) = {
@@ -145,7 +144,7 @@ pub(crate) async fn client_file_transfer_start(
     }))
 }
 
-fn validate_source(input: &FileTransferStartInput) -> Result<(), AppError> {
+fn validate_source(input: &FileTransferStartInput, chunk_bytes: usize) -> Result<usize, AppError> {
     if input.file_name.trim().is_empty() || input.file_name.chars().count() > 255 {
         return Err(AppError::bad_request(
             "file name must be between 1 and 255 characters",
@@ -162,12 +161,9 @@ fn validate_source(input: &FileTransferStartInput) -> Result<(), AppError> {
             "file content commitment must be a lowercase SHA-256 digest",
         ));
     }
-    if input.size == 0 || input.size > applets::file_transfer::MAX_FILE_TRANSFER_BYTES {
-        return Err(AppError::bad_request(
-            "file transfer size exceeds the large-file safety ceiling",
-        ));
-    }
-    Ok(())
+    applets::file_transfer::file_chunk_count(input.size, chunk_bytes).ok_or_else(|| {
+        AppError::bad_request("file transfer size exceeds the large-file safety ceiling")
+    })
 }
 
 fn source_matches(

@@ -4,6 +4,7 @@ import {
   createPendingChatMessage,
   deliveryFailureStatus,
   reconcileDeliveryMessages,
+  updateDeliveryStatus,
   withoutAcknowledgedPending,
 } from "./messageDelivery.ts";
 
@@ -71,4 +72,18 @@ test("only definitive HTTP rejection is labeled not sent", () => {
   assert.equal(deliveryFailureStatus(400), "failed");
   assert.equal(deliveryFailureStatus(503), "unconfirmed");
   assert.equal(deliveryFailureStatus(), "unconfirmed");
+});
+
+test("sender delivery transitions replace the optimistic message immutably", () => {
+  const original = [pending];
+  const updated = updateDeliveryStatus(
+    original,
+    pending.messageId,
+    "delivered",
+  );
+
+  assert.notEqual(updated, original);
+  assert.notEqual(updated[0], pending);
+  assert.equal(updated[0].deliveryStatus, "delivered");
+  assert.equal(pending.deliveryStatus, "sending");
 });

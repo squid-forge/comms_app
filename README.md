@@ -47,7 +47,12 @@ Routine cleanup is explicit:
 An authentication failure while opening persistent state is intentionally
 fail-closed. Restore the matching profile and credential-store key, or use
 `clear-runtime-cache` only when losing that identity, history, and staged data
-is acceptable.
+is acceptable. Each profile records a key-account file beside its encrypted
+state, so moving or renaming the project directory keeps profiles linked to
+their credential-store key. Profiles created before that file existed must be
+opened once from their original location to record it; otherwise restore that
+location or remove just the affected profile with
+`./run.sh clear-runtime-cache peer-a` (also `default` or `peer-b`).
 
 ## Product boundary
 

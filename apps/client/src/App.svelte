@@ -192,9 +192,6 @@
   <ConfirmDialog bind:this={app.confirmDialog} />
 
   {#if app.mediaViewer?.previewUrl}
-    <MediaViewer
-      transfer={app.mediaViewer}
-      onclose={() => (app.mediaViewer = null)}
-    />
+    <MediaViewer transfer={app.mediaViewer} onclose={app.closeMediaViewer} />
   {/if}
 </div>

@@ -135,10 +135,12 @@ clear_generated_build_caches() {
     "$gradle_project_cache"
     "$tauri_app_dir/dist"
     "$tauri_app_dir/coverage"
+    "$tauri_app_dir/playwright-report"
+    "$tauri_app_dir/test-results"
     "${tauri_android_generated_paths[@]}"
   )
   remove_cache_paths "${paths[@]}"
-  echo "Removed generated Rust, web, and Android build output."
+  echo "Removed generated Rust, web, browser-test, and Android build output."
   echo "npm dependencies and persistent application data were preserved."
 }
 
@@ -168,6 +170,8 @@ collect_prunable_build_cache_paths() {
     "$gradle_project_cache"
     "$tauri_app_dir/dist"
     "$tauri_app_dir/coverage"
+    "$tauri_app_dir/playwright-report"
+    "$tauri_app_dir/test-results"
     "${tauri_android_generated_paths[@]}"
   )
   local -a discovered=()
@@ -262,4 +266,22 @@ clear_runtime_cache() {
   done
   remove_cache_paths "$comms_state_root" "$comms_runtime_root"
   echo "Removed native runtime state, files, and diagnostics (runner-managed paths)."
+}
+
+# Remove one labeled desktop profile instead of every runner-managed profile.
+# This is the scoped recovery for a fail-closed profile whose credential-store
+# key can no longer be reached (for example after a repository relocation).
+clear_runtime_profile() {
+  local profile="$1" profile_path
+  case "$profile" in
+    default | peer-a | peer-b) ;;
+    *)
+      echo "Unknown profile '$profile'. Use default, peer-a, or peer-b." >&2
+      return 2
+      ;;
+  esac
+  profile_path="$comms_state_root/desktop-$profile"
+  remove_cache_paths "$profile_path"
+  echo "Removed desktop-$profile runtime state, files, and diagnostics."
+  echo "Other profiles, caches, and downloads were preserved."
 }

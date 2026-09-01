@@ -78,4 +78,45 @@ if prune_old_build_caches 0 >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Age-based build-cache pruning tests passed."
+client_dependencies="$tauri_app_dir/node_modules"
+generated_paths=(
+  "$tauri_app_dir/dist"
+  "$tauri_app_dir/coverage"
+  "$tauri_app_dir/playwright-report"
+  "$tauri_app_dir/test-results"
+)
+mkdir -p "$client_dependencies" "${generated_paths[@]}"
+touch "$client_dependencies/package" "$download_cache/crate" "$comms_state_root/profile"
+for path in "${generated_paths[@]}"; do
+  touch "$path/artifact"
+done
+
+clear_generated_build_caches >/dev/null
+
+for path in "$CARGO_TARGET_DIR" "${generated_paths[@]}"; do
+  [[ ! -e "$path" ]]
+done
+[[ -f "$client_dependencies/package" ]]
+[[ -f "$download_cache/crate" ]]
+[[ -f "$comms_state_root/profile" ]]
+
+profile_default="$comms_state_root/desktop-default"
+profile_peer_a="$comms_state_root/desktop-peer-a"
+profile_peer_b="$comms_state_root/desktop-peer-b"
+mkdir -p "$profile_default" "$profile_peer_a" "$profile_peer_b"
+touch "$profile_default/state" "$profile_peer_a/state" "$profile_peer_b/state" \
+  "$comms_state_root/shared-artifact"
+
+if clear_runtime_profile unknown-profile >/dev/null 2>&1; then
+  echo "Scoped profile cleanup accepted an unknown profile." >&2
+  exit 1
+fi
+
+clear_runtime_profile peer-a >/dev/null
+
+[[ ! -e "$profile_peer_a" ]]
+[[ -f "$profile_default/state" ]]
+[[ -f "$profile_peer_b/state" ]]
+[[ -f "$comms_state_root/shared-artifact" ]]
+
+echo "Build-cache cleanup, profile scoping, and pruning tests passed."

@@ -72,6 +72,27 @@ fn safe_preview_mime_accepts_parameterized_voice_recordings() {
 }
 
 #[test]
+fn file_chunk_counts_and_manifests_reject_unrepresentable_bounds() {
+    assert_eq!(file_chunk_count(1, MAX_FILE_CHUNK_BYTES), Some(1));
+    assert_eq!(
+        file_chunk_count(MAX_FILE_TRANSFER_BYTES, MAX_FILE_CHUNK_BYTES),
+        Some(MAX_FILE_CHUNKS)
+    );
+    assert_eq!(file_chunk_count(0, MAX_FILE_CHUNK_BYTES), None);
+    assert_eq!(
+        file_chunk_count(MAX_FILE_TRANSFER_BYTES + 1, MAX_FILE_CHUNK_BYTES),
+        None
+    );
+    assert_eq!(file_chunk_count(1, 0), None);
+
+    assert_eq!(manifest_total_chunks(&json!({ "totalChunks": 1 })), Some(1));
+    assert_eq!(
+        manifest_total_chunks(&json!({ "totalChunks": u64::MAX })),
+        None
+    );
+}
+
+#[test]
 fn conversation_clear_removes_only_app_owned_file_artifacts() {
     let root = std::env::temp_dir().join(random_id("conversation-clear-test"));
     let cache_artifact = receive_cache_dir(&root).join("scope/chunk.part");

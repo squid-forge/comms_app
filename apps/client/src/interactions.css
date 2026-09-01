@@ -1,4 +1,3 @@
-/* Reply context and editable file notes. */
 .reply-quote {
   width: 100%;
   min-height: 0;
@@ -6,55 +5,67 @@
   gap: 2px;
   margin: 0 0 8px;
   padding: 7px 9px;
-  border-width: 0 0 0 3px;
-  border-radius: 6px;
+  border-width: 0 0 0 2px;
+  border-color: var(--accent);
+  border-radius: 4px 8px 8px 4px;
   color: inherit;
-  background: color-mix(in srgb, var(--accent) 8%, var(--soft));
+  background: color-mix(in srgb, var(--accent) 6%, var(--soft));
   text-align: left;
 }
+
 .reply-quote strong,
 .reply-quote span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .reply-quote strong {
   color: var(--accent);
-  font-size: 0.72rem;
+  font-size: 0.66rem;
 }
+
 .reply-quote span {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.66rem;
 }
+
 .reply-quote.reply-unavailable {
-  opacity: 0.8;
+  opacity: 0.7;
 }
+
 .message-card.reply-highlight {
-  animation: reply-highlight 1.8s ease-out;
+  animation: reply-highlight 1.5s ease-out;
 }
+
 @keyframes reply-highlight {
   0%,
-  35% {
+  30% {
     box-shadow: 0 0 0 2px var(--accent);
   }
+
   100% {
-    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 7px 20px rgba(0, 0, 0, 0.08);
   }
 }
+
 .composer-reply-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 7px;
   padding: 7px 8px 7px 11px;
-  border-left: 3px solid var(--accent);
-  border-radius: 7px;
-  background: var(--soft);
+  border: 0;
+  border-left: 2px solid var(--accent);
+  border-radius: 5px 10px 10px 5px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--soft));
 }
+
 .composer-reply-banner > div {
   min-width: 0;
 }
+
 .composer-reply-banner span,
 .composer-reply-banner strong {
   display: block;
@@ -62,59 +73,67 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .composer-reply-banner span {
   color: var(--accent);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
 }
+
 .composer-reply-banner strong {
   margin-top: 2px;
-  font-size: 0.72rem;
+  font-size: 0.69rem;
 }
+
 .file-note-editor {
   display: grid;
   gap: 7px;
-  margin-bottom: 10px;
+  margin-bottom: 9px;
   padding: 9px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  border: 1px solid var(--line-subtle);
+  border-radius: 10px;
   background: var(--soft);
 }
+
 .file-note-editor label {
   display: grid;
   gap: 5px;
 }
+
 .file-note-editor label span {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
 }
+
 .file-note-editor textarea {
   width: 100%;
   min-height: 74px;
   padding: 8px;
   resize: vertical;
 }
+
 .file-note-editor > div {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
 }
+
 .file-note-editor button {
   min-height: 32px;
   padding-block: 5px;
-  font-size: 0.72rem;
+  font-size: 0.69rem;
 }
 
-/* Add-contact wizard. */
 .contact-dialog {
   position: fixed;
-  z-index: 70;
+  z-index: 80;
   inset: 0;
   display: grid;
   place-items: center;
-  padding: max(8px, env(safe-area-inset-top))
-    max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
-    max(8px, env(safe-area-inset-left));
+  padding: max(10px, env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
 }
+
 .contact-dialog-backdrop {
   position: absolute;
   inset: 0;
@@ -122,218 +141,231 @@
   height: 100%;
   border: 0;
   border-radius: 0;
-  background: rgba(2, 6, 10, 0.76);
-  backdrop-filter: blur(12px) saturate(80%);
+  background: var(--drawer-backdrop);
+  backdrop-filter: blur(10px) saturate(80%);
 }
+
+.contact-dialog-backdrop:hover:not(:disabled) {
+  border: 0;
+  background: var(--drawer-backdrop);
+}
+
 .contact-dialog-panel {
   position: relative;
   width: min(560px, 100%);
   max-height: 100%;
   overflow: auto;
-  border-radius: 22px;
-  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.46);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow-app);
 }
+
 .contact-dialog-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 66px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line);
+  min-height: 64px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line-subtle);
 }
+
 .contact-dialog-head h2,
 .contact-dialog-head p {
   margin: 0;
 }
+
 .contact-dialog-head h2 {
-  font-size: 1.08rem;
-  letter-spacing: -0.015em;
+  font-size: 1.02rem;
+  letter-spacing: -0.02em;
 }
+
 .contact-dialog-body {
   display: grid;
-  gap: 14px;
+  gap: 13px;
   margin: 0;
-  padding: 20px;
+  padding: 18px;
 }
+
 .contact-dialog-body > p {
   margin: 0;
   color: var(--muted);
-  font-size: 0.79rem;
+  font-size: 0.76rem;
   line-height: 1.5;
 }
+
 .contact-dialog-body > label {
   display: grid;
   gap: 6px;
 }
+
 .contact-dialog-body > label span,
 .verification-code > span {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
 }
+
 .contact-dialog-body input {
   width: 100%;
   height: 42px;
   padding: 9px 10px;
-  border-radius: 12px;
   background: var(--soft);
 }
+
 .contact-link-box {
   margin: 0;
 }
+
 .setup-link-reminder {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px;
-  border: 1px solid var(--line);
+  padding: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--soft));
 }
+
 .setup-link-reminder > div {
   min-width: 0;
 }
+
 .setup-link-reminder strong,
 .setup-link-reminder span {
   display: block;
 }
+
 .setup-link-reminder strong {
-  font-size: 0.78rem;
+  font-size: 0.75rem;
 }
+
 .setup-link-reminder span {
-  margin-top: 4px;
+  margin-top: 3px;
   color: var(--muted);
-  font-size: 0.7rem;
-  line-height: 1.45;
+  font-size: 0.67rem;
+  line-height: 1.42;
 }
-.setup-link-reminder button {
-  flex: 0 0 auto;
-}
+
 .verification-code {
   display: grid;
   gap: 7px;
-  padding: 13px;
-  border: 1px solid var(--line);
+  padding: 12px;
+  border: 1px solid var(--line-subtle);
   border-radius: 10px;
   background: var(--soft);
 }
+
 .verification-code code {
   overflow-wrap: anywhere;
   color: var(--accent);
-  font-size: 1.1rem;
-  font-weight: 750;
-  letter-spacing: 0.12em;
+  font-size: 1.02rem;
+  font-weight: 760;
+  letter-spacing: 0.11em;
 }
+
 .verification-code button {
   justify-self: start;
 }
+
 .contact-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 6px;
 }
+
+.contact-dialog-error,
+.save-file-warning {
+  color: var(--danger-text);
+  font-size: 0.72rem;
+}
+
 .contact-dialog-error {
-  margin: -6px 18px 18px;
-  color: var(--danger);
-  font-size: 0.74rem;
+  margin: -5px 18px 17px;
 }
+
 .save-mode-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
   margin: 0;
   padding: 0;
   border: 0;
 }
+
 .save-mode-grid legend {
   margin-bottom: 7px;
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
 }
+
 .save-mode-grid label {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-height: 58px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  padding: 9px;
+  border: 1px solid var(--line-subtle);
+  border-radius: 10px;
   background: var(--soft);
   cursor: pointer;
 }
+
 .save-mode-grid label.active {
-  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
-  background: color-mix(in srgb, var(--accent) 10%, var(--soft));
-}
-.save-mode-grid input {
-  width: auto;
-  height: auto;
-  accent-color: var(--accent);
-}
-.save-mode-grid span {
-  display: grid;
-  gap: 2px;
-}
-.save-mode-grid small {
-  color: var(--muted);
-  font-size: 0.72rem;
-}
-.save-file-guidance,
-.save-file-warning {
-  margin: 0;
-  padding: 10px;
-  border-radius: 9px;
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.45;
-}
-.save-file-warning {
-  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line));
-  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--soft));
 }
 
-@media (max-width: 1100px) {
-  .contact-remove {
-    width: 40px;
-    min-height: 40px;
-    margin: 4px 4px 0 0;
-  }
+.save-mode-grid span,
+.save-mode-grid strong,
+.save-mode-grid small {
+  min-width: 0;
+  display: block;
 }
+
+.save-mode-grid strong {
+  font-size: 0.72rem;
+}
+
+.save-mode-grid small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.save-file-guidance,
+.save-file-warning {
+  margin: -5px 0 0 !important;
+  line-height: 1.42;
+}
+
+.save-file-guidance {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
 @media (max-width: 520px) {
   .contact-dialog {
-    padding: max(6px, env(safe-area-inset-top))
-      max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom))
-      max(6px, env(safe-area-inset-left));
+    padding: 6px;
   }
-  .contact-dialog-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+
+  .contact-dialog-panel {
+    border-radius: 14px;
   }
+
   .contact-dialog-actions button {
-    width: 100%;
+    flex: 1 1 auto;
   }
+
   .setup-link-reminder {
     align-items: stretch;
     flex-direction: column;
   }
-  .setup-link-reminder button {
-    width: 100%;
-  }
+
   .save-mode-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
   }
 }

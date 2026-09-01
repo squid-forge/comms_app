@@ -18,7 +18,6 @@ import { rotateSessionPeriodically } from "../lib/sessionRotation";
 import { SyncPolicy } from "../lib/syncPolicy";
 import { SIDEBAR_STATE_KEY, readSidebarState } from "../lib/uiLayout";
 import * as transferSync from "../lib/transferSync";
-import { capTransfers } from "../lib/transferSync";
 import type { MessagePayload, Transfer, WebSocketEvent } from "../lib/types";
 import { ClientConnectionController } from "./clientConnection";
 import { detectPlatform } from "../platform";
@@ -49,7 +48,7 @@ export class AppSync extends AppInteractions {
         refreshed,
         data.outgoingResumes || [],
       );
-      this.transfers = capTransfers(reconciled.items);
+      this.transfers = this.capTransferList(reconciled.items);
       reconciled.outgoingToResume.forEach((transfer) =>
         this.fileTransfers.resumeStored(transfer),
       );
@@ -292,7 +291,7 @@ export class AppSync extends AppInteractions {
       this.transfers.some((transfer) => transfer.transferId === transferId)
     )
       return;
-    this.transfers = capTransfers([
+    this.transfers = this.capTransferList([
       ...this.transfers,
       {
         transferId,
@@ -383,7 +382,7 @@ export class AppSync extends AppInteractions {
     if (data.type === "file_transfer" && data.transfer) {
       const [authoritative] = this.hydrateIncomingTransfers([data.transfer]);
       if (!authoritative) return;
-      this.transfers = capTransfers([
+      this.transfers = this.capTransferList([
         ...this.transfers.filter(
           (transfer) => transfer.transferId !== authoritative.transferId,
         ),

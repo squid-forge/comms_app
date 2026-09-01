@@ -103,7 +103,9 @@ cache_status() {
     "$host_npm_cache" "$host_android_user_home" "$comms_state_root"
     "$comms_runtime_root" "$CARGO_TARGET_DIR" "$repo_root/target"
     "$tauri_src_dir/target" "${android_build_paths[@]}" "$gradle_project_cache"
-    "$tauri_app_dir/dist" "$tauri_app_dir/node_modules" "$repo_root/node_modules"
+    "$tauri_app_dir/dist" "$tauri_app_dir/coverage"
+    "$tauri_app_dir/playwright-report" "$tauri_app_dir/test-results"
+    "$tauri_app_dir/node_modules" "$repo_root/node_modules"
   )
   local path
   echo "Build storage policy:"

@@ -16,15 +16,30 @@ export const MAX_LOCAL_PREVIEW_BYTES = 64 * 1024 * 1024;
  *
  * @param items Transfers to filter, newest-last.
  * @param revoke Optional revoker (defaults to `URL.revokeObjectURL`; injectable for tests).
+ * @param retainedUrls Active viewer URLs which must remain valid until closed.
  * @returns A new array of transfers with over-budget previews cleared.
  */
 export function enforceLocalPreviewBudget(
   items: Transfer[],
   revoke: (url: string) => void = (url) => URL.revokeObjectURL(url),
+  retainedUrls: ReadonlySet<string> = new Set(),
 ): Transfer[] {
   const kept = [...items];
   let itemCount = 0;
   let byteCount = 0;
+
+  // Reserve the budget for active viewers first. A single active preview may
+  // temporarily exceed the cache budget, but it must never become a broken
+  // image while the user is viewing it.
+  for (const transfer of kept) {
+    if (
+      !transfer.previewUrl?.startsWith("blob:") ||
+      !retainedUrls.has(transfer.previewUrl)
+    )
+      continue;
+    itemCount += 1;
+    byteCount += Math.max(0, transfer.previewBytes ?? transfer.totalBytes ?? 0);
+  }
 
   // Prefer recent previews. Older messages remain usable, but their local object
   // URLs are released once this bounded cache reaches either limit.
@@ -32,6 +47,7 @@ export function enforceLocalPreviewBudget(
     const transfer = kept[index];
     if (!transfer) continue;
     if (!transfer.previewUrl?.startsWith("blob:")) continue;
+    if (retainedUrls.has(transfer.previewUrl)) continue;
     const bytes = Math.max(
       0,
       transfer.previewBytes ?? transfer.totalBytes ?? 0,

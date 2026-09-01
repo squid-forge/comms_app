@@ -15,10 +15,15 @@ export async function settleWithin<T>(
   const timeout = new Promise<DeadlineResult<T>>((resolve) => {
     timer = globalThis.setTimeout(() => resolve({ timedOut: true }), timeoutMs);
   });
-  const result = await Promise.race([
-    operation.then((value): DeadlineResult<T> => ({ timedOut: false, value })),
-    timeout,
-  ]);
-  if (timer !== undefined) globalThis.clearTimeout(timer);
-  return result;
+  try {
+    return await Promise.race([
+      operation.then((value): DeadlineResult<T> => ({
+        timedOut: false,
+        value,
+      })),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+  }
 }

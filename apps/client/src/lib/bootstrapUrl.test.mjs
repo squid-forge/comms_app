@@ -4,8 +4,18 @@ import { settleWithin } from "./bootstrapDeadline.ts";
 import { isLoopbackBackendUrl } from "./bootstrapUrl.ts";
 
 test("native bootstrap accepts authenticated app URLs on loopback HTTP", () => {
-  assert.equal(isLoopbackBackendUrl("http://127.0.0.1:9311/bootstrap#grant=bootstrap_abcdefghijklmnopqrstuvwxyz123456&runtime=tauri-android"), true);
-  assert.equal(isLoopbackBackendUrl("http://[::1]:9311/bootstrap#grant=bootstrap_abcdefghijklmnopqrstuvwxyz123456&runtime=tauri-android"), true);
+  assert.equal(
+    isLoopbackBackendUrl(
+      "http://127.0.0.1:9311/bootstrap#grant=bootstrap_abcdefghijklmnopqrstuvwxyz123456&runtime=tauri-android",
+    ),
+    true,
+  );
+  assert.equal(
+    isLoopbackBackendUrl(
+      "http://[::1]:9311/bootstrap#grant=bootstrap_abcdefghijklmnopqrstuvwxyz123456&runtime=tauri-android",
+    ),
+    true,
+  );
 });
 
 test("native bootstrap rejects remote, ambiguous, or non-app URLs", () => {
@@ -26,21 +36,36 @@ test("native bootstrap rejects remote, ambiguous, or non-app URLs", () => {
     "http://127.0.0.1:9311/bootstrap#grant=bootstrap_abcdefghijklmnopqrstuvwxyz123456&grant=bootstrap_duplicate12345678901234567890&runtime=tauri-android",
     "http://127.0.0.1:9311/bootstrap#grant=bootstrap_abcdefghijklmnopqrstuvwxyz123456&runtime=tauri-desktop",
     "http://127.0.0.1:9311/bootstrap#unexpected",
-    "not a URL"
+    "not a URL",
   ]) {
     assert.equal(isLoopbackBackendUrl(value), false, value);
   }
 });
 
+test("deadline timers are cleared when an operation rejects", async (context) => {
+  const originalClearTimeout = globalThis.clearTimeout;
+  const cleared = [];
+  context.mock.method(globalThis, "clearTimeout", (timer) => {
+    cleared.push(timer);
+    originalClearTimeout(timer);
+  });
+
+  await assert.rejects(
+    settleWithin(Promise.reject(new Error("failed")), 60_000),
+    /failed/,
+  );
+  assert.equal(cleared.length, 1);
+});
+
 test("native bootstrap operations cannot outlive their remaining deadline", async () => {
   assert.deepEqual(await settleWithin(Promise.resolve("ready"), 100), {
     timedOut: false,
-    value: "ready"
+    value: "ready",
   });
   assert.deepEqual(await settleWithin(new Promise(() => {}), 1), {
-    timedOut: true
+    timedOut: true,
   });
   assert.deepEqual(await settleWithin(Promise.resolve("late"), 0), {
-    timedOut: true
+    timedOut: true,
   });
 });

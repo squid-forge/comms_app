@@ -1,7 +1,7 @@
 <script lang="ts">
   import ConversationPage from "../src/components/ConversationPage.svelte";
   import type { Contact } from "../src/lib/contacts";
-  import type { Message, Transfer } from "../src/lib/types";
+  import type { MediaView, Message, Transfer } from "../src/lib/types";
   import type {
     Accent,
     ContrastMode,
@@ -13,6 +13,18 @@
   const requestedScale = new URLSearchParams(location.search).get("scale");
   const requestedPanel = new URLSearchParams(location.search).get("panel");
   const showStream = new URLSearchParams(location.search).get("stream") === "1";
+  const requestedPreview = new URLSearchParams(location.search).get("preview");
+  const previewStream = {} as MediaStream;
+  const mediaState: MediaView =
+    showStream && requestedPreview
+      ? {
+          callState: "streaming",
+          localStream: previewStream,
+          remoteReady: requestedPreview === "both",
+          screenEnabled: true,
+          quality: "balanced",
+        }
+      : { callState: showStream ? "connected" : "idle" };
   let themeMode: ThemeMode = [
     "dark",
     "light",
@@ -145,7 +157,7 @@
     messagesReady={true}
     storageConfigured={true}
     callLive={showStream}
-    mediaState={{ callState: showStream ? "connected" : "idle" }}
+    {mediaState}
     {messages}
     {fileTransferPresentation}
     {contacts}

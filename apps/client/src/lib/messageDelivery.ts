@@ -37,6 +37,24 @@ export function withoutAcknowledgedPending(
   );
 }
 
+export function updateDeliveryStatus(
+  messages: Message[],
+  messageId: string,
+  deliveryStatus: NonNullable<Message["deliveryStatus"]>,
+): Message[] {
+  let changed = false;
+  const updated = messages.map((message) => {
+    if (
+      message.messageId !== messageId ||
+      message.deliveryStatus === deliveryStatus
+    )
+      return message;
+    changed = true;
+    return { ...message, deliveryStatus };
+  });
+  return changed ? updated : messages;
+}
+
 export function reconcileDeliveryMessages(
   synchronized: Message[],
   local: Message[],

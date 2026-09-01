@@ -1,4 +1,5 @@
 import { tick } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
 import { api, ClientRequestError } from "../lib/api";
 import * as actionError from "../lib/actionError";
 import { clearConversationData } from "../lib/conversationData";
@@ -29,6 +30,12 @@ import {
 import { AppContacts } from "./appContacts.svelte.js";
 
 export abstract class AppInteractions extends AppContacts {
+  capTransferList = (items: Transfer[]) => {
+    const retainedUrl = this.mediaViewer?.previewUrl;
+    return retainedUrl
+      ? capTransfers(items, 200, new SvelteSet([retainedUrl]))
+      : capTransfers(items);
+  };
   copyFeedbackReport = () => {
     const report = formatAppDiagnostics({
       entries: this.uiLogs,
@@ -110,7 +117,7 @@ export abstract class AppInteractions extends AppContacts {
     if (this.mediaViewer?.transferId === transferId) this.mediaViewer = null;
     if (this.savingFile?.transferId === transferId) this.savingFile = null;
     if (removed) {
-      this.transfers = capTransfers([
+      this.transfers = this.capTransferList([
         ...this.transfers.filter(
           (transfer) => transfer.transferId !== transferId,
         ),
@@ -438,6 +445,16 @@ export abstract class AppInteractions extends AppContacts {
     }
     this.mediaViewer = ready;
   };
+  closeMediaViewer = () => {
+    const previewUrl = this.mediaViewer?.previewUrl || "";
+    const remainsTracked = this.transfers.some(
+      (transfer) => transfer.previewUrl === previewUrl,
+    );
+    this.mediaViewer = null;
+    this.transfers = this.capTransferList([...this.transfers]);
+    if (previewUrl.startsWith("blob:") && !remainsTracked)
+      URL.revokeObjectURL(previewUrl);
+  };
   ready = (
     remote: HTMLVideoElement,
     local: HTMLVideoElement,
@@ -527,7 +544,15 @@ export abstract class AppInteractions extends AppContacts {
       this.upsertMessage(pending);
       try {
         const result = await api.message(body, replyTo, clientMessageId);
-        if (result.message) this.acknowledgeOutgoingMessage(result.message);
+        if (result.message) {
+          this.acknowledgeOutgoingMessage(result.message);
+        } else if (result.accepted) {
+          this.messages = messageDelivery.updateDeliveryStatus(
+            this.messages,
+            pendingId,
+            "delivered",
+          );
+        }
         if (result.persistenceWarning)
           this.tell(result.persistenceWarning, "error");
         if (this.replyingTo && replyReference(this.replyingTo) === replyTo)
@@ -541,11 +566,15 @@ export abstract class AppInteractions extends AppContacts {
             this.replyingTo = null;
           return;
         }
-        pending.deliveryStatus = messageDelivery.deliveryFailureStatus(
+        const deliveryStatus = messageDelivery.deliveryFailureStatus(
           error instanceof ClientRequestError ? error.status : undefined,
         );
-        const definitelyRejected = pending.deliveryStatus === "failed";
-        this.messages = [...this.messages];
+        const definitelyRejected = deliveryStatus === "failed";
+        this.messages = messageDelivery.updateDeliveryStatus(
+          this.messages,
+          pendingId,
+          deliveryStatus,
+        );
         this.tell(
           definitelyRejected
             ? error instanceof Error
@@ -581,7 +610,7 @@ export abstract class AppInteractions extends AppContacts {
           prepared.coverage,
           outgoingPreview.createOutgoingPreview(outboundFile),
         );
-        this.transfers = capTransfers([...this.transfers, item]);
+        this.transfers = this.capTransferList([...this.transfers, item]);
       } catch (error) {
         this.tell(
           error instanceof Error ? error.message : String(error),
@@ -593,13 +622,17 @@ export abstract class AppInteractions extends AppContacts {
   };
   fileTransfers = new FileTransferController({
     getProtocol: () => this.context?.protocol,
-    onChange: () => (this.transfers = capTransfers([...this.transfers])),
+    onChange: () =>
+      (this.transfers = this.capTransferList([...this.transfers])),
     onMessage: this.upsertMessage,
     onError: (message, detail) => this.tell(message, "error", detail),
   });
   filePreviews = new FilePreviewController({
-    getTransfer: (id) => this.transfers.find((item) => item.transferId === id),
-    onChange: () => (this.transfers = capTransfers([...this.transfers])),
+    getScope: () => this.pairingId,
+    getTransfer: (id) =>
+      this.transfers.find((item) => !item.outgoing && item.transferId === id),
+    onChange: () =>
+      (this.transfers = this.capTransferList([...this.transfers])),
     onError: (message, detail) =>
       this.logUi("warning", "files", message, detail),
   });

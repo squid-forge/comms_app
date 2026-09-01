@@ -81,6 +81,7 @@
           src={transfer.previewUrl}
           controls
           playsinline
+          preload="metadata"
           aria-label={`Preview of ${transfer.fileName}`}
           onerror={markPreviewFailed}
         ></video>

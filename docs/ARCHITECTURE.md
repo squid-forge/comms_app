@@ -83,6 +83,10 @@ user gestures and rendering only
 - Shared policy is extracted into testable `lib/` modules. Runtime-specific
   capability detection and native bridges stay in `platform/`; network access
   stays in the authenticated local API adapter.
+- Asynchronous client work captures the active pairing scope and stable object
+  commitment before it starts. Late results are discarded unless both still
+  match, so a contact switch cannot attach one peer's preview or media to
+  another peer's view.
 - Monitoring preserves that boundary. Rust remains the peer-network, encryption,
   storage, and authorization authority. The renderer keeps only a bounded
   in-memory view of timing, encoder work, queue depth, and scheduling delay;
@@ -208,6 +212,8 @@ before they can merge.
 - Never weaken envelope, state, cache-AAD, invitation, or deletion rules without
   an explicit version and migration plan.
 - Keep content-free UI preferences separate from sensitive Rust-owned state.
+- Revalidate pairing scope and object identity after every asynchronous boundary
+  that can outlive a contact switch.
 - Do not add another `AppRuntime` inheritance layer; compose a focused
   controller when a workflow needs state or lifecycle ownership.
 - Do not infer platform/device/accessibility evidence from compilation.

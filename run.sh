@@ -364,6 +364,7 @@ Additional options:
   ./run.sh clean-node-cache            Remove this project's node_modules
   ./run.sh clean-cache                 Remove generated output and reinstall npm dependencies
   ./run.sh clear-runtime-cache         Remove local app state, files, and diagnostics
+  ./run.sh clear-runtime-cache peer-a  Remove one labeled profile (default|peer-a|peer-b)
   ./run.sh generate-icons              Explicitly regenerate tracked Tauri icon assets
   ./run.sh desktop-doctor              Verify the Rust/browser desktop toolchain
   ./run.sh desktop-check               Compile-check the desktop Rust backend
@@ -542,7 +543,11 @@ case "$cmd" in
     ;;
 
   clear-runtime-cache)
-    clear_runtime_cache
+    if [[ "$#" -gt 0 ]]; then
+      clear_runtime_profile "${1}"
+    else
+      clear_runtime_cache
+    fi
     ;;
 
   android-clear-data)

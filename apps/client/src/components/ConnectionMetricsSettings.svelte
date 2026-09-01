@@ -167,12 +167,12 @@
 
   .metrics-health.health-poor,
   .metrics-health.health-offline {
-    border-color: color-mix(in srgb, var(--error) 30%, var(--line));
+    border-color: color-mix(in srgb, var(--danger) 30%, var(--line));
   }
 
   .metrics-health.health-poor > span,
   .metrics-health.health-offline > span {
-    background: var(--error);
+    background: var(--danger);
   }
 
   .metrics-health strong,

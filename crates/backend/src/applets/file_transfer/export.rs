@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use tokio::{fs, io::AsyncWriteExt, process::Command};
 
 use super::{
-    CachedChunks, FileChunkResponse, FileStorageMode, FileTransferError, MAX_FILE_CHUNKS,
-    MAX_FILE_TRANSFER_BYTES, ReceiveCacheContext, all_chunks_present, manifest_content_sha256,
+    CachedChunks, FileChunkResponse, FileStorageMode, FileTransferError, MAX_FILE_TRANSFER_BYTES,
+    ReceiveCacheContext, all_chunks_present, manifest_content_sha256, manifest_total_chunks,
     read_chunk, read_encrypted_manifest, require_manifest_cache_scope, sanitize_path_component,
     saved_files_dir, scoped_receive_cache_dir, valid_transfer_id, verify_chunks_sha256,
     write_encrypted_manifest, write_secure_atomic,
@@ -46,18 +46,10 @@ pub(crate) async fn save_completed_transfer(
         .or_else(|| manifest.get("fileName").and_then(Value::as_str))
         .map(sanitize_path_component)
         .unwrap_or_else(|| random_id("file"));
-    let total_chunks = manifest
-        .get("totalChunks")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as usize;
+    let total_chunks = manifest_total_chunks(&manifest).unwrap_or(0);
     if total_chunks == 0 {
         return Err(FileTransferError::BadRequest(
             "transfer cache has no chunks to save".to_string(),
-        ));
-    }
-    if total_chunks > MAX_FILE_CHUNKS {
-        return Err(FileTransferError::BadRequest(
-            "transfer cache has too many chunks".to_string(),
         ));
     }
 

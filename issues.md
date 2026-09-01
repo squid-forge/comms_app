@@ -1,6 +1,6 @@
 # Engineering issues
 
-Last maintained review: 2026-08-31.
+Last maintained review: 2026-09-01.
 
 Only unresolved risks, product limitations, evidence gaps, and their observable
 exit conditions live here. Resolved findings and historical verification output
@@ -35,8 +35,9 @@ remain in version control and CI artifacts.
   layer, add Rust coverage/fuzz gates, and resolve or formally accept supported
   dependency constraints.
 - **OPEN-007 · High · In progress — Accessibility/runtime faults.** Automated
-  Chromium covers layout, focus, themes, sizing, reduced motion, overflow, and
-  touch targets. Default desktop browsers, Android WebView, screen readers, real
+  Chromium covers layout, focus, themes, sizing, reduced motion, overflow, touch
+  targets, and common Android WebView widths (360/393/412 plus short landscape).
+  Default desktop browsers, Android WebView hardware, screen readers, real
   zoom/devices, cross-process restart, decoder failure, loss, and reorder
   remain. Exit: representative assistive-technology, device, and impairment
   evidence.
@@ -55,6 +56,31 @@ remain in version control and CI artifacts.
   WebView display-capture support and has no MediaProjection bridge. Exit: a
   consent-bound foreground-service lifecycle with revocation, bounded frames,
   and device tests.
+- **OPEN-016 · Medium · In progress — Undefined-style drift.** Two shipped
+  component styles referenced custom properties that no stylesheet declared
+  (`var(--surface)` on the composer attachment thumbnail and `var(--error)` on
+  connection-health indicators), silently degrading to transparent/unstyled
+  output while every existing gate stayed green. A corpus-wide `check:css-vars`
+  baseline now fails the verify chain on undeclared references, but it cannot
+  resolve cascade scope, inline `style=`/`style:` declarations, or
+  runtime-constructed names. Exit: extend the check to per-component scoped
+  resolution (or adopt a typed design-token source of truth) and cover
+  inline/dynamic declarations.
+- **OPEN-017 · Medium · Open — Identical concurrent file sends.** The timeline
+  links a live outgoing transfer to its persisted offer only when file name,
+  size, MIME type, and caption uniquely match. Two simultaneous sends of the
+  same file (same name, size, type, and caption) are ambiguous and can render
+  duplicate or mislinked attachment bubbles until delivery completes. Exit:
+  carry the client-generated transfer identity through the allocation response
+  or the offer payload so linking never depends on metadata uniqueness.
+- **OPEN-018 · Medium · In progress — Pre-sidecar profile relocation.** The
+  credential-store key account is now pinned beside each encrypted profile, so
+  relocated project directories keep working. Profiles created before that
+  sidecar exists and already moved before their next open cannot be re-linked
+  automatically; they must be opened once from their original location or be
+  removed per profile (`./run.sh clear-runtime-cache peer-a`). Exit: every
+  maintained runner-managed profile has recorded its account sidecar, and the
+  documented recovery path is exercised once per affected host.
 
 ## Product limitations
 
@@ -67,6 +93,8 @@ remain in version control and CI artifacts.
 - Pairing links are sensitive until consumed and identities require separate
   verification.
 - Partial browser uploads require exact source reselection and use base64 JSON.
+- Sending the same file twice with identical metadata at the same time can show
+  ambiguous attachment bubbles until delivery finishes.
 - Two-sided clear requires an online peer and cannot recall exported plaintext.
 - Screen-only/no-audio sharing is change-driven; mixed media uses continuous
   recorder segments. Android has no native screen-capture fallback.
@@ -94,3 +122,9 @@ remain in version control and CI artifacts.
   sustained bandwidth/latency evidence. Linux multi-contact use and screen
   sharing work on the exercised host; persistent profile confirmation after a
   container restart remains.
+- **GAP-011 · Partial:** renderer "lag" reports have no attributed profile.
+  Interface latency is observable in practice on transfer-heavy sessions, but no
+  retained trace ties it to a specific cause (main-thread scheduling, per-batch
+  HTTP round trips, transfer-list re-rendering, or encoder work). Exit: a
+  repeatable two-peer latency trace with main-thread and per-stage timings
+  retained alongside the existing infrastructure metrics.

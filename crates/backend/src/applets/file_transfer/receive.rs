@@ -10,12 +10,12 @@ use super::export::final_file_path;
 use super::{
     CacheObject, CachedChunks, ENCRYPTED_MANIFEST_FILE, FileChunkInput, FileChunkResponse,
     FileResumeEntry, FileStorageMode, FileTransferError, LEGACY_PUBLIC_INDEX_FILE,
-    MAX_FILE_CHUNK_BYTES, MAX_FILE_CHUNKS, MAX_RECEIVE_CACHE_BYTES, MAX_SAFE_PATH_COMPONENT_CHARS,
+    MAX_FILE_CHUNK_BYTES, MAX_RECEIVE_CACHE_BYTES, MAX_SAFE_PATH_COMPONENT_CHARS,
     MAX_TRANSFER_ID_CHARS, RECEIVE_CACHE_DIR, ReceiveCacheContext, ReceiveCacheUsage,
     SAVED_FILES_DIR, STARTUP_RESIDUE_GRACE, ValidatedChunkBatch, cache_object_aad,
     clear_outbound_cache, encrypt_bytes, manifest_content_sha256, manifest_matches_cache_scope,
-    read_encrypted_manifest, read_encrypted_manifest_blocking, valid_content_sha256,
-    verify_chunks_sha256, write_encrypted_manifest, write_secure_atomic,
+    manifest_total_chunks, read_encrypted_manifest, read_encrypted_manifest_blocking,
+    valid_content_sha256, verify_chunks_sha256, write_encrypted_manifest, write_secure_atomic,
 };
 use crate::support::util::{now, random_id};
 
@@ -268,11 +268,7 @@ pub(crate) async fn inspect_receive_cache_usage(
         let manifest = read_encrypted_manifest(&entry.path(), cache, &transfer_id).await;
         if let Ok(manifest) = manifest
             && manifest_matches_cache_scope(&manifest, cache)
-            && let Some(total_chunks) = manifest
-                .get("totalChunks")
-                .and_then(Value::as_u64)
-                .and_then(|value| usize::try_from(value).ok())
-                .filter(|value| *value > 0 && *value <= MAX_FILE_CHUNKS)
+            && let Some(total_chunks) = manifest_total_chunks(&manifest)
         {
             let chunks_complete = saved_chunk_progress(&entry.path().join("chunks"), total_chunks)
                 .await
@@ -461,12 +457,7 @@ pub(crate) fn list_resumes(
             .get("savedStorageMode")
             .and_then(Value::as_str)
             .map(str::to_string);
-        let Some(total_chunks) = manifest
-            .get("totalChunks")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .filter(|value| *value > 0 && *value <= MAX_FILE_CHUNKS)
-        else {
+        let Some(total_chunks) = manifest_total_chunks(&manifest) else {
             continue;
         };
         let received_chunks = count_saved_chunks(&transfer_dir.join("chunks"));

@@ -541,7 +541,7 @@
     height: 42px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--surface);
+    background: var(--surface-2);
     object-fit: cover;
   }
 

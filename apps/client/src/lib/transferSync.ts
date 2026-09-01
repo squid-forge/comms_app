@@ -80,7 +80,58 @@ function coalesceTransfers(items: Transfer[]): Transfer[] {
   return unique;
 }
 
-export function capTransfers(items: Transfer[], maximum = 200): Transfer[] {
+/** Apply durable sender acknowledgements without allowing stale history to regress live progress. */
+function synchronizeOutgoingOffer(
+  transfer: Transfer,
+  message: Message,
+): Transfer {
+  if (
+    !transfer.outgoing ||
+    message.direction !== "sent" ||
+    message.payload.complete !== true
+  )
+    return transfer;
+  const offeredTotalValue = Number(message.payload.totalChunks);
+  const offeredTotal =
+    Number.isInteger(offeredTotalValue) && offeredTotalValue > 0
+      ? Math.min(MAX_FILE_TRANSFER_CHUNKS, offeredTotalValue)
+      : transfer.totalChunks;
+  const totalChunks = Math.max(transfer.totalChunks, offeredTotal);
+  const offerComplete = message.payload.complete === true;
+  const offeredReceivedValue = Number(message.payload.receivedChunks);
+  const offeredReceived =
+    Number.isInteger(offeredReceivedValue) && offeredReceivedValue > 0
+      ? Math.min(totalChunks, offeredReceivedValue)
+      : 0;
+  const complete = transfer.complete || offerComplete;
+  const receivedChunks = complete
+    ? totalChunks
+    : Math.max(transfer.receivedChunks, offeredReceived);
+  const status =
+    complete && !transfer.status?.startsWith("Delivered")
+      ? "Delivered"
+      : transfer.status;
+  if (
+    totalChunks === transfer.totalChunks &&
+    receivedChunks === transfer.receivedChunks &&
+    complete === transfer.complete &&
+    status === transfer.status
+  )
+    return transfer;
+  return {
+    ...transfer,
+    totalChunks,
+    receivedChunks,
+    complete,
+    ...(status === undefined ? {} : { status }),
+  };
+}
+
+export function capTransfers(
+  items: Transfer[],
+  maximum = 200,
+  retainedPreviewUrls: ReadonlySet<string> = new Set(),
+): Transfer[] {
   const unique = coalesceTransfers(items);
   let kept = unique;
   if (unique.length > maximum) {
@@ -97,12 +148,17 @@ export function capTransfers(items: Transfer[], maximum = 200): Transfer[] {
   for (const transfer of items) {
     if (
       transfer.previewUrl?.startsWith("blob:") &&
-      !keptUrls.has(transfer.previewUrl)
+      !keptUrls.has(transfer.previewUrl) &&
+      !retainedPreviewUrls.has(transfer.previewUrl)
     ) {
       URL.revokeObjectURL(transfer.previewUrl);
     }
   }
-  return enforceLocalPreviewBudget(kept);
+  return enforceLocalPreviewBudget(
+    kept,
+    (url) => URL.revokeObjectURL(url),
+    retainedPreviewUrls,
+  );
 }
 
 /** Resolve a rendered file-offer copy back to its mutable transfer state. */
@@ -257,6 +313,9 @@ export function transferFromPersistedOffer(message: Message): Transfer {
     fileName: message.payload?.fileName || "Shared file",
     mimeType: message.payload?.mimeType || "application/octet-stream",
     caption: typeof caption === "string" ? caption : "",
+    ...(typeof message.payload?.contentSha256 === "string"
+      ? { contentSha256: message.payload.contentSha256 }
+      : {}),
     totalChunks,
     receivedChunks: complete
       ? totalChunks
@@ -315,7 +374,10 @@ export function fileTransferPresentation(
     const pending = pendingTransferForMessage(message, uniqueTransfers);
     if (live) linkedKeys.add(key);
     if (pending) linkedKeys.add(transferKey(pending));
-    const transfer = pending ?? live ?? transferFromPersistedOffer(message);
+    const transfer = synchronizeOutgoingOffer(
+      pending ?? live ?? transferFromPersistedOffer(message),
+      message,
+    );
     const caption = message.payload.caption;
     byMessageId.set(
       message.messageId,

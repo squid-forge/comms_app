@@ -517,6 +517,9 @@ interface PersistenceAwareResponse {
 }
 
 interface MessageResponse extends PersistenceAwareResponse {
+  accepted: boolean;
+  pairingId: string;
+  envelopeId?: string;
   message?: Message;
   persisted?: boolean;
 }

@@ -373,6 +373,175 @@ test("image previews stay uncovered and stream controls remain compact", async (
   await expectNoHorizontalOverflow(page);
 });
 
+test("presentation previews stay inside the stage without hidden layers", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/visual/ui-preview.html?stream=1&preview=local");
+
+  const localStage = page.locator(".call-stage");
+  const incoming = page.getByLabel("Incoming presentation stream");
+  const localPreview = page.getByLabel("Your presentation preview");
+  await expect(localStage).toBeVisible();
+  await expect(incoming).toBeHidden();
+  await expect(localPreview).toBeVisible();
+  const [localStageBox, localPreviewBox] = await Promise.all([
+    localStage.boundingBox(),
+    localPreview.boundingBox(),
+  ]);
+  if (!localStageBox || !localPreviewBox) {
+    throw new Error("Local presentation preview has no rendered bounds");
+  }
+  expect(Math.abs(localPreviewBox.x - localStageBox.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(localPreviewBox.y - localStageBox.y)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(localPreviewBox.width - localStageBox.width),
+  ).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(localPreviewBox.height - localStageBox.height),
+  ).toBeLessThanOrEqual(2);
+
+  await page.goto("/visual/ui-preview.html?stream=1&preview=both");
+  const sharedStage = page.locator(".call-stage");
+  const sharedIncoming = page.getByLabel("Incoming presentation stream");
+  const thumbnail = page.getByLabel("Your presentation preview");
+  await expect(sharedIncoming).toBeVisible();
+  await expect(thumbnail).toBeVisible();
+  const inactiveFrames = page.locator(".call-stage .native-frame");
+  for (let index = 0; index < (await inactiveFrames.count()); index += 1) {
+    await expect(inactiveFrames.nth(index)).toBeHidden();
+  }
+  const [sharedStageBox, incomingBox, thumbnailBox] = await Promise.all([
+    sharedStage.boundingBox(),
+    sharedIncoming.boundingBox(),
+    thumbnail.boundingBox(),
+  ]);
+  if (!sharedStageBox || !incomingBox || !thumbnailBox) {
+    throw new Error("Shared presentation previews have no rendered bounds");
+  }
+  expect(Math.abs(incomingBox.x - sharedStageBox.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(incomingBox.y - sharedStageBox.y)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(incomingBox.width - sharedStageBox.width),
+  ).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(incomingBox.height - sharedStageBox.height),
+  ).toBeLessThanOrEqual(2);
+  expect(thumbnailBox.width).toBeLessThan(incomingBox.width / 2);
+  expect(thumbnailBox.height).toBeLessThan(incomingBox.height / 2);
+  const rightInset =
+    sharedStageBox.x +
+    sharedStageBox.width -
+    thumbnailBox.x -
+    thumbnailBox.width;
+  const bottomInset =
+    sharedStageBox.y +
+    sharedStageBox.height -
+    thumbnailBox.y -
+    thumbnailBox.height;
+  expect(rightInset).toBeGreaterThanOrEqual(8);
+  expect(rightInset).toBeLessThanOrEqual(14);
+  expect(bottomInset).toBeGreaterThanOrEqual(8);
+  expect(bottomInset).toBeLessThanOrEqual(14);
+});
+
+test("android viewport matrix keeps the workspace usable at common device widths", async ({
+  page,
+}) => {
+  // 360/393/412 cover the common Android WebView widths; 740x360 exercises a
+  // short landscape session where vertical space is the scarce resource.
+  const androidViewports = [
+    { width: 360, height: 740 },
+    { width: 393, height: 851 },
+    { width: 412, height: 915 },
+    { width: 740, height: 360 },
+  ];
+
+  for (const viewport of androidViewports) {
+    await page.setViewportSize(viewport);
+    await page.goto("/visual/ui-preview.html");
+    await expectNoHorizontalOverflow(page);
+
+    const composer = page.getByRole("textbox", {
+      name: "Message",
+      exact: true,
+    });
+    await expect(composer).toBeVisible();
+    const composerBox = await composer.boundingBox();
+    expect(composerBox?.width).toBeGreaterThanOrEqual(120);
+
+    const messages = await page
+      .getByLabel("Conversation messages")
+      .boundingBox();
+    expect(messages?.height).toBeGreaterThanOrEqual(140);
+
+    // This suite emulates a coarse primary pointer, so the message-option
+    // trigger and its menu rows must meet the 44 CSS-pixel touch target.
+    const trigger = page.getByLabel("Message options").first();
+    const triggerBox = await trigger.boundingBox();
+    expect(triggerBox?.height).toBeGreaterThanOrEqual(44);
+    expect(triggerBox?.width).toBeGreaterThanOrEqual(44);
+
+    await trigger.click();
+    const menu = page.locator(".file-options-popover[data-positioned='true']");
+    await expect(menu).toBeVisible();
+    expect(
+      await menu.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return (
+          bounds.left >= 7 &&
+          bounds.right <= window.innerWidth - 7 &&
+          bounds.bottom <= window.innerHeight - 7
+        );
+      }),
+    ).toBe(true);
+    const menuButtons = menu.getByRole("button");
+    const count = await menuButtons.count();
+    for (let index = 0; index < count; index += 1) {
+      const box = await menuButtons.nth(index).boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  }
+});
+
+test("desktop widths from laptop to ultrawide keep panels docked without overflow", async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 1024, height: 768 },
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1440 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/visual/ui-preview.html");
+    await expect(
+      page.getByRole("button", { name: "Open contacts" }),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await page.getByRole("button", { name: "Open contacts" }).click();
+    const sidebar = page.locator("#contacts-sidebar");
+    await expect(sidebar).toBeVisible();
+    expect(
+      await sidebar.evaluate((element) => {
+        const workspace = element.closest(".conversation-workspace");
+        if (!workspace) return Number.POSITIVE_INFINITY;
+        return Math.abs(
+          element.getBoundingClientRect().right -
+            workspace.getBoundingClientRect().right,
+        );
+      }),
+    ).toBeLessThan(1);
+    await sidebar
+      .getByRole("button", { name: "Close contacts" })
+      .click()
+      .catch(() => {});
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test("message option menus stay in the viewport and close after actions", async ({
   page,
 }) => {

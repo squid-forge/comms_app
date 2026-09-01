@@ -18,10 +18,10 @@ use tokio::fs;
 use super::{
     CacheObject, CachedChunks, ENCRYPTED_MANIFEST_FILE, FileChunkBatchInput, FileChunkInput,
     FileTransferError, MAX_ACTIVE_FILE_TRANSFERS, MAX_FILE_BATCH_CHUNKS, MAX_FILE_CHUNK_BYTES,
-    MAX_FILE_CHUNKS, MAX_RECEIVE_CACHE_BYTES, ReceiveCacheContext, cache_object_aad, encrypt_bytes,
-    read_chunk, read_encrypted_manifest, read_encrypted_manifest_blocking, sanitize_path_component,
-    saved_chunk_progress, valid_content_sha256, valid_transfer_id, verify_chunks_sha256,
-    write_encrypted_manifest, write_secure_atomic,
+    MAX_RECEIVE_CACHE_BYTES, ReceiveCacheContext, cache_object_aad, encrypt_bytes,
+    file_chunk_count, read_chunk, read_encrypted_manifest, read_encrypted_manifest_blocking,
+    sanitize_path_component, saved_chunk_progress, valid_content_sha256, valid_transfer_id,
+    verify_chunks_sha256, write_encrypted_manifest, write_secure_atomic,
 };
 use crate::support::util::now;
 
@@ -337,11 +337,8 @@ fn validate_metadata(
         || metadata.mime_type.chars().count() > 120
         || metadata.caption.chars().count() > 8_000
         || !valid_content_sha256(&metadata.content_sha256)
-        || metadata.size == 0
         || metadata.size > MAX_RECEIVE_CACHE_BYTES
-        || metadata.total_chunks == 0
-        || metadata.total_chunks > MAX_FILE_CHUNKS
-        || metadata.total_chunks != metadata.size.div_ceil(MAX_FILE_CHUNK_BYTES as u64) as usize
+        || file_chunk_count(metadata.size, MAX_FILE_CHUNK_BYTES) != Some(metadata.total_chunks)
     {
         return Err(FileTransferError::BadRequest(
             "outbound file metadata is invalid".to_string(),
