@@ -5,6 +5,8 @@ import { isRecord } from "./validation.ts";
 
 export const MAX_PACKET_CHUNKS = 128;
 export const MAX_MEDIA_PACKET_ID_CHARS = 120;
+const MAX_MEDIA_SESSION_ID_CHARS = 120;
+const MAX_MEDIA_MIME_TYPE_CHARS = 80;
 const MAX_PACKET_BASE64_CHARS = 65_536;
 const MEDIA_CONTROL_EVENTS = new Set([
   "invite",
@@ -79,10 +81,10 @@ export function parseMediaPacket(value: unknown): ValidMediaPacket | null {
     value.packetId.length > MAX_MEDIA_PACKET_ID_CHARS ||
     typeof value.sessionId !== "string" ||
     value.sessionId.length === 0 ||
-    value.sessionId.length > 160 ||
+    value.sessionId.length > MAX_MEDIA_SESSION_ID_CHARS ||
     typeof value.mimeType !== "string" ||
     value.mimeType.length === 0 ||
-    value.mimeType.length > 160 ||
+    value.mimeType.length > MAX_MEDIA_MIME_TYPE_CHARS ||
     !isAllowedMediaPacketMimeType(value.mimeType) ||
     !isSafeNonNegativeInteger(value.sequence) ||
     !isSafeNonNegativeInteger(value.timestampMs) ||

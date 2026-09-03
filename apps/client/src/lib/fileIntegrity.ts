@@ -1,5 +1,7 @@
 const BLOCK_BYTES = 64;
 const LENGTH_BYTES = 8;
+const HASH_SLICE_BYTES = 256 * 1024;
+const HASH_YIELD_BYTES = 1024 * 1024;
 const INITIAL_STATE = [
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
   0x1f83d9ab, 0x5be0cd19,
@@ -134,14 +136,30 @@ function rotateRight(value: number, bits: number): number {
   return (value >>> bits) | (value << (32 - bits));
 }
 
-export async function sha256Hex(blob: Blob): Promise<string> {
+export async function sha256Hex(
+  blob: Blob,
+  yieldControl: () => Promise<void> = yieldToBrowser,
+): Promise<string> {
   const hasher = new IncrementalSha256();
   const reader = blob.stream().getReader();
+  let bytesSinceYield = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      hasher.update(value);
+      for (
+        let offset = 0;
+        offset < value.byteLength;
+        offset += HASH_SLICE_BYTES
+      ) {
+        const slice = value.subarray(offset, offset + HASH_SLICE_BYTES);
+        hasher.update(slice);
+        bytesSinceYield += slice.byteLength;
+        if (bytesSinceYield >= HASH_YIELD_BYTES) {
+          bytesSinceYield = 0;
+          await yieldControl();
+        }
+      }
     }
   } finally {
     reader.releaseLock();
@@ -149,4 +167,8 @@ export async function sha256Hex(blob: Blob): Promise<string> {
   return Array.from(hasher.digest(), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+}
+
+function yieldToBrowser(): Promise<void> {
+  return new Promise((resolve) => globalThis.setTimeout(resolve, 0));
 }

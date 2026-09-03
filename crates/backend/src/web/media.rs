@@ -1,3 +1,14 @@
+use axum::{Extension, Json, extract::State, http::HeaderMap};
+use tracing::{debug, warn};
+
+use crate::applets;
+use crate::applets::iroh_media::{IrohMediaControlInput, IrohMediaPacketBatchInput};
+use crate::domain::state::*;
+use crate::server::boot::*;
+use crate::support::util::token;
+use crate::transport::peer::{PeerDeliveryResponse, send_payload_to_peer};
+use crate::web::responses::*;
+
 pub(crate) async fn client_media_control(
     State(state): State<AppState>,
     Extension(_session): Extension<SessionRecord>,
@@ -122,17 +133,6 @@ pub(crate) async fn client_media_packet_batch(
         .await
         .map(Json)
 }
-
-use axum::{Extension, Json, extract::State, http::HeaderMap};
-use tracing::{debug, warn};
-
-use crate::applets;
-use crate::applets::iroh_media::{IrohMediaControlInput, IrohMediaPacketBatchInput};
-use crate::domain::state::*;
-use crate::server::boot::*;
-use crate::support::util::token;
-use crate::transport::peer::{PeerDeliveryResponse, send_payload_to_peer};
-use crate::web::responses::*;
 
 const CLIENT_INSTANCE_HEADER: &str = "x-secure-comms-client-instance";
 

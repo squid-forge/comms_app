@@ -39,6 +39,8 @@ export interface MediaBlobQueueItem {
   sequence: number;
   capturedAtMs: number;
   standalone: boolean;
+  /** Milliseconds since the previous frame of this epoch, for frame streams. */
+  frameDeltaMs?: number;
 }
 
 export interface MediaElements {
@@ -130,6 +132,8 @@ export abstract class MediaSessionPipeline {
   protected remoteVideoLoadId: number;
   protected screenStream: MediaStream | null;
   protected sequence: number;
+  protected frameCaptureEpoch: number;
+  protected lastFrameCaptureAtMs: number;
   protected sessionId: string;
   protected sourceBuffer: SourceBuffer | null;
   protected userStream: MediaStream | null;
@@ -175,6 +179,8 @@ export abstract class MediaSessionPipeline {
     this.pendingIncomingSessionId = restored?.pendingIncomingSessionId || "";
     this.epoch = restored?.epoch || 0;
     this.sequence = 0;
+    this.frameCaptureEpoch = 0;
+    this.lastFrameCaptureAtMs = 0;
     this.recorder = null;
     this.recorderTimer = 0;
     this.recorderRestartPromise = null;

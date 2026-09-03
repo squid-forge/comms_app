@@ -13,7 +13,14 @@ test("creates an outgoing transfer before its server id is allocated", () => {
     "note",
     {},
   );
-  assert.match(transfer.transferId, /^pending-/);
+  const concurrent = createOutgoingTransfer(
+    new File(["abc"], "large.bin", { type: "application/octet-stream" }),
+    "note",
+    {},
+  );
+  assert.equal(transfer.transferId, `pending-${transfer.clientTransferId}`);
+  assert.match(transfer.clientTransferId, /^client-file-/);
+  assert.notEqual(transfer.clientTransferId, concurrent.clientTransferId);
   assert.equal(transfer.status, "Preparing…");
   assert.equal(transfer.totalBytes, 3);
 });

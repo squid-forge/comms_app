@@ -58,12 +58,12 @@ export class MediaPacketAssembler {
         this.encodedBytes + packet.dataBase64.length > this.maxEncodedBytes &&
         this.packets.size
       ) {
-        const oldest = this.packets.keys().next().value;
-        if (oldest === packet.packetId) {
+        const stalest = this.stalestPacketId();
+        if (!stalest || stalest === packet.packetId) {
           this.remove(packet.packetId);
           return null;
         }
-        if (!this.evictOldest()) return null;
+        this.remove(stalest);
       }
       if (this.encodedBytes + packet.dataBase64.length > this.maxEncodedBytes) {
         this.remove(packet.packetId);
@@ -114,10 +114,27 @@ export class MediaPacketAssembler {
   }
 
   private evictOldest(): boolean {
-    const packetId = this.packets.keys().next().value;
+    const packetId = this.stalestPacketId();
     if (!packetId) return false;
     this.remove(packetId);
     return true;
+  }
+
+  /**
+   * The stalest packet by stream sequence, not by insertion order. Chunks can
+   * complete out of order, so evicting by insertion could drop a newer packet
+   * while leaving an already-superseded one allocated.
+   */
+  private stalestPacketId(): string | null {
+    let stalestId: string | null = null;
+    let stalestSequence = Number.POSITIVE_INFINITY;
+    for (const [packetId, record] of this.packets) {
+      if (record.sequence < stalestSequence) {
+        stalestSequence = record.sequence;
+        stalestId = packetId;
+      }
+    }
+    return stalestId;
   }
 
   private remove(packetId: string): void {

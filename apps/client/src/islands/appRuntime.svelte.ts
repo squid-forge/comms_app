@@ -1,3 +1,1 @@
-import { AppSync } from "./appSync.svelte.js";
-
-export class AppRuntime extends AppSync {}
+export { AppSync as AppRuntime } from "./appSync.svelte.js";

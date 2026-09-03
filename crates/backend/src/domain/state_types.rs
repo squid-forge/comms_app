@@ -14,6 +14,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub(crate) struct OutboundFileTransfer {
     pub(crate) owner_session_id: String,
+    pub(crate) client_transfer_id: String,
     pub(crate) pairing_id: String,
     pub(crate) file_name: String,
     pub(crate) mime_type: String,

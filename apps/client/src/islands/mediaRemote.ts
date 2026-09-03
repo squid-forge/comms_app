@@ -6,7 +6,10 @@ import {
 } from "../lib/mediaFlow.js";
 import { parseMediaPacket } from "../lib/mediaProtocol.js";
 import { hasRenderableVideoFrame } from "../lib/remotePlaybackHandoff.js";
-import { isProgressiveFrameJpeg } from "../lib/progressiveFrame.js";
+import {
+  isProgressiveFrameJpeg,
+  isResetProgressiveFrameJpeg,
+} from "../lib/progressiveFrame.js";
 import { MediaCapturePipeline } from "./mediaCapture.js";
 
 const FALLBACK_STANDALONE_QUEUE = 2;
@@ -102,15 +105,29 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
     ) {
       const newestSequence = Math.max(...this.remoteSlices.keys());
       const newest = this.remoteSlices.get(newestSequence);
-      if (!newest?.standalone) {
+      // Standalone slices and reset progressive frames are independently
+      // renderable, so jump to the newest one instead of waiting for the
+      // missing predecessor.
+      if (
+        newest?.standalone ||
+        (newest !== undefined && isResetProgressiveFrameJpeg(newest.bytes))
+      ) {
+        for (const sequence of this.remoteSlices.keys()) {
+          if (sequence < newestSequence) this.remoteSlices.delete(sequence);
+        }
+        this.nextRemoteSequence = newestSequence;
+      } else if (this.remoteSlices.size >= this.maxRemoteQueue()) {
+        // The missing slice can no longer arrive within the bounded receive
+        // window. Ask the peer to restart with a fresh epoch-sized base.
         this.remoteSlices.clear();
         this.requestMediaResync();
         return;
+      } else {
+        // Transient reorder or a late batch: hold the buffered slices until
+        // the gap fills or the window is exhausted, instead of tearing down
+        // an otherwise healthy stream on the first gap.
+        return;
       }
-      for (const sequence of this.remoteSlices.keys()) {
-        if (sequence < newestSequence) this.remoteSlices.delete(sequence);
-      }
-      this.nextRemoteSequence = newestSequence;
     }
     while (this.remoteSlices.has(this.nextRemoteSequence)) {
       const slice = this.remoteSlices.get(this.nextRemoteSequence);

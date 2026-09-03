@@ -81,4 +81,35 @@ describe("MediaPacketAssembler", () => {
     assembler.clear();
     expect(assembler.add(packet({ packetId: "new" }), 2)).toBeNull();
   });
+
+  it("evicts the stalest sequence under pressure, not the first inserted", () => {
+    const assembler = new MediaPacketAssembler(505);
+    // Insert a newer sequence first so insertion order disagrees with stream
+    // order; eviction must reclaim the stalest packet by sequence.
+    expect(
+      assembler.add(
+        packet({ packetId: "newer", sequence: 9, dataBase64: "AAAA" }),
+        4,
+      ),
+    ).toBeNull();
+    expect(
+      assembler.add(
+        packet({ packetId: "stale", sequence: 2, dataBase64: "AAAA" }),
+        4,
+      ),
+    ).toBeNull();
+    // The oversized chunk forces eviction; the stale packet is reclaimed and
+    // the newer partial survives to complete.
+    expect(
+      assembler.add(
+        packet({
+          packetId: "newer",
+          sequence: 9,
+          chunkIndex: 1,
+          dataBase64: "B".repeat(500),
+        }),
+        4,
+      ),
+    ).toMatchObject({ sequence: 9 });
+  });
 });

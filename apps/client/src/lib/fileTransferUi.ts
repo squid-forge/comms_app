@@ -6,8 +6,10 @@ export function createOutgoingTransfer(
   caption: string,
   preview: { previewUrl?: string; previewBytes?: number },
 ): Transfer {
+  const clientTransferId = `client-file-${crypto.randomUUID()}`;
   return {
-    transferId: `pending-${Date.now()}`,
+    transferId: `pending-${clientTransferId}`,
+    clientTransferId,
     fileName: file.name,
     totalChunks: 1,
     receivedChunks: 0,

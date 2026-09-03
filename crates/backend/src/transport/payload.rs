@@ -97,9 +97,9 @@ pub(crate) fn canonical_inbound_payload(
             applets::chat::file_note_payload(input.transfer_id, note.to_string())
         }
         "file_offer" => {
-            let input = applets::file_transfer::parse_offer_payload(payload)
+            let (input, client_transfer_id) = applets::file_transfer::parse_offer_payload(payload)
                 .map_err(map_file_transfer_error)?;
-            applets::file_transfer::offer_payload(&input)
+            applets::file_transfer::offer_payload(&input, client_transfer_id.as_deref())
         }
         "file_chunk" => {
             let input: FileChunkInput =

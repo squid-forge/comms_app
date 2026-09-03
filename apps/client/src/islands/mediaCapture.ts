@@ -508,13 +508,21 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   ): Promise<void> {
     const sequence = this.sequence;
     this.sequence += 1;
+    const capturedAtMs = Date.now();
+    const frameDeltaMs =
+      this.frameCaptureEpoch === mediaEpoch && this.lastFrameCaptureAtMs
+        ? Math.max(1, capturedAtMs - this.lastFrameCaptureAtMs)
+        : 0;
+    this.frameCaptureEpoch = mediaEpoch;
+    this.lastFrameCaptureAtMs = capturedAtMs;
     const next = {
       blob,
       mimeType,
       mediaEpoch,
       sequence,
-      capturedAtMs: Date.now(),
+      capturedAtMs,
       standalone,
+      frameDeltaMs,
     };
     this.mediaBlobQueue.push(next);
     const queueCapacity = this.maxPendingBlobs();
@@ -571,7 +579,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         await sendMediaBlob({
           ...next,
           sessionId: this.sessionId,
-          durationMs: this.recorderSliceMs(),
+          durationMs: packetDurationMs(next, this.recorderSliceMs()),
           packetBytes: this.packetBytes(),
           packetBatch: this.packetBatchPackets(),
           onBatch: (metric) => this.onMetric({ kind: "sent", ...metric }),
@@ -585,20 +593,30 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
           lastError: message,
         });
         if (!next.standalone && next.mediaEpoch === this.epoch) {
-          // A transient packet timeout invalidates a continuous WebM byte
-          // stream, but it must not tear down the user's capture. Restart in
-          // self-contained segment mode so a later packet can recover.
-          this.forceStandaloneSegments = true;
-          void this.restartRecorderForPeer().catch((restartError: unknown) => {
-            this.setState({
-              lastError: errorMessage(
-                restartError,
-                "media stream could not recover after congestion",
-              ),
-            });
-          });
+          if (isFrameStreamMimeType(next.mimeType)) {
+            // Progressive JPEG patches are loss tolerant: drop the failed
+            // atlas and ask the transport for a full reset frame so the
+            // receiver's canvas heals within the same epoch. A capture
+            // restart here would needlessly stall the presentation.
+            this.attentionFrames.requestReset();
+          } else {
+            // A transient packet timeout invalidates a continuous WebM byte
+            // stream, but it must not tear down the user's capture. Restart in
+            // self-contained segment mode so a later packet can recover.
+            this.forceStandaloneSegments = true;
+            void this.restartRecorderForPeer().catch(
+              (restartError: unknown) => {
+                this.setState({
+                  lastError: errorMessage(
+                    restartError,
+                    "media stream could not recover after congestion",
+                  ),
+                });
+              },
+            );
+            break;
+          }
         }
-        if (!next.standalone) break;
       }
     }
     this.reportMediaQueue();
@@ -778,4 +796,20 @@ function usesAttentionFrames(share: ActiveShare): boolean {
   return (
     share.screen && !share.camera && !share.microphone && !share.systemAudio
   );
+}
+
+function isFrameStreamMimeType(mimeType: string): boolean {
+  return mimeType.split(";", 1)[0]?.trim().toLowerCase() === "image/jpeg";
+}
+
+function packetDurationMs(
+  item: MediaBlobQueueItem,
+  fallbackMs: number,
+): number {
+  if (!isFrameStreamMimeType(item.mimeType)) return fallbackMs;
+  // Frame packets carry the real capture cadence; recorder slices carry the
+  // recorder's slice length.
+  const delta =
+    item.frameDeltaMs && item.frameDeltaMs > 0 ? item.frameDeltaMs : fallbackMs;
+  return Math.min(5_000, Math.max(1, delta));
 }

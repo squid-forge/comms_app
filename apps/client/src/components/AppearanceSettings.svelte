@@ -22,11 +22,9 @@
     accent === DEFAULT_APPEARANCE.accent &&
     contrastMode === DEFAULT_APPEARANCE.contrast &&
     uiScale === DEFAULT_APPEARANCE.scale;
-  $: scaleIndex = Math.max(
-    0,
-    UI_SCALE_OPTIONS.findIndex((option) => option.value === uiScale),
-  );
-  $: scaleOption = UI_SCALE_OPTIONS[scaleIndex] ?? UI_SCALE_OPTIONS[2];
+  $: scaleOption =
+    UI_SCALE_OPTIONS.find((option) => option.value === uiScale) ??
+    UI_SCALE_OPTIONS[2];
   $: themeOption =
     THEME_OPTIONS.find((option) => option.value === themeMode) ??
     THEME_OPTIONS[0];
@@ -49,12 +47,6 @@
   function selectScale(scale: UiScale) {
     uiScale = scale;
     onappearancechange();
-  }
-
-  function slideScale(event: Event) {
-    const index = Number((event.currentTarget as HTMLInputElement).value);
-    const option = UI_SCALE_OPTIONS[index];
-    if (option) selectScale(option.value);
   }
 
   function resetAppearance() {
@@ -113,25 +105,18 @@
 
     <fieldset>
       <legend>Interface size</legend>
-      <div class="scale-readout">
-        <strong>{scaleOption.label}</strong>
-        <output for="interface-size">{scaleOption.description}</output>
-      </div>
-      <input
-        id="interface-size"
-        class="size-slider"
-        type="range"
-        min="0"
-        max={UI_SCALE_OPTIONS.length - 1}
-        step="1"
-        value={scaleIndex}
-        aria-label="Interface size"
-        aria-valuetext={`${scaleOption.label}, ${scaleOption.description}`}
-        oninput={slideScale}
-      />
-      <div class="scale-limits" aria-hidden="true">
-        <span>{UI_SCALE_OPTIONS[0].description}</span>
-        <span>{UI_SCALE_OPTIONS.at(-1)?.description}</span>
+      <div class="scale-options">
+        {#each UI_SCALE_OPTIONS as option (option.value)}
+          <button
+            type="button"
+            class:active={uiScale === option.value}
+            aria-pressed={uiScale === option.value}
+            onclick={() => selectScale(option.value)}
+          >
+            <span class="scale-label">{option.label}</span>
+            <span class="scale-value">{option.description}</span>
+          </button>
+        {/each}
       </div>
     </fieldset>
 
@@ -288,34 +273,33 @@
     gap: 7px;
   }
 
-  .scale-readout {
-    display: flex;
-    justify-content: space-between;
-    color: var(--muted);
-    font-size: 0.72rem;
+  .scale-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 7px;
   }
 
-  .scale-readout strong {
-    color: var(--text);
+  .scale-options button {
+    min-height: 46px;
+    display: grid;
+    align-content: center;
+    gap: 2px;
+    padding: 7px 6px;
   }
 
-  .size-slider {
-    width: 100%;
-    height: 34px;
-    padding: 0;
-    accent-color: var(--accent);
-    cursor: pointer;
+  .scale-label {
+    font-size: 0.7rem;
+    font-weight: 700;
   }
 
-  .scale-limits {
-    display: flex;
-    justify-content: space-between;
+  .scale-value {
     color: var(--muted);
     font-size: 0.64rem;
   }
 
   .theme-option.active,
   .segmented-options button.active,
+  .scale-options button.active,
   .accent-options button.active {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 9%, var(--raised));

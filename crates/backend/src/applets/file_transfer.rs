@@ -50,9 +50,9 @@ pub(crate) use reader::{open_completed_transfer_download, read_completed_transfe
 pub(crate) use receive::{
     clean_startup_residue, clear_conversation_file_cache, clear_receive_cache,
     inspect_receive_cache_usage, list_resumes, persist_chunk_batch, remove_receive_cache_transfer,
-    saved_files_dir, scoped_receive_cache_dir, set_receive_cache_paused,
+    saved_files_dir, scoped_receive_cache_dir, set_receive_cache_paused, valid_transfer_id,
 };
-use receive::{sanitize_path_component, saved_chunk_progress, valid_transfer_id};
+use receive::{sanitize_path_component, saved_chunk_progress};
 
 const ENCRYPTED_FILE_MAGIC: &[u8] = b"SCENC3\n";
 const RECEIVE_CACHE_DIR: &str = "receive-cache";

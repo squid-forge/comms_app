@@ -82,7 +82,7 @@ fn rust_peer_serializers_match_the_authoritative_schema() {
         chat::conversation_clear_payload(),
         chat::file_delete_payload("file-contract".to_string()),
         chat::file_note_payload("file-contract".to_string(), "note".to_string()),
-        file_transfer::offer_payload(&chunk),
+        file_transfer::offer_payload(&chunk, Some("client-file-contract")),
         file_transfer::chunk_payload(&chunk),
         file_transfer::chunk_batch_payload(&file_transfer::FileChunkBatchInput {
             chunks: vec![chunk],

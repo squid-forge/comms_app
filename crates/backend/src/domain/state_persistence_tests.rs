@@ -710,6 +710,7 @@ fn restored_outbound_spool_rebuilds_missing_offer_and_allows_session_reclaim() {
         applets::file_transfer::OutboundSpoolEntry {
             metadata: applets::file_transfer::OutboundSpoolMetadata {
                 transfer_id: "file-restored".to_string(),
+                client_transfer_id: "client-file-restored".to_string(),
                 owner_session_id: "expired-session".to_string(),
                 pairing_id: "pair-test".to_string(),
                 file_name: "archive.bin".to_string(),

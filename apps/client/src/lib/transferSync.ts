@@ -26,22 +26,16 @@ function pendingTransferForMessage(
   transfers: Transfer[],
 ): Transfer | null {
   if (message.direction !== "sent") return null;
-  const fileName = message.payload.fileName;
-  const size = Number(message.payload.size || 0);
-  if (typeof fileName !== "string" || !fileName || size <= 0) return null;
-  const mimeType = message.payload.mimeType || "application/octet-stream";
-  const caption =
-    typeof message.payload.caption === "string" ? message.payload.caption : "";
-  const candidates = transfers.filter(
-    (transfer) =>
-      transfer.outgoing &&
-      transfer.transferId.startsWith("pending-") &&
-      transfer.fileName === fileName &&
-      transfer.totalBytes === size &&
-      (transfer.mimeType || "application/octet-stream") === mimeType &&
-      (transfer.caption || "") === caption,
+  const clientTransferId = message.payload.clientTransferId;
+  if (typeof clientTransferId !== "string" || !clientTransferId) return null;
+  return (
+    transfers.find(
+      (transfer) =>
+        transfer.outgoing &&
+        transfer.transferId.startsWith("pending-") &&
+        transfer.clientTransferId === clientTransferId,
+    ) ?? null
   );
-  return candidates.length === 1 ? (candidates[0] ?? null) : null;
 }
 
 function coalesceTransfers(items: Transfer[]): Transfer[] {
@@ -367,10 +361,9 @@ export function fileTransferPresentation(
     const key = messageTransferKey(message);
     const live = transfersByKey.get(key);
     // The backend can publish a durable offer just before the allocation
-    // response gives the optimistic preview its final transfer ID. During
-    // that narrow window both objects represent one send. Prefer the unique
-    // local preview and mark both identities linked so the timeline never
-    // flashes (or gets stuck with) two attachment bubbles.
+    // response gives the optimistic preview its final transfer ID. The
+    // sender-generated identity makes that link exact even for identical
+    // concurrent files.
     const pending = pendingTransferForMessage(message, uniqueTransfers);
     if (live) linkedKeys.add(key);
     if (pending) linkedKeys.add(transferKey(pending));

@@ -101,7 +101,7 @@ fn outbound_file_and_media_payloads_are_accepted_by_the_inbound_parser() {
         index: 0,
         data_base64: "eA".to_string(),
     };
-    assert!(canonical_inbound_payload(&offer_payload(&chunk)).is_ok());
+    assert!(canonical_inbound_payload(&offer_payload(&chunk, None)).is_ok());
     assert!(
         canonical_inbound_payload(&control_payload(&FileTransferControl {
             transfer_id: "transfer-a".to_string(),

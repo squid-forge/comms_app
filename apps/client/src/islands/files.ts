@@ -207,6 +207,7 @@ export class FileBatchSender {
    */
   async send(
     file: File,
+    clientTransferId: string,
     caption = "",
     onProgress: ((progress: FileSendProgress) => void) | null = null,
   ): Promise<FileSendResult> {
@@ -214,6 +215,7 @@ export class FileBatchSender {
     if (invalidSize) throw new Error(invalidSize);
     const contentSha256 = await sha256Hex(file);
     const started = await api.fileTransfer({
+      clientTransferId,
       fileName: file.name,
       mimeType: file.type || "application/octet-stream",
       contentSha256,

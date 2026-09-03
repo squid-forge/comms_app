@@ -32,6 +32,7 @@ pub(crate) fn file_settings(state: &AppState, cache: &ReceiveCacheContext) -> Fi
     .into_iter()
     .map(|entry| OutboundFileResumeEntry {
         transfer_id: entry.metadata.transfer_id,
+        client_transfer_id: entry.metadata.client_transfer_id,
         file_name: entry.metadata.file_name,
         mime_type: entry.metadata.mime_type,
         caption: entry.metadata.caption,

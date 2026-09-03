@@ -104,6 +104,7 @@ pub(crate) async fn client_file_transfer_start(
         &cache,
         &applets::file_transfer::OutboundSpoolMetadata {
             transfer_id: transfer_id.clone(),
+            client_transfer_id: input.client_transfer_id.clone(),
             owner_session_id: session.session_id.clone(),
             pairing_id: pairing_id.clone(),
             file_name: input.file_name.clone(),
@@ -120,6 +121,7 @@ pub(crate) async fn client_file_transfer_start(
         transfer_id.clone(),
         OutboundFileTransfer {
             owner_session_id: session.session_id,
+            client_transfer_id: input.client_transfer_id,
             pairing_id,
             file_name: input.file_name,
             mime_type: input.mime_type,
@@ -145,6 +147,9 @@ pub(crate) async fn client_file_transfer_start(
 }
 
 fn validate_source(input: &FileTransferStartInput, chunk_bytes: usize) -> Result<usize, AppError> {
+    if !applets::file_transfer::valid_transfer_id(&input.client_transfer_id) {
+        return Err(AppError::bad_request("client transfer id is invalid"));
+    }
     if input.file_name.trim().is_empty() || input.file_name.chars().count() > 255 {
         return Err(AppError::bad_request(
             "file name must be between 1 and 255 characters",
@@ -173,6 +178,7 @@ fn source_matches(
     total_chunks: usize,
 ) -> bool {
     metadata.pairing_id == pairing_id
+        && metadata.client_transfer_id == input.client_transfer_id
         && metadata.file_name == input.file_name
         && metadata.mime_type == input.mime_type
         && metadata.caption == input.caption
@@ -197,6 +203,7 @@ mod tests {
 
     fn source_input() -> FileTransferStartInput {
         FileTransferStartInput {
+            client_transfer_id: "client-file-a".to_string(),
             file_name: "archive.bin".to_string(),
             mime_type: "application/octet-stream".to_string(),
             content_sha256: "a".repeat(64),
@@ -210,6 +217,7 @@ mod tests {
         let input = source_input();
         let metadata = applets::file_transfer::OutboundSpoolMetadata {
             transfer_id: "file-a".to_string(),
+            client_transfer_id: input.client_transfer_id.clone(),
             owner_session_id: "old-session".to_string(),
             pairing_id: "pair-a".to_string(),
             file_name: input.file_name.clone(),
@@ -225,6 +233,12 @@ mod tests {
         changed.content_sha256 = "b".repeat(64);
         assert!(!source_matches(&metadata, "pair-a", &changed, 1));
         assert!(!source_matches(&metadata, "pair-b", &input, 1));
+        changed = source_input();
+        changed.client_transfer_id = "client-file-b".to_string();
+        assert!(!source_matches(&metadata, "pair-a", &changed, 1));
+        let mut legacy = metadata.clone();
+        legacy.client_transfer_id.clear();
+        assert!(!source_matches(&legacy, "pair-a", &input, 1));
         changed = source_input();
         changed.caption = "different intent".to_string();
         assert!(!source_matches(&metadata, "pair-a", &changed, 1));

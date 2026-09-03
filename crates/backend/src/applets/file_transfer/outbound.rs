@@ -31,6 +31,7 @@ const OUTBOUND_AAD_PREFIX: &str = "outbound-";
 #[derive(Debug, Clone)]
 pub(crate) struct OutboundSpoolMetadata {
     pub(crate) transfer_id: String,
+    pub(crate) client_transfer_id: String,
     pub(crate) owner_session_id: String,
     pub(crate) pairing_id: String,
     pub(crate) file_name: String,
@@ -331,6 +332,8 @@ fn validate_metadata(
     cache: &ReceiveCacheContext,
 ) -> Result<(), FileTransferError> {
     if !valid_transfer_id(&metadata.transfer_id)
+        || (!metadata.client_transfer_id.is_empty()
+            && !valid_transfer_id(&metadata.client_transfer_id))
         || metadata.pairing_id != cache.pairing_id
         || metadata.file_name.trim().is_empty()
         || metadata.file_name.chars().count() > 255
@@ -377,6 +380,7 @@ fn manifest_from_entry(entry: &OutboundSpoolEntry, cache: &ReceiveCacheContext) 
     json!({
         "direction": "outgoing",
         "transferId": entry.metadata.transfer_id,
+        "clientTransferId": entry.metadata.client_transfer_id,
         "ownerSessionId": entry.metadata.owner_session_id,
         "pairingId": cache.pairing_id,
         "cacheGeneration": cache.generation,
@@ -439,6 +443,7 @@ fn entry_from_manifest(
     }
     let metadata = OutboundSpoolMetadata {
         transfer_id,
+        client_transfer_id: string("clientTransferId").unwrap_or_default(),
         owner_session_id: string("ownerSessionId").unwrap_or_default(),
         pairing_id: cache.pairing_id.clone(),
         file_name: string("fileName").unwrap_or_default(),
@@ -520,6 +525,7 @@ mod tests {
         let cache = cache();
         let metadata = OutboundSpoolMetadata {
             transfer_id: "file-test".to_string(),
+            client_transfer_id: "client-file-test".to_string(),
             owner_session_id: "session-test".to_string(),
             pairing_id: cache.pairing_id.clone(),
             file_name: "test.txt".to_string(),

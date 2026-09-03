@@ -9,12 +9,12 @@ describe("AppearanceSettings", () => {
     await fireEvent.click(view.getByText("System theme · 100%"));
 
     const midnight = view.getByRole("button", { name: /Midnight/ });
-    const size = view.getByRole("slider", { name: "Interface size" });
+    const large = view.getByRole("button", { name: /^Large/ });
     await fireEvent.click(midnight);
-    await fireEvent.input(size, { target: { value: "3" } });
+    await fireEvent.click(large);
 
     expect(midnight.getAttribute("aria-pressed")).toBe("true");
-    expect(size.getAttribute("aria-valuetext")).toBe("Large, 125%");
+    expect(large.getAttribute("aria-pressed")).toBe("true");
     expect(onappearancechange).toHaveBeenCalledTimes(2);
     expect(view.getByRole("button", { name: /Aurora/ })).toBeTruthy();
     expect(view.getByRole("button", { name: /Sunrise/ })).toBeTruthy();
@@ -38,9 +38,9 @@ describe("AppearanceSettings", () => {
     ).toBe("true");
     expect(
       view
-        .getByRole("slider", { name: "Interface size" })
-        .getAttribute("aria-valuetext"),
-    ).toBe("Default, 100%");
+        .getByRole("button", { name: /^Default/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
     expect(
       view
         .getByRole("button", { name: "Blue highlights" })

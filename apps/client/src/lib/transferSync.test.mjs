@@ -67,6 +67,7 @@ test("a late allocation response collapses its restored transfer into the previe
 test("an allocated offer and its pending local preview render as one bubble", () => {
   const preview = {
     transferId: "pending-local-picture",
+    clientTransferId: "client-file-local-picture",
     fileName: "photo.png",
     mimeType: "image/png",
     caption: "Reference image",
@@ -84,6 +85,7 @@ test("an allocated offer and its pending local preview render as one bubble", ()
   message.payload.mimeType = preview.mimeType;
   message.payload.caption = preview.caption;
   message.payload.size = preview.totalBytes;
+  message.payload.clientTransferId = preview.clientTransferId;
   const restored = {
     ...transferFromPersistedOffer(message),
     status: "Transfer in progress",
@@ -95,14 +97,10 @@ test("an allocated offer and its pending local preview render as one bubble", ()
   assert.deepEqual(presentation.unlinked, []);
 });
 
-test("ambiguous identical pending sends are not guessed into an offer", () => {
-  const message = sentOffer(false);
-  message.payload.fileName = "photo.png";
-  message.payload.mimeType = "image/png";
-  message.payload.caption = "Same note";
-  message.payload.size = 2048;
+test("identical concurrent sends link to their own pending previews", () => {
   const pending = ["one", "two"].map((suffix) => ({
     transferId: `pending-${suffix}`,
+    clientTransferId: `client-file-${suffix}`,
     fileName: "photo.png",
     mimeType: "image/png",
     caption: "Same note",
@@ -113,14 +111,23 @@ test("ambiguous identical pending sends are not guessed into an offer", () => {
     totalBytes: 2048,
     status: "Preparing…",
   }));
+  const messages = pending.map((transfer, index) => {
+    const message = sentOffer(false);
+    message.messageId = `file-offer-${index}`;
+    message.payload.transferId = `file-server-${index}`;
+    message.payload.clientTransferId = transfer.clientTransferId;
+    message.payload.fileName = transfer.fileName;
+    message.payload.mimeType = transfer.mimeType;
+    message.payload.caption = transfer.caption;
+    message.payload.size = transfer.totalBytes;
+    return message;
+  });
 
-  const presentation = fileTransferPresentation([message], pending);
+  const presentation = fileTransferPresentation(messages, pending);
 
-  assert.equal(
-    presentation.byMessageId.get(message.messageId).transferId,
-    message.payload.transferId,
-  );
-  assert.deepEqual(presentation.unlinked, pending);
+  assert.equal(presentation.byMessageId.get(messages[0].messageId), pending[0]);
+  assert.equal(presentation.byMessageId.get(messages[1].messageId), pending[1]);
+  assert.deepEqual(presentation.unlinked, []);
 });
 
 test("durable outgoing snapshots reuse live objects and select resumable work", () => {

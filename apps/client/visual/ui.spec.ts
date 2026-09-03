@@ -236,9 +236,7 @@ test("mobile settings remain above the backdrop and every group expands", async 
     hasText: "Color and scale",
   });
   await appearance.click();
-  await expect(
-    drawer.getByRole("slider", { name: "Interface size" }),
-  ).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /^Default/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

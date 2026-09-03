@@ -154,7 +154,7 @@ async fn deliver_outbound_batch(
         "client file chunk batch send requested"
     );
     let mut batch_lease = OutboundBatchLease::new(state.clone(), first.transfer_id.clone());
-    let (pairing_id, should_send_offer, cache) = {
+    let (pairing_id, should_send_offer, cache, client_transfer_id) = {
         let mut inner = state.write_inner();
         prune_outbound_file_transfers(&mut inner, OffsetDateTime::now_utc().unix_timestamp());
         let current_pairing_id = inner
@@ -208,16 +208,21 @@ async fn deliver_outbound_batch(
         transfer.last_activity_at_unix = OffsetDateTime::now_utc().unix_timestamp();
         batch_lease.arm();
         transfer.batch_in_flight = true;
-        (
+        let (pairing_id, should_send_offer, client_transfer_id) = (
             transfer.pairing_id.clone(),
             !transfer.offer_sent,
-            inner.receive_cache_context(),
-        )
+            transfer.client_transfer_id.clone(),
+        );
+        let cache = inner.receive_cache_context();
+        (pairing_id, should_send_offer, cache, client_transfer_id)
     };
 
     let mut offer_message = None;
     if should_send_offer {
-        let offer_payload = applets::file_transfer::offer_payload(&first);
+        let offer_payload = applets::file_transfer::offer_payload(
+            &first,
+            (!client_transfer_id.is_empty()).then_some(client_transfer_id.as_str()),
+        );
         let _ = send_payload_to_expected_peer(&state, offer_payload.clone(), &pairing_id).await?;
         {
             let _spool_guard = state.outbound_file_lock.lock().await;

@@ -129,10 +129,15 @@ export class FileTransferController {
     coverage: MetadataCoverage,
   ): Promise<void> {
     try {
-      const sent = await this.sender.send(file, caption, (progress) => {
-        applyFileSendProgress(transfer, progress);
-        this.options.onChange(transfer);
-      });
+      const sent = await this.sender.send(
+        file,
+        transfer.clientTransferId || "",
+        caption,
+        (progress) => {
+          applyFileSendProgress(transfer, progress);
+          this.options.onChange(transfer);
+        },
+      );
       Object.assign(transfer, {
         transferId: sent.transferId,
         totalChunks: sent.totalChunks,

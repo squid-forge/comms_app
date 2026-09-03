@@ -918,8 +918,20 @@
       "FileTransferStart": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["fileName", "mimeType", "contentSha256", "size"],
+        "required": [
+          "clientTransferId",
+          "fileName",
+          "mimeType",
+          "contentSha256",
+          "size"
+        ],
         "properties": {
+          "clientTransferId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
           "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
           "mimeType": { "type": "string", "maxLength": 120 },
           "caption": { "type": "string", "maxLength": 8000 },

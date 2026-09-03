@@ -1,8 +1,7 @@
 # Architecture
 
-This is the canonical product, runtime, and source-ownership reference for Comms
-App Alpha. [SECURITY.md](../SECURITY.md) defines disclosure/support boundaries;
-[issues.md](../issues.md) records unresolved risks and evidence gaps.
+This is the canonical design, ownership, invariant, and risk reference for Comms
+App Alpha.
 
 ## Product requirements
 
@@ -52,80 +51,47 @@ The Svelte/browser process may render state and submit user gestures. It is not
 trusted for identity, authorization, peer admission, durable truth, quotas,
 cryptographic acceptance, or deletion semantics; those remain Rust decisions.
 
-## Architecture philosophy
+## Design boundaries
 
-The design follows an authority-first form of ports and adapters. Domain state
-and cryptographic policy sit at the center. Loopback HTTP/WebSocket, peer
-transport, platform credentials, browser launch, and Android IPC are adapters;
-they validate and translate requests but do not become alternate sources of
-truth. Dependencies should point toward policy, and every adapter must preserve
-the same bounds, authorization, and failure semantics.
-
-The client uses a matching but deliberately narrower boundary:
+Dependencies point toward Rust-owned domain and cryptographic policy. Loopback
+HTTP/WebSocket, peer transport, credential stores, browser launch, and Android
+IPC are bounded adapters, never alternate authorities.
 
 ```text
-App.svelte composition
-        │
-AppRuntime orchestration ── composed file/media/connection controllers
-        │
-components ── shared policies/contracts ── platform adapters
-        │
-user gestures and rendering only
+App.svelte → AppRuntime → composed workflow controllers
+                         ↓
+        components → shared policy → platform/API adapters
 ```
 
-- `AppRuntime` and `islands/` coordinate server snapshots, optimistic view
-  state, cancellation, and browser resource lifetimes. They never promote a
-  client assumption into durable truth.
-- Components receive bounded display models and callbacks. They may own
-  transient DOM state and direct-user-gesture resources such as a draft,
-  disclosure, object-URL preview, or recorder, but not identity, authorization,
-  durable history, quotas, or peer acceptance.
-- Shared policy is extracted into testable `lib/` modules. Runtime-specific
-  capability detection and native bridges stay in `platform/`; network access
-  stays in the authenticated local API adapter.
-- Asynchronous client work captures the active pairing scope and stable object
-  commitment before it starts. Late results are discarded unless both still
-  match, so a contact switch cannot attach one peer's preview or media to
-  another peer's view.
-- Monitoring preserves that boundary. Rust remains the peer-network, encryption,
-  storage, and authorization authority. The renderer keeps only a bounded
-  in-memory view of timing, encoder work, queue depth, and scheduling delay;
-  detailed metrics live in Settings and never leave the device.
-- UI surfaces are task-oriented: the header owns workspace navigation and
-  conversation actions, the timeline owns reading, and the composer owns message
-  creation. Wide screens may attach one side panel; constrained screens use one
-  modal drawer without changing the underlying action model.
-- Failures are explicit states, not hidden fallbacks. Resource use is bounded,
-  cleanup is owned by the layer that allocates it, and external/device evidence
-  is never inferred from a successful build.
+- `AppRuntime` coordinates snapshots and transient view state; durable truth
+  always comes back from Rust.
+- Components own rendering and short-lived user-gesture resources, not identity,
+  authorization, history, quotas, or peer acceptance.
+- Reusable policy lives in `lib/`, stateful workflows in `islands/`, platform
+  capability code in `platform/`, and network access in the local API adapter.
+- Async work captures pairing scope and object identity; late results are
+  discarded after either changes.
+- Renderer diagnostics are bounded, content-free, local-only observations.
+- Failures are explicit, resources are bounded, and their allocating layer owns
+  cleanup.
 
-The current `AppRuntime` is assembled through the four-level `AppState` →
-`AppContacts` → `AppInteractions` → `AppSync` inheritance chain. This keeps the
-existing reactive surface stable, but its shared mutable state and cross-layer
-abstract hooks make feature isolation harder. It is a transition boundary: new
-stateful workflows must use composed controllers, and no additional runtime
-inheritance layer should be added.
+The remaining `AppState` → `AppContacts` → `AppInteractions` → `AppSync`
+inheritance chain is a migration boundary. Add composed controllers, not another
+layer; split touched near-limit modules by ownership before extending them.
 
 ## Core flows
 
 ### Identity, contacts, and messages
 
-The local identity generates a versioned invitation containing endpoint and key
-material plus the display name. Import applies strict parsing and creates an
-unverified relationship. Users compare the case-sensitive verification code over
-a separate trusted channel before marking it verified. Successful import
-consumes and rotates the current local invitation without changing previously
-retained relationship keys.
+A versioned one-use invitation carries endpoint, key, and display-name data.
+Strict import creates an unverified relationship, consumes the invitation, and
+rotates its replacement without changing retained relationship keys. Users
+verify the case-sensitive code over a separate trusted channel.
 
-The pairing UI records the active pairing when a new-contact draft begins.
-Settings refreshes for that same pairing leave the draft untouched; a changed
-authoritative pairing advances it to the distinct identity-verification state.
-
-Outbound messages are validated locally, wrapped in a versioned relationship
-scope, authenticated/encrypted, and sent over Iroh/QUIC. The receiver validates
-the transport peer, envelope, replay state, payload bounds, and relationship
-before committing history. The sender records delivery only after peer
-acceptance.
+Messages carry stable client intent, relationship scope, and authenticated
+encryption. The receiver validates transport identity, envelope, replay state,
+bounds, and relationship before committing history; the sender marks delivery
+only after peer acceptance.
 
 ### Files
 
@@ -142,28 +108,15 @@ owns one canonical bubble even when allocation and refresh responses race.
 
 ### Live presentation
 
-Capture begins only from a direct user action. Screen-only/no-audio mode draws a
-bounded full-resolution output canvas and samples an 80×45 change signature.
-Visible changed cells map to 32-pixel tiles. An integral-area count recursively
-partitions selected cells into exact non-overlapping sectors: dense movement
-stays grouped and sparse movement becomes smaller leaves. Sector IDs derive from
-bounds, so unchanged geometry keeps its identity.
+Capture starts only from a direct user action. Screen-only/no-audio mode samples
+change, partitions changed cells into exact non-overlapping sectors, verifies
+coverage, and splits encoded atlases to the packet bound. Stable sector geometry
+preserves unchanged pixels.
 
-Before encoding, coverage validation proves every selected cell appears exactly
-once and no unselected cell is included. JPEG atlases carry complete 1:1 pixels
-for each sector plus hidden edge context. Final descriptor-wrapped size is
-measured against a headroom target; oversized sectors split along their longest
-axis until each complete child fits one transport packet. The first packet
-resets the canvas and its ordered same-generation packets complete coverage.
-
-The receiver bounds chunk assembly and decode backlog, validates atlas/patch
-geometry, preserves unchanged canvas pixels, crops edge context, and disables
-interpolation for exact-size patches. Missing packet sequences or decode failure
-request a new full generation. No grid overlay is rendered.
-
-Camera/audio/combined modes use recorder segments because they must preserve
-continuous motion or sound. Stop, permission revocation, peer change, session
-change, and errors tear down affected capture and playback state.
+The receiver bounds assembly and decode queues, validates geometry, and requests
+a full generation after loss or decode failure. Camera/audio modes use recorder
+segments for continuity. Stop, revocation, scope changes, and faults release all
+owned capture and playback resources.
 
 ### Persistence and deletion
 
@@ -200,9 +153,44 @@ recall data already exported outside the app.
 | `scripts/`                      | setup, policy, recovery, evidence, and runner helpers       |
 
 Generated declarations come from the contract script and are not hand-edited.
-The source-policy gate rejects editor or patch residue and every maintained
-source file above 800 lines. Modules must be split along ownership boundaries
-before they can merge.
+The source-policy gate rejects extra prose documents, editor residue, and source
+files above 800 lines. Maintained prose is limited to `README.md` and this file.
+Modules must be split along ownership boundaries before they can merge.
+
+## Unresolved risks
+
+Reviewed 2026-09-03. These are claims the repository cannot yet make:
+
+- **Release and platform evidence:** there is no protected exact-tag run,
+  repeatable signed package set, or retained Linux/macOS/Windows/Android fault
+  matrix. Exit requires signed artifacts, checksums, manifests, audits,
+  upgrades, restarts, low-disk recovery, and independent review on the release
+  revision.
+- **Protocol lifecycle:** the peer protocol has no independently reviewed
+  forward secrecy, ongoing peer-key rotation, rollback resistance, durable clear
+  epochs, or provable erasure. Exit requires a versioned design, migration, and
+  adversarial recovery tests.
+- **Large files:** completed local staging resumes after restart, but a partial
+  browser upload requires exact source reselection and file chunks still use
+  JSON/base64 rather than bounded binary streaming. Exit requires native range
+  streaming plus restart, outage, disk-full, corruption, pause, and cancel
+  tests.
+- **Maintainability:** the client still has a four-level shared-state
+  inheritance chain; Rust fuzz/coverage gates, TypeScript 7 support, and
+  resolution or formal acceptance of GTK/glib advisory constraints remain.
+- **Runtime and accessibility:** Chromium automation covers common layouts,
+  focus, themes, motion, and touch bounds, not default desktop browsers, Android
+  WebView hardware, screen readers, real zoom, decoders, or cross-process
+  faults.
+- **Media:** mixed camera/audio modes retain recorder-segment latency; Android
+  has no consent-bound MediaProjection foreground-service bridge. Exit requires
+  bounded two-device latency/loss evidence and native capture lifecycle tests.
+- **Credentials and recovery:** Android Keystore recreation/fallback and hosted
+  PowerShell recovery are not device-proven. A legacy profile moved before its
+  account sidecar cannot be relinked automatically.
+- **Performance attribution:** local metrics and cooperative large-file hashing
+  reduce blind spots, but no retained two-peer trace isolates renderer,
+  encoding, local HTTP, peer round trips, loss, and decode time.
 
 ## Change invariants
 
@@ -217,9 +205,3 @@ before they can merge.
 - Do not add another `AppRuntime` inheritance layer; compose a focused
   controller when a workflow needs state or lifecycle ownership.
 - Do not infer platform/device/accessibility evidence from compilation.
-
-`./run.sh verify` is the local repository gate: formatting, lint/dead code,
-Svelte types, coverage, Clippy/tests, contracts/schemas, source ceilings,
-runtime-network and release policy, launch/recovery workflows, and Android
-project policy. UI work additionally runs `npm run test:browser`; dependency or
-release work runs `./run.sh audit`.

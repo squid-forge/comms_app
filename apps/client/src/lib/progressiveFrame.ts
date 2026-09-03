@@ -108,6 +108,14 @@ export function isProgressiveFrameJpeg(bytes: Uint8Array): boolean {
   return bytes[METADATA_OFFSET + 4] === VERSION;
 }
 
+/** True when the atlas fully replaces the canvas and needs no prior frames. */
+export function isResetProgressiveFrameJpeg(bytes: Uint8Array): boolean {
+  return (
+    isProgressiveFrameJpeg(bytes) &&
+    ((bytes[METADATA_OFFSET + 5] ?? 0) & RESET_FLAG) !== 0
+  );
+}
+
 /** Parse and fully bounds-check a progressive JPEG descriptor. */
 export function parseProgressiveFrameJpeg(
   bytes: Uint8Array,

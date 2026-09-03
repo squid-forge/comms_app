@@ -1,3 +1,1 @@
-import { MediaRemotePipeline } from "./mediaRemote.js";
-
-export class MediaPipeline extends MediaRemotePipeline {}
+export { MediaRemotePipeline as MediaPipeline } from "./mediaRemote.js";

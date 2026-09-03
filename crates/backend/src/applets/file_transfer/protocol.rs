@@ -72,6 +72,8 @@ impl ValidatedChunkBatch {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FileOfferInput {
     transfer_id: String,
+    #[serde(default)]
+    client_transfer_id: Option<String>,
     file_name: String,
     #[serde(default = "default_mime_type")]
     mime_type: String,
@@ -222,8 +224,8 @@ pub(crate) fn validate_chunk_batch(input: &FileChunkBatchInput) -> Result<(), Fi
     Ok(())
 }
 
-pub(crate) fn offer_payload(input: &FileChunkInput) -> Value {
-    json!({
+pub(crate) fn offer_payload(input: &FileChunkInput, client_transfer_id: Option<&str>) -> Value {
+    let mut payload = json!({
         "kind": "file_offer",
         "transferId": input.transfer_id,
         "fileName": input.file_name,
@@ -231,10 +233,16 @@ pub(crate) fn offer_payload(input: &FileChunkInput) -> Value {
         "caption": input.caption,
         "contentSha256": input.content_sha256,
         "totalChunks": input.total_chunks,
-    })
+    });
+    if let Some(client_transfer_id) = client_transfer_id {
+        payload["clientTransferId"] = json!(client_transfer_id);
+    }
+    payload
 }
 
-pub(crate) fn parse_offer_payload(payload: &Value) -> Result<FileChunkInput, FileTransferError> {
+pub(crate) fn parse_offer_payload(
+    payload: &Value,
+) -> Result<(FileChunkInput, Option<String>), FileTransferError> {
     let Some(mut fields) = payload.as_object().cloned() else {
         return Err(FileTransferError::BadRequest(
             "invalid file offer".to_string(),
@@ -247,6 +255,16 @@ pub(crate) fn parse_offer_payload(payload: &Value) -> Result<FileChunkInput, Fil
     }
     let offer: FileOfferInput = serde_json::from_value(Value::Object(fields))
         .map_err(|_| FileTransferError::BadRequest("invalid file offer".to_string()))?;
+    if offer
+        .client_transfer_id
+        .as_deref()
+        .is_some_and(|value| !valid_transfer_id(value))
+    {
+        return Err(FileTransferError::BadRequest(
+            "invalid file offer".to_string(),
+        ));
+    }
+    let client_transfer_id = offer.client_transfer_id;
     let input = FileChunkInput {
         transfer_id: offer.transfer_id,
         file_name: offer.file_name,
@@ -258,7 +276,7 @@ pub(crate) fn parse_offer_payload(payload: &Value) -> Result<FileChunkInput, Fil
         data_base64: String::new(),
     };
     validate_chunk(&input)?;
-    Ok(input)
+    Ok((input, client_transfer_id))
 }
 
 pub(crate) fn chunk_payload(input: &FileChunkInput) -> Value {

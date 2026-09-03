@@ -34,6 +34,7 @@ pub(crate) fn restore_outbound_spool(inner: &mut InnerState, spool: OutboundSpoo
                 from_display_name: inner.client_identity.display_name.clone(),
                 payload: serde_json::json!({
                     "kind": "file_offer",
+                    "clientTransferId": metadata.client_transfer_id.clone(),
                     "transferId": metadata.transfer_id.clone(),
                     "fileName": metadata.file_name.clone(),
                     "mimeType": metadata.mime_type.clone(),
@@ -53,6 +54,7 @@ pub(crate) fn restore_outbound_spool(inner: &mut InnerState, spool: OutboundSpoo
             // Browser sessions can rotate across a native app restart. The
             // first authenticated local client to resume reclaims this lease.
             owner_session_id: String::new(),
+            client_transfer_id: metadata.client_transfer_id,
             pairing_id: metadata.pairing_id,
             file_name: metadata.file_name,
             mime_type: metadata.mime_type,
@@ -85,6 +87,7 @@ pub(crate) struct FileSettings {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OutboundFileResumeEntry {
     pub(crate) transfer_id: String,
+    pub(crate) client_transfer_id: String,
     pub(crate) file_name: String,
     pub(crate) mime_type: String,
     pub(crate) caption: String,
@@ -110,6 +113,7 @@ pub(crate) struct SaveFileInput {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct FileTransferStartInput {
+    pub(crate) client_transfer_id: String,
     pub(crate) file_name: String,
     pub(crate) mime_type: String,
     pub(crate) content_sha256: String,

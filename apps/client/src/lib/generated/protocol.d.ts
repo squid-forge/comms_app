@@ -21,6 +21,7 @@ export type FileOffer = FileMetadata & {
   caption?: unknown;
   contentSha256?: unknown;
   totalChunks?: unknown;
+  clientTransferId?: string;
 };
 export type FileChunk = FileMetadata & {
   kind: "file_chunk";

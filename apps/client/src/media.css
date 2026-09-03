@@ -17,7 +17,7 @@
 
 .call-stage {
   position: relative;
-  min-height: 190px;
+  min-height: 300px;
   overflow: hidden;
   border: 1px solid var(--line-subtle);
   border-radius: 12px;
@@ -297,12 +297,12 @@
 
 @media (max-width: 760px) {
   .callpanel {
-    max-height: min(62vh, 480px);
+    max-height: min(72vh, 640px);
     margin-inline: 6px;
   }
 
   .call-stage {
-    min-height: 160px;
+    min-height: 240px;
   }
 }
 

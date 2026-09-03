@@ -13,6 +13,7 @@ export interface MessagePayload {
   body?: string;
   replyTo?: string;
   clientMessageId?: string;
+  clientTransferId?: string;
   transferId?: string;
   fileName?: string;
   mimeType?: string;
@@ -37,6 +38,7 @@ export interface Message {
 
 export interface Transfer {
   transferId: string;
+  clientTransferId?: string;
   fileName: string;
   totalChunks: number;
   receivedChunks: number;

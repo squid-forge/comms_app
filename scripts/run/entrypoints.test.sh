@@ -46,7 +46,7 @@ for legacy_command in "${legacy_commands[@]}"; do
 done
 
 if rg -q 'run\.sh desktop([[:space:]`]|$)|run\.ps1 desktop([[:space:]`]|$)' \
-  "$repo_source/README.md" "$repo_source/issues.md"; then
+  "$repo_source/README.md"; then
   echo "Documentation still contains a redundant named desktop launch." >&2
   exit 1
 fi

@@ -161,6 +161,17 @@ export class AttentionFrameTransport {
     void this.captureFrame(this.activeGeneration);
   }
 
+  /**
+   * Ask the next tick for a full canvas reset instead of a delta patch. Used
+   * when a patch may have been lost, so the receiver's canvas can heal within
+   * the same epoch instead of restarting the whole capture.
+   */
+  requestReset(): void {
+    if (!this.captureActive || !this.publish) return;
+    this.forceReset = true;
+    void this.captureFrame(this.activeGeneration);
+  }
+
   stop(): void {
     this.activeGeneration += 1;
     this.captureActive = false;

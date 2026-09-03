@@ -9,6 +9,7 @@ use std::collections::HashSet;
 fn allocation() -> OutboundFileTransfer {
     OutboundFileTransfer {
         owner_session_id: "session-a".to_string(),
+        client_transfer_id: "client-file-a".to_string(),
         pairing_id: "pair-a".to_string(),
         file_name: "example.bin".to_string(),
         mime_type: "application/octet-stream".to_string(),

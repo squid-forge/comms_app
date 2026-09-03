@@ -39,3 +39,17 @@ test("hashes a blob incrementally without reading one whole-file buffer", async 
   assert.equal(await sha256Hex(new StreamOnlyBlob([bytes])), expected);
   assert.equal(streamOpened, true);
 });
+
+test("yields during large hashes so attachment preparation does not monopolize the renderer", async () => {
+  const bytes = new Uint8Array(1024 * 1024 + 1).fill(0x5a);
+  const expected = createHash("sha256").update(bytes).digest("hex");
+  let yields = 0;
+
+  assert.equal(
+    await sha256Hex(new Blob([bytes]), async () => {
+      yields += 1;
+    }),
+    expected,
+  );
+  assert.equal(yields, 1);
+});

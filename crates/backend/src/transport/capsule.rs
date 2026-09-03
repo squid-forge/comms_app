@@ -15,7 +15,10 @@ use zeroize::Zeroizing;
 
 pub(crate) const ALPN: &[u8] = b"comms-app/capsule/1";
 pub(crate) const MAX_CAPSULE_JSON_BYTES: usize = 2 * 1024 * 1024;
-const MAX_CAPSULE_RESPONSE_JSON_BYTES: usize = 64 * 1024;
+// Peer acknowledgements echo the decrypted request payload (media batches are
+// commonly around one MiB after JSON and base64 framing), so the response
+// stream window must cover a maximum-size request plus envelope metadata.
+const MAX_CAPSULE_RESPONSE_JSON_BYTES: usize = MAX_CAPSULE_JSON_BYTES + 64 * 1024;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const ONLINE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -206,6 +209,9 @@ mod tests {
             let response = serde_json::to_vec(&json!({
                 "accepted": true,
                 "requestBytes": request.len(),
+                // Echo enough payload to exceed the historical 64 KiB
+                // response window that broke large media acknowledgements.
+                "echo": "r".repeat(96 * 1024),
             }))?;
             send.write_all(&response).await?;
             send.finish()?;
@@ -224,10 +230,9 @@ mod tests {
         )
         .await
         .context("test capsule response timed out")??;
-        assert_eq!(
-            response,
-            json!({ "accepted": true, "requestBytes": request_bytes })
-        );
+        assert_eq!(response["accepted"], json!(true));
+        assert_eq!(response["requestBytes"], json!(request_bytes));
+        assert_eq!(response["echo"].as_str().map(str::len), Some(96 * 1024));
         client.close().await;
         responder
             .await

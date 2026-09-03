@@ -574,7 +574,7 @@ pub(super) fn sanitize_path_component(value: &str) -> String {
     }
 }
 
-pub(super) fn valid_transfer_id(value: &str) -> bool {
+pub(crate) fn valid_transfer_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_TRANSFER_ID_CHARS
         && value

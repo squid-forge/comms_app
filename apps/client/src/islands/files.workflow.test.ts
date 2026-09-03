@@ -67,12 +67,14 @@ describe("FileBatchSender durable workflow", () => {
     const progress = vi.fn();
     const result = await sender.send(
       new File(["abcdef"], "example.txt", { type: "text/plain" }),
+      "client-file-workflow",
       "release notes",
       progress,
     );
 
     expect(mocks.fileTransfer).toHaveBeenCalledWith(
       expect.objectContaining({
+        clientTransferId: "client-file-workflow",
         caption: "release notes",
         contentSha256: "a".repeat(64),
         size: 6,
@@ -116,6 +118,7 @@ describe("FileBatchSender durable workflow", () => {
     await sender.send(
       new File(["abcdef"], "example.txt", { type: "text/plain" }),
       "release notes",
+      "client-file-workflow",
     );
 
     expect(mocks.fileBatch).toHaveBeenCalledTimes(1);

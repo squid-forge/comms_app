@@ -9,9 +9,6 @@ and experimental screen/camera/audio presentation for desktop and Android.
 > ongoing peer-key rotation and is not suitable for production, emergency, or
 > safety-critical communication.
 
-Report vulnerabilities privately through [SECURITY.md](SECURITY.md). Never put
-pairing links, profile data, credentials, or unredacted diagnostics in an issue.
-
 ## Run
 
 The pinned baseline is Node.js 24.18.0 and Rust 1.97.1 with Clippy and rustfmt.
@@ -44,15 +41,11 @@ Routine cleanup is explicit:
 ./run.sh clear-runtime-cache  # permanently removes this app's local profile
 ```
 
-An authentication failure while opening persistent state is intentionally
-fail-closed. Restore the matching profile and credential-store key, or use
-`clear-runtime-cache` only when losing that identity, history, and staged data
-is acceptable. Each profile records a key-account file beside its encrypted
-state, so moving or renaming the project directory keeps profiles linked to
-their credential-store key. Profiles created before that file existed must be
-opened once from their original location to record it; otherwise restore that
-location or remove just the affected profile with
-`./run.sh clear-runtime-cache peer-a` (also `default` or `peer-b`).
+Persistent-state authentication fails closed. Restore the matching profile and
+credential-store key; use `clear-runtime-cache [default|peer-a|peer-b]` only if
+losing that profile is acceptable. Current profiles survive project moves via a
+key-account sidecar. A legacy profile moved before gaining that sidecar must be
+opened once at its original location or removed.
 
 ## Product boundary
 
@@ -63,9 +56,14 @@ controls, voice clips, file notes, encrypted staging, pause/resume,
 preview/export, and consent-driven media capture.
 
 It does not provide hosted accounts, telemetry, analytics, advertising, cloud
-profiles, groups, iOS support, or multi-device synchronization. Pairing links
-are temporary secrets; exchange them privately and compare the displayed
-verification code over a separate trusted channel.
+profiles, groups, iOS, or multi-device synchronization. Pairing links are
+temporary secrets; exchange them privately and compare verification codes over a
+separate trusted channel.
+
+One selected conversation owns file and media work. Partial browser uploads
+resume only after the exact source is reselected. Mixed camera/audio modes use
+recorder segments; Android has no native screen-capture fallback. Automated
+Chromium checks are not an accessibility or device conformance audit.
 
 ## Runtime
 
@@ -103,10 +101,8 @@ schemas/                  checked local and peer contracts
 scripts/                  setup, policy, recovery, and verification tooling
 ```
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the canonical runtime,
-requirements, ownership, and change-invariant reference. [issues.md](issues.md)
-contains only unresolved risks and exit conditions. Historical reviews and
-resolved findings stay in version control instead of duplicated snapshot docs.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the sole design, ownership,
+invariant, and unresolved-risk reference.
 
 Run the relevant gates before review:
 
@@ -118,6 +114,20 @@ Run the relevant gates before review:
 
 Release work also requires protected checks on the exact revision, signed
 artifacts, checksums/manifests, and retained platform evidence.
+
+## Security reporting
+
+Report vulnerabilities through the repository's private security-advisory
+feature, or privately to the owner. Include the revision, platform, impact, and
+smallest safe reproduction. Replace identities, links, keys, profiles, content,
+usernames, paths, and diagnostics with test values. Never publish live secrets
+or exploitable details.
+
+The app protects data only between uncompromised endpoints. It cannot protect
+exported plaintext, a compromised operating system, outside screen capture, or
+relay traffic analysis. Maintainers should reproduce reports with an isolated
+profile, coordinate disclosure, and publish affected-version evidence; this
+alpha promises no response or remediation deadline.
 
 ## License
 

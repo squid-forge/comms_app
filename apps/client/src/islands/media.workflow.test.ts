@@ -449,6 +449,167 @@ describe("MediaPipeline authenticated streaming", () => {
     }
   });
 
+  it("buffers an out-of-order progressive slice instead of forcing a resync", async () => {
+    const patches: Partial<MediaView>[] = [];
+    const { pipeline, remoteProgressiveFrame } = createPipeline(patches);
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(() => Promise.resolve({ width: 2, height: 2, close: vi.fn() })),
+    );
+    const patchFrame = (frameId: number, reset: boolean) =>
+      encodeProgressiveFrameJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+        frameId,
+        reset,
+        canvasWidth: 8,
+        canvasHeight: 8,
+        atlasWidth: 2,
+        atlasHeight: 2,
+        patches: [
+          {
+            segmentId: 1,
+            sourceX: 0,
+            sourceY: 0,
+            sourceWidth: 2,
+            sourceHeight: 2,
+            destinationX: 0,
+            destinationY: 0,
+            destinationWidth: 8,
+            destinationHeight: 8,
+          },
+        ],
+      });
+
+    try {
+      pipeline.handlePayload(remoteStartControl());
+
+      // Sequence 1 completes before sequence 0, as separate capsule streams
+      // can overtake each other under transient route pressure.
+      pipeline.handlePayload({
+        kind: "iroh_media_packet_batch",
+        packets: [
+          {
+            sessionId: "media-session",
+            mediaEpoch: 1,
+            stream: "muxed",
+            packetId: "progressive-1",
+            sequence: 1,
+            chunkIndex: 0,
+            chunkCount: 1,
+            timestampMs: 2,
+            mimeType: "image/jpeg",
+            standalone: false,
+            dataBase64: bytesToBase64Url(patchFrame(2, false)),
+          },
+        ],
+      });
+      expect(mocks.mediaControl).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: "state", error: "resync_required" }),
+      );
+
+      // The missing base frame lands and both slices render in order.
+      pipeline.handlePayload({
+        kind: "iroh_media_packet_batch",
+        packets: [
+          {
+            sessionId: "media-session",
+            mediaEpoch: 1,
+            stream: "muxed",
+            packetId: "progressive-0",
+            sequence: 0,
+            chunkIndex: 0,
+            chunkCount: 1,
+            timestampMs: 1,
+            mimeType: "image/jpeg",
+            standalone: false,
+            dataBase64: bytesToBase64Url(patchFrame(1, true)),
+          },
+        ],
+      });
+
+      await waitFor(() => expect(remoteProgressiveFrame.hidden).toBe(false));
+      expect(mocks.mediaControl).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: "state", error: "resync_required" }),
+      );
+      expect(patches.some((patch) => patch.remoteReady === true)).toBe(true);
+    } finally {
+      pipeline.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("jumps to a reset progressive frame when an atlas packet is lost", async () => {
+    const patches: Partial<MediaView>[] = [];
+    const { pipeline, remoteProgressiveFrame } = createPipeline(patches);
+    const decodeAtlas = vi.fn(() =>
+      Promise.resolve({ width: 2, height: 2, close: vi.fn() }),
+    );
+    vi.stubGlobal("createImageBitmap", decodeAtlas);
+    const resetFrame = (frameId: number) =>
+      encodeProgressiveFrameJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+        frameId,
+        reset: true,
+        canvasWidth: 8,
+        canvasHeight: 8,
+        atlasWidth: 2,
+        atlasHeight: 2,
+        patches: [
+          {
+            segmentId: 1,
+            sourceX: 0,
+            sourceY: 0,
+            sourceWidth: 2,
+            sourceHeight: 2,
+            destinationX: 0,
+            destinationY: 0,
+            destinationWidth: 8,
+            destinationHeight: 8,
+          },
+        ],
+      });
+    const packet = (sequence: number, frameId: number) => ({
+      sessionId: "media-session",
+      mediaEpoch: 1,
+      stream: "muxed",
+      packetId: `progressive-${sequence}`,
+      sequence,
+      chunkIndex: 0,
+      chunkCount: 1,
+      timestampMs: sequence + 1,
+      mimeType: "image/jpeg",
+      standalone: false,
+      dataBase64: bytesToBase64Url(resetFrame(frameId)),
+    });
+
+    try {
+      pipeline.handlePayload(remoteStartControl());
+      pipeline.handlePayload({
+        kind: "iroh_media_packet_batch",
+        packets: [packet(0, 1)],
+      });
+      await waitFor(() => expect(remoteProgressiveFrame.hidden).toBe(false));
+
+      // Sequence 1 never arrives; the sequence 2 atlas is a full reset, so
+      // the receiver jumps to it without asking for a stream restart.
+      pipeline.handlePayload({
+        kind: "iroh_media_packet_batch",
+        packets: [packet(2, 3)],
+      });
+      await waitFor(() => expect(decodeAtlas).toHaveBeenCalledTimes(2));
+
+      expect(mocks.mediaControl).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "state",
+          error: "resync_required",
+        }),
+      );
+      expect(remoteProgressiveFrame.hidden).toBe(false);
+      expect(patches.some((patch) => patch.remoteReady === true)).toBe(true);
+    } finally {
+      pipeline.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("advances to newer screen segments when fallback playback gets stuck", async () => {
     vi.useFakeTimers();
     try {
