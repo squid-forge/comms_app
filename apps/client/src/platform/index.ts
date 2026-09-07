@@ -23,10 +23,6 @@ export async function detectPlatform(): Promise<PlatformInfo> {
     // Android WebViews still omit getDisplayMedia and remain disabled, while a
     // standards-capable WebView/browser can use the same consent flow without
     // waiting for a separate native bridge.
-    capture: {
-      ...browserCapture,
-      screen: browserCapture.screen || Boolean(tauriInfo?.nativeScreenFrames),
-      nativeScreenFrames: Boolean(tauriInfo?.nativeScreenFrames),
-    },
+    capture: browserCapture,
   };
 }

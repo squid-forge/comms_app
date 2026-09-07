@@ -23,7 +23,6 @@ pub struct PlatformInfo {
     backend_phase: &'static str,
     backend_base_url: Option<String>,
     backend_error: Option<String>,
-    native_screen_frames: bool,
 }
 
 pub struct BackendState {
@@ -51,7 +50,6 @@ pub fn platform_info(backend: tauri::State<'_, Arc<Mutex<BackendState>>>) -> Pla
                 backend_phase: snapshot.phase.as_str(),
                 backend_base_url: snapshot.info.map(|info| info.base_url),
                 backend_error: public_backend_error(snapshot.error),
-                native_screen_frames: false,
             }
         }
         Err(_) => PlatformInfo {
@@ -60,7 +58,6 @@ pub fn platform_info(backend: tauri::State<'_, Arc<Mutex<BackendState>>>) -> Pla
             backend_phase: "failed",
             backend_base_url: None,
             backend_error: Some("embedded backend state is unavailable".to_string()),
-            native_screen_frames: false,
         },
     }
 }

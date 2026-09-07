@@ -1,7 +1,7 @@
 const TAURI_INVOKE_ATTEMPTS = 20;
 const TAURI_INVOKE_DELAY_MS = 50;
 
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 interface TauriPlatformInfo {
   os: string;
@@ -10,27 +10,7 @@ interface TauriPlatformInfo {
     "idle" | "starting" | "running" | "stopping" | "failed" | "unresolved";
   backendBaseUrl?: string;
   backendError?: string;
-  nativeScreenFrames: boolean;
 }
-
-export interface NativeCaptureProfile {
-  width: number;
-  height: number;
-  fps: number;
-  jpegQuality: number;
-}
-
-export type NativeCaptureEvent =
-  | {
-      type: "frame";
-      sequence: number;
-      width: number;
-      height: number;
-      mimeType: "image/jpeg";
-      dataBase64: string;
-    }
-  | { type: "error"; message: string }
-  | { type: "ended" };
 
 interface AndroidStorageDirectory {
   configured: boolean;
@@ -76,22 +56,6 @@ export async function tauriIssueBootstrap() {
   const invoke = tauriInvoke();
   if (!invoke) return null;
   return invoke<string>("issue_bootstrap");
-}
-
-export async function startNativeScreenCapture(
-  profile: NativeCaptureProfile,
-  onEvent: (event: NativeCaptureEvent) => void,
-): Promise<void> {
-  const command = tauriInvoke();
-  if (!command) throw new Error("native screen capture is unavailable");
-  const frames = new Channel<NativeCaptureEvent>();
-  frames.onmessage = onEvent;
-  await command("start_native_screen_capture", { frames, profile });
-}
-
-export async function stopNativeScreenCapture(): Promise<void> {
-  const command = tauriInvoke();
-  if (command) await command("stop_native_screen_capture");
 }
 
 export async function bindAndroidBackendOrigin(backendClientUrl: string) {

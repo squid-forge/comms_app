@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use super::FileTransferError;
 
 pub(crate) const FILE_TRANSFER_CONTROL_KIND: &str = "file_transfer_control";
+pub(crate) const FILE_TRANSFER_STATUS_KIND: &str = "file_transfer_status";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -13,13 +14,7 @@ pub(crate) struct FileTransferControl {
 }
 
 pub(crate) fn validate_control(input: &FileTransferControl) -> Result<(), FileTransferError> {
-    if input.transfer_id.is_empty()
-        || input.transfer_id.chars().count() > 120
-        || !input
-            .transfer_id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    {
+    if !super::valid_transfer_id(&input.transfer_id) {
         return Err(FileTransferError::BadRequest(
             "invalid file transfer control".to_string(),
         ));
@@ -44,6 +39,49 @@ pub(crate) fn parse_control_payload(payload: &Value) -> Option<FileTransferContr
     serde_json::from_value(Value::Object(fields)).ok()
 }
 
+/// Receiver-to-sender transfer status report. Pushed when the receiver
+/// completes a transfer so a sender whose delivery loop lost the final
+/// acknowledgement still learns the file was received.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FileTransferStatus {
+    pub(crate) transfer_id: String,
+    pub(crate) content_sha256: String,
+    pub(crate) total_chunks: usize,
+    pub(crate) received_chunks: usize,
+    pub(crate) complete: bool,
+}
+
+pub(crate) fn validate_status(input: &FileTransferStatus) -> Result<(), FileTransferError> {
+    if !super::valid_transfer_id(&input.transfer_id) {
+        return Err(FileTransferError::BadRequest(
+            "invalid file transfer status".to_string(),
+        ));
+    }
+    if !super::valid_content_sha256(&input.content_sha256)
+        || input.total_chunks == 0
+        || input.total_chunks > super::MAX_FILE_CHUNKS
+        || !input.complete
+        || input.received_chunks != input.total_chunks
+    {
+        return Err(FileTransferError::BadRequest(
+            "invalid file transfer status".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn status_payload(input: &FileTransferStatus) -> Value {
+    json!({
+        "kind": FILE_TRANSFER_STATUS_KIND,
+        "transferId": input.transfer_id,
+        "contentSha256": input.content_sha256,
+        "totalChunks": input.total_chunks,
+        "receivedChunks": input.received_chunks,
+        "complete": input.complete,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +102,53 @@ mod tests {
             })
         );
         assert!(parse_control_payload(&control_payload(&input)).is_some());
+    }
+
+    #[test]
+    fn incomplete_status_cannot_authorize_completion_or_spool_removal() {
+        let incomplete = FileTransferStatus {
+            transfer_id: "file-123".to_string(),
+            content_sha256: "a".repeat(64),
+            total_chunks: 3,
+            received_chunks: 2,
+            complete: false,
+        };
+        assert!(validate_status(&incomplete).is_err());
+    }
+
+    #[test]
+    fn status_is_bounded_and_canonical() {
+        let input = FileTransferStatus {
+            transfer_id: "file-123".to_string(),
+            content_sha256: "a".repeat(64),
+            total_chunks: 3,
+            received_chunks: 3,
+            complete: true,
+        };
+        assert!(validate_status(&input).is_ok());
+        assert_eq!(
+            status_payload(&input),
+            json!({
+                "kind": "file_transfer_status",
+                "transferId": "file-123",
+                "contentSha256": "a".repeat(64),
+                "totalChunks": 3,
+                "receivedChunks": 3,
+                "complete": true,
+            })
+        );
+
+        let inconsistent = FileTransferStatus {
+            received_chunks: 2,
+            complete: true,
+            ..input.clone()
+        };
+        assert!(validate_status(&inconsistent).is_err());
+        let overflowing = FileTransferStatus {
+            received_chunks: 4,
+            complete: true,
+            ..input
+        };
+        assert!(validate_status(&overflowing).is_err());
     }
 }

@@ -118,7 +118,6 @@
     remote: HTMLVideoElement,
     local: HTMLVideoElement,
     remoteFrame: HTMLImageElement,
-    localFrame: HTMLImageElement,
     remoteProgressiveFrame: HTMLCanvasElement,
   ) => void = () => {};
   export let onaccept: () => void | Promise<unknown> = () => {};
@@ -183,8 +182,7 @@
   $: if (
     mediaState.callState === "streaming" ||
     mediaState.remoteReady ||
-    mediaState.localStream ||
-    mediaState.nativeScreenActive
+    mediaState.localStream
   )
     callPanelOpen = true;
   $: synchronizeCallPanelAfterStateChange(mediaState.callState);

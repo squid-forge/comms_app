@@ -28,7 +28,7 @@ import {
 import { MediaPacketAssembler } from "./mediaPacketAssembler.js";
 import { AttentionFrameTransport } from "./attentionFrameTransport.js";
 import { ProgressiveFrameRenderer } from "./progressiveFrameRenderer.js";
-import { NativeFrameTransport } from "./nativeFrameTransport.js";
+import { JpegFrameRenderer } from "./jpegFrameRenderer.js";
 
 const VERSION = 1;
 
@@ -45,7 +45,6 @@ export interface MediaBlobQueueItem {
 
 export interface MediaElements {
   localPreview: HTMLVideoElement;
-  localFrame: HTMLImageElement;
   remoteVideo: HTMLVideoElement;
   remoteFrame: HTMLImageElement;
   remoteProgressiveFrame: HTMLCanvasElement;
@@ -79,6 +78,7 @@ export interface StandaloneSegment {
 type RemoteEventName = keyof HTMLMediaElementEventMap;
 
 export abstract class MediaSessionPipeline {
+  private viewRevision = 0;
   protected readonly attentionFrames: AttentionFrameTransport;
   protected readonly elements: MediaElements;
   protected readonly getPeerReady: () => boolean;
@@ -106,7 +106,7 @@ export abstract class MediaSessionPipeline {
   protected mediaSource: MediaSource | null;
   protected mseDisabledForEpoch: boolean;
   protected nextRemoteSequence: number;
-  protected readonly nativeFrames: NativeFrameTransport;
+  protected readonly jpegFrames: JpegFrameRenderer;
   protected outputStream: MediaStream | null;
   protected readonly progressiveFrames: ProgressiveFrameRenderer;
   protected readonly packetAssembler: MediaPacketAssembler;
@@ -211,15 +211,10 @@ export abstract class MediaSessionPipeline {
         onResync: () => this.requestMediaResync(),
       },
     );
-    this.nativeFrames = new NativeFrameTransport(
-      { local: elements.localFrame, remote: elements.remoteFrame },
-      {
-        onLocalError: (message) => void this.endLocalPublishing(message),
-        onRemoteError: (lastError) => this.setState({ lastError }),
-        onRemoteReady: () =>
-          this.setState({ remoteReady: true, lastError: "" }),
-      },
-    );
+    this.jpegFrames = new JpegFrameRenderer(elements.remoteFrame, {
+      onError: (lastError) => this.setState({ lastError }),
+      onReady: () => this.setState({ remoteReady: true, lastError: "" }),
+    });
     this.drawTimer = 0;
     this.emptyRecorderSlices = 0;
     this.mediaSource = null;
@@ -272,13 +267,15 @@ export abstract class MediaSessionPipeline {
       if (this.remoteMode) this.followLiveEdge({ force: true });
     });
     if (restored?.callState) {
-      queueMicrotask(() =>
+      const revision = this.viewRevision;
+      queueMicrotask(() => {
+        if (revision !== this.viewRevision) return;
         this.setState({
           callState: "reconnecting",
           incoming: null,
           lastError: "",
-        }),
-      );
+        });
+      });
     }
   }
 
@@ -334,17 +331,6 @@ export abstract class MediaSessionPipeline {
     this.stopCapture();
     this.packetAssembler.clear();
     this.resetRemoteSource();
-    this.setState({
-      screenEnabled: false,
-      cameraEnabled: false,
-      micEnabled: false,
-      systemAudioEnabled: false,
-      localStream: null,
-      nativeScreenActive: false,
-      ...emptyRemoteShareView(),
-      lastError: "",
-    });
-    if (endedSessionId) await this.sendControl("hangup", null, endedSessionId);
     this.sessionId = "";
     this.acceptedSessionId = "";
     this.pendingIncomingSessionId = "";
@@ -357,13 +343,16 @@ export abstract class MediaSessionPipeline {
       micEnabled: false,
       systemAudioEnabled: false,
       localStream: null,
-      nativeScreenActive: false,
       ...emptyRemoteShareView(),
       lastError: "",
     });
+    // Close locally before waiting for notification. A late response owns no
+    // state in a replacement session, and late packets are no longer admitted.
+    if (endedSessionId) await this.sendControl("hangup", null, endedSessionId);
   }
 
   destroy() {
+    this.viewRevision += 1;
     this.stopCapture();
     this.packetAssembler.clear();
     this.resetRemoteSource();
@@ -372,7 +361,7 @@ export abstract class MediaSessionPipeline {
     }
     this.remoteListeners = [];
     this.remotePlaybackHandoff.destroy();
-    this.nativeFrames.destroy();
+    this.jpegFrames.destroy();
   }
 
   async reconcileServerState(snapshot: Partial<MediaStateSnapshot>) {
@@ -402,7 +391,6 @@ export abstract class MediaSessionPipeline {
         micEnabled: false,
         systemAudioEnabled: false,
         localStream: null,
-        nativeScreenActive: false,
         remoteReady: false,
         ...emptyRemoteShareView(),
         lastError: "",
@@ -473,7 +461,6 @@ export abstract class MediaSessionPipeline {
           micEnabled: false,
           systemAudioEnabled: false,
           localStream: null,
-          nativeScreenActive: false,
         });
       } catch (error) {
         this.setState({
@@ -585,22 +572,14 @@ export abstract class MediaSessionPipeline {
       if (control.sessionId !== this.acceptedSessionId || !this.activeShare)
         return;
       this.forceStandaloneSegments = true;
-      void this.restartRecorderForPeer().catch((error: unknown) => {
-        this.setState({
-          lastError: errorMessage(error, "media recorder could not restart"),
-        });
-      });
+      this.restartPublishingForPeer("media recorder could not restart");
     } else if (
       control.event === "state" &&
       control.error === "resync_required"
     ) {
       if (control.sessionId !== this.acceptedSessionId || !this.activeShare)
         return;
-      void this.restartRecorderForPeer().catch((error: unknown) => {
-        this.setState({
-          lastError: errorMessage(error, "media recorder could not restart"),
-        });
-      });
+      this.restartPublishingForPeer("media recorder could not restart");
     } else if (["decline", "hangup"].includes(control.event)) {
       if (
         control.sessionId !== this.sessionId &&
@@ -622,7 +601,6 @@ export abstract class MediaSessionPipeline {
         micEnabled: false,
         systemAudioEnabled: false,
         localStream: null,
-        nativeScreenActive: false,
         ...emptyRemoteShareView(),
         lastError: "",
       });
@@ -631,6 +609,14 @@ export abstract class MediaSessionPipeline {
       this.pendingIncomingSessionId = "";
       this.clearCallSession();
     }
+  }
+
+  protected restartPublishingForPeer(fallback: string): void {
+    const generation = this.captureGeneration;
+    void this.restartRecorderForPeer().catch((error: unknown) => {
+      if (generation !== this.captureGeneration || !this.activeShare) return;
+      this.setState({ lastError: errorMessage(error, fallback) });
+    });
   }
 
   protected async sendControl(
@@ -679,6 +665,7 @@ export abstract class MediaSessionPipeline {
   }
 
   protected setState(patch: Partial<MediaView>) {
+    this.viewRevision += 1;
     this.onState(patch);
   }
 }

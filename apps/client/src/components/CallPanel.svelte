@@ -15,7 +15,6 @@
     remote: HTMLVideoElement,
     local: HTMLVideoElement,
     remoteFrame: HTMLImageElement,
-    localFrame: HTMLImageElement,
     remoteProgressiveFrame: HTMLCanvasElement,
   ) => void;
   export let onshare: (options: ShareOptions) => void | Promise<unknown>;
@@ -29,7 +28,6 @@
   let remote: HTMLVideoElement;
   let local: HTMLVideoElement;
   let remoteFrame: HTMLImageElement;
-  let localFrame: HTMLImageElement;
   let remoteProgressiveFrame: HTMLCanvasElement;
   let callStage: HTMLElement;
   let screen = false;
@@ -44,30 +42,18 @@
   $: canShare =
     state.callState === "connected" || state.callState === "streaming";
   $: hasSource = screen || camera || microphone;
-  $: sharingActive = Boolean(state.localStream || state.nativeScreenActive);
-  $: nativeScreenSelected = Boolean(capabilities.nativeScreenFrames && screen);
+  $: sharingActive = Boolean(state.localStream);
   $: sourceChangesPending =
     sharingActive &&
     shareSourcesChanged(state, { screen, camera, microphone, systemAudio });
   $: permissionDenied = /notallowed|permission|denied/iu.test(
     state.lastError || "",
   );
-  $: embeddedMediaFailed =
-    /produced no frames|could not display a native screen frame|native screen capture ended/iu.test(
-      state.lastError || "",
-    );
   $: if (!screen) systemAudio = false;
-  $: if (nativeScreenSelected) camera = microphone = systemAudio = false;
-  $: synchronizeShareControls(
-    state.localStream ?? null,
-    Boolean(state.nativeScreenActive),
-  );
+  $: synchronizeShareControls(state.localStream ?? null);
 
-  function synchronizeShareControls(
-    stream: MediaStream | null,
-    nativeScreenActive: boolean,
-  ) {
-    const publishing = nativeScreenActive ? "native" : stream ? "web" : "";
+  function synchronizeShareControls(stream: MediaStream | null) {
+    const publishing = stream ? "web" : "";
     if (!publishing) {
       synchronizedPublishing = "";
       return;
@@ -102,9 +88,7 @@
             ? remoteProgressiveFrame
             : remoteFrame
           : remote
-        : state.nativeScreenActive
-          ? localFrame
-          : local
+        : local
     ) as HTMLElement & {
       webkitEnterFullscreen?: () => void;
     };
@@ -122,7 +106,7 @@
   }
 
   onMount(() => {
-    onready(remote, local, remoteFrame, localFrame, remoteProgressiveFrame);
+    onready(remote, local, remoteFrame, remoteProgressiveFrame);
     const updateFullscreen = () =>
       (fullscreen = document.fullscreenElement === callStage);
     document.addEventListener("fullscreenchange", updateFullscreen);
@@ -158,13 +142,13 @@
     ></video>
     <img
       bind:this={remoteFrame}
-      class="native-frame"
+      class="screen-frame"
       hidden
       alt="Incoming screen presentation"
     />
     <canvas
       bind:this={remoteProgressiveFrame}
-      class="native-frame progressive-frame"
+      class="screen-frame progressive-frame"
       hidden
       aria-label="Incoming adaptive screen presentation"
       >Incoming adaptive screen presentation</canvas
@@ -179,13 +163,6 @@
       class:full={!state.remoteReady}
       aria-label="Your presentation preview"
     ></video>
-    <img
-      bind:this={localFrame}
-      class="native-frame local-preview"
-      class:full={!state.remoteReady}
-      hidden
-      alt="Your screen presentation preview"
-    />
     <p>
       {state.callState === "inviting"
         ? "Waiting for the peer to accept…"
@@ -194,17 +171,7 @@
   </div>
 
   <div class="call-tools">
-    {#if embeddedMediaFailed}
-      <div class="recovery-banner" role="alert">
-        <div>
-          <strong>Built-in screen capture stopped</strong>
-          <span
-            >Stop the presentation, check diagnostics, and start it again. The
-            app remains on its native encrypted capture path.</span
-          >
-        </div>
-      </div>
-    {:else if permissionDenied}
+    {#if permissionDenied}
       <div class="recovery-banner" role="alert">
         <div>
           <strong>Media permission is blocked</strong>
@@ -246,10 +213,7 @@
       <label class="compact-toggle"
         ><input
           type="checkbox"
-          disabled={!canShare ||
-            !capabilities.camera ||
-            nativeScreenSelected ||
-            Boolean(busyAction)}
+          disabled={!canShare || !capabilities.camera || Boolean(busyAction)}
           bind:checked={camera}
         /> Camera</label
       >
@@ -258,7 +222,6 @@
           type="checkbox"
           disabled={!canShare ||
             !capabilities.microphone ||
-            nativeScreenSelected ||
             Boolean(busyAction)}
           bind:checked={microphone}
         /> Mic</label
@@ -269,7 +232,6 @@
           disabled={!canShare ||
             !capabilities.systemAudio ||
             !screen ||
-            nativeScreenSelected ||
             Boolean(busyAction)}
           bind:checked={systemAudio}
         /> System audio</label
@@ -277,7 +239,7 @@
       <select
         class="compact-quality"
         aria-label="Stream quality"
-        disabled={!canShare || state.nativeScreenActive || Boolean(busyAction)}
+        disabled={!canShare || Boolean(busyAction)}
         bind:value={quality}
         onchange={() => void applyQuality()}
       >
@@ -361,7 +323,7 @@
     border-radius: 0;
     background: #000;
   }
-  .call-stage:fullscreen :is(video, .native-frame) {
+  .call-stage:fullscreen :is(video, .screen-frame) {
     background: #000;
   }
   .call-sources {

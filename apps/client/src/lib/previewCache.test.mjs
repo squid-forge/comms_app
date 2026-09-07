@@ -64,3 +64,19 @@ test("preview cache retains the active viewer URL before newer previews", () => 
     MAX_LOCAL_PREVIEW_ITEMS,
   );
 });
+
+test("preview eviction preserves the transfer owned by a running sender", () => {
+  const live = {
+    ...transfer(1, MAX_LOCAL_PREVIEW_BYTES + 1),
+    outgoing: true,
+    complete: false,
+    receivedChunks: 0,
+  };
+  const [displayed] = enforceLocalPreviewBudget([live], () => {});
+  assert.equal(displayed, live);
+  assert.equal(displayed.previewUrl, "");
+  live.receivedChunks = 1;
+  live.complete = true;
+  assert.equal(displayed.receivedChunks, 1);
+  assert.equal(displayed.complete, true);
+});

@@ -2,19 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const core = vi.hoisted(() => ({
   active: false,
-  channels: [] as Array<{ onmessage?: (value: unknown) => void }>,
-  Channel: class {
-    onmessage?: (value: unknown) => void;
-
-    constructor() {
-      core.channels.push(this);
-    }
-  },
   invoke: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
-  Channel: core.Channel,
   invoke: core.invoke,
   isTauri: () => core.active,
 }));
@@ -22,8 +13,6 @@ vi.mock("@tauri-apps/api/core", () => ({
 import {
   androidStorageDirectory,
   copySensitiveText,
-  startNativeScreenCapture,
-  stopNativeScreenCapture,
   tauriPlatformInfo,
 } from "./tauri.js";
 
@@ -55,7 +44,6 @@ describe("native platform adapter", () => {
   beforeEach(() => {
     core.active = false;
     core.invoke.mockReset();
-    core.channels.length = 0;
     Object.defineProperty(window, "SecureCommsAndroid", {
       configurable: true,
       value: undefined,
@@ -112,24 +100,6 @@ describe("native platform adapter", () => {
       backendPhase: "running",
     });
     expect(core.invoke).toHaveBeenCalledWith("platform_info");
-  });
-
-  it("streams native capture events through narrow Tauri commands", async () => {
-    core.active = true;
-    core.invoke.mockResolvedValue(undefined);
-    const onEvent = vi.fn();
-    await startNativeScreenCapture(
-      { width: 854, height: 480, fps: 6, jpegQuality: 60 },
-      onEvent,
-    );
-    expect(core.invoke).toHaveBeenCalledWith("start_native_screen_capture", {
-      frames: core.channels[0],
-      profile: { width: 854, height: 480, fps: 6, jpegQuality: 60 },
-    });
-    core.channels[0]?.onmessage?.({ type: "ended" });
-    expect(onEvent).toHaveBeenCalledWith({ type: "ended" });
-    await stopNativeScreenCapture();
-    expect(core.invoke).toHaveBeenCalledWith("stop_native_screen_capture");
   });
 
   it("correlates Android bridge replies and bounds native labels", async () => {

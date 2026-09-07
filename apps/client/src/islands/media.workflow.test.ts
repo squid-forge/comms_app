@@ -1,249 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/svelte";
-
-const mocks = vi.hoisted(() => ({
-  mediaControl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  mediaPacketBatch: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  openScreenCapture: vi.fn<() => Promise<MediaStream>>(),
-  openUserCapture: vi.fn<() => Promise<MediaStream>>(),
-  startNativeScreenCapture: vi.fn(),
-  stopNativeScreenCapture: vi.fn<() => Promise<void>>(),
-}));
-
-vi.mock("../lib/api.js", () => ({
-  api: {
-    mediaControl: mocks.mediaControl,
-    mediaPacketBatch: mocks.mediaPacketBatch,
-    mediaSession: vi.fn(),
-  },
-}));
-
-vi.mock("../platform/index.js", () => ({
-  openScreenCapture: mocks.openScreenCapture,
-  openUserCapture: mocks.openUserCapture,
-}));
-
-vi.mock("../platform/tauri.js", () => ({
-  startNativeScreenCapture: mocks.startNativeScreenCapture,
-  stopNativeScreenCapture: mocks.stopNativeScreenCapture,
-}));
-
 import { bytesToBase64Url } from "../lib/base64";
 import { encodeProgressiveFrameJpeg } from "../lib/progressiveFrame";
-import type { MediaView, PlatformInfo } from "../lib/types";
-import { MediaPipeline } from "./media";
-
-const createObjectUrl = vi.fn(() => "blob:remote-media");
-const captureCanvasStream = vi.fn(
-  () => new FakeStream([new FakeTrack("video")]),
-);
-
-class FakeTrack extends EventTarget {
-  readonly kind: "audio" | "video";
-  readyState: MediaStreamTrackState = "live";
-
-  constructor(kind: "audio" | "video") {
-    super();
-    this.kind = kind;
-  }
-
-  stop() {
-    this.readyState = "ended";
-  }
-}
-
-class FakeStream {
-  private readonly tracks: FakeTrack[];
-
-  constructor(tracks: FakeTrack[] = []) {
-    this.tracks = [...tracks];
-  }
-
-  addTrack(track: FakeTrack) {
-    this.tracks.push(track);
-  }
-
-  getTracks() {
-    return [...this.tracks];
-  }
-
-  getVideoTracks() {
-    return this.tracks.filter((track) => track.kind === "video");
-  }
-
-  getAudioTracks() {
-    return this.tracks.filter((track) => track.kind === "audio");
-  }
-}
-
-class FakeRecorder extends EventTarget {
-  static instances: FakeRecorder[] = [];
-  static isTypeSupported(mimeType: string) {
-    return mimeType === "video/webm;codecs=vp8,opus";
-  }
-
-  state: RecordingState = "inactive";
-  timeslice: number | undefined;
-
-  constructor() {
-    super();
-    FakeRecorder.instances.push(this);
-  }
-
-  start(timeslice?: number) {
-    this.state = "recording";
-    this.timeslice = timeslice;
-  }
-
-  stop() {
-    this.state = "inactive";
-    const error = new Event("error") as Event & { error?: Error };
-    error.error = new Error("recorder ended with its source");
-    this.dispatchEvent(error);
-    this.dispatchEvent(new Event("stop"));
-  }
-
-  emitData(data: Blob) {
-    const event = new Event("dataavailable") as Event & { data: Blob };
-    event.data = data;
-    this.dispatchEvent(event);
-  }
-}
-
-const platform: PlatformInfo = {
-  runtime: "browser",
-  os: "web",
-  family: "desktop",
-  storage: { directoryScoped: false, configured: false, label: "" },
-  capture: {
-    screen: true,
-    camera: true,
-    microphone: true,
-    systemAudio: true,
-    nativeScreenFrames: false,
-  },
-};
-
-function restoredSession() {
-  sessionStorage.setItem(
-    "secure-comms-call-session",
-    JSON.stringify({
-      sessionId: "media-session",
-      acceptedSessionId: "media-session",
-      pendingIncomingSessionId: "",
-      epoch: 0,
-      callState: "connected",
-      savedAt: Date.now(),
-    }),
-  );
-}
-
-function createPipeline(
-  patches: Partial<MediaView>[],
-  platformInfo: PlatformInfo = platform,
-) {
-  const remoteVideo = document.createElement("video");
-  const localPreview = document.createElement("video");
-  const remoteFrame = document.createElement("img");
-  const localFrame = document.createElement("img");
-  const remoteProgressiveFrame = document.createElement("canvas");
-  document.body.append(
-    remoteVideo,
-    localPreview,
-    remoteFrame,
-    localFrame,
-    remoteProgressiveFrame,
-  );
-  return {
-    pipeline: new MediaPipeline({
-      elements: {
-        remoteVideo,
-        localPreview,
-        remoteFrame,
-        localFrame,
-        remoteProgressiveFrame,
-      },
-      getPeerReady: () => true,
-      getPlatform: () => platformInfo,
-      getProtocol: () => undefined,
-      onState: (patch) => patches.push(patch),
-    }),
-    remoteVideo,
-    remoteFrame,
-    remoteProgressiveFrame,
-  };
-}
-
-function remoteStartControl() {
-  return {
-    kind: "iroh_media_control",
-    control: {
-      sessionId: "media-session",
-      event: "start",
-      state: {
-        mediaEpoch: 1,
-        video: {
-          feeds: { screen: true, camera: false },
-          quality: "balanced",
-        },
-        audio: {
-          microphoneEnabled: false,
-          systemAudioEnabled: false,
-        },
-      },
-    },
-  };
-}
+import type { MediaView } from "../lib/types";
+import {
+  mocks,
+  createObjectUrl,
+  captureCanvasStream,
+  FakeTrack,
+  FakeStream,
+  FakeRecorder,
+  createPipeline,
+  remoteStartControl,
+  setupMediaHarness,
+} from "../test/mediaHarness";
 
 describe("MediaPipeline authenticated streaming", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    FakeRecorder.instances = [];
-    sessionStorage.clear();
-    restoredSession();
-    mocks.mediaControl.mockResolvedValue({ accepted: true });
-    mocks.mediaPacketBatch.mockResolvedValue({ accepted: true });
-    mocks.startNativeScreenCapture.mockResolvedValue(undefined);
-    mocks.stopNativeScreenCapture.mockResolvedValue(undefined);
-    Object.defineProperty(globalThis, "MediaStream", {
-      configurable: true,
-      value: FakeStream,
-    });
-    Object.defineProperty(globalThis, "MediaRecorder", {
-      configurable: true,
-      value: FakeRecorder,
-    });
-    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-      configurable: true,
-      value: vi.fn(() => ({
-        beginPath: vi.fn(),
-        clearRect: vi.fn(),
-        clip: vi.fn(),
-        drawImage: vi.fn(),
-        fillRect: vi.fn(),
-        restore: vi.fn(),
-        roundRect: vi.fn(),
-        save: vi.fn(),
-        fillStyle: "",
-      })),
-    });
-    Object.defineProperty(HTMLCanvasElement.prototype, "captureStream", {
-      configurable: true,
-      value: captureCanvasStream,
-    });
-    Object.defineProperty(HTMLMediaElement.prototype, "pause", {
-      configurable: true,
-      value: vi.fn(),
-    });
-    Object.defineProperty(URL, "createObjectURL", {
-      configurable: true,
-      value: createObjectUrl,
-    });
-    Object.defineProperty(URL, "revokeObjectURL", {
-      configurable: true,
-      value: vi.fn(),
-    });
-  });
+  beforeEach(setupMediaHarness);
 
   it("sends recorder data after acceptance and ends source capture cleanly", async () => {
     const patches: Partial<MediaView>[] = [];
@@ -356,7 +129,7 @@ describe("MediaPipeline authenticated streaming", () => {
     expect(patches.some((patch) => patch.remoteReady === true)).toBe(true);
   });
 
-  it("renders native JPEG packets without the WebM decoder", () => {
+  it("renders JPEG packets without the WebM decoder", () => {
     const patches: Partial<MediaView>[] = [];
     const { pipeline, remoteFrame, remoteVideo } = createPipeline(patches);
     pipeline.handlePayload(remoteStartControl());
@@ -667,99 +440,6 @@ describe("MediaPipeline authenticated streaming", () => {
     };
     expect(start.state.video).toMatchObject({ codec: "jpeg", targetFps: 8 });
     pipeline.destroy();
-  });
-
-  it("uses native JPEG frames for Linux screen sharing", async () => {
-    const patches: Partial<MediaView>[] = [];
-    const { pipeline } = createPipeline(patches, {
-      ...platform,
-      runtime: "tauri",
-      os: "linux",
-      capture: { ...platform.capture, nativeScreenFrames: true },
-    });
-
-    await pipeline.startCapture({
-      screen: true,
-      camera: false,
-      microphone: false,
-      systemAudio: false,
-      quality: "balanced",
-    });
-    expect(mocks.openScreenCapture).not.toHaveBeenCalled();
-    expect(FakeRecorder.instances).toHaveLength(0);
-    const onFrame = mocks.startNativeScreenCapture.mock.calls[0]?.[1] as (
-      event: unknown,
-    ) => void;
-    const frame = {
-      type: "frame",
-      sequence: 0,
-      width: 854,
-      height: 480,
-      mimeType: "image/jpeg",
-      dataBase64: "_9j_2Q",
-    };
-    onFrame(frame);
-
-    await waitFor(() => expect(mocks.mediaPacketBatch).toHaveBeenCalled());
-    const packets = mocks.mediaPacketBatch.mock.calls[0]?.[0] as Array<{
-      mimeType: string;
-      standalone: boolean;
-    }>;
-    expect(packets[0]).toMatchObject({
-      mimeType: "image/jpeg",
-      standalone: true,
-    });
-    onFrame({ ...frame, sequence: 1 });
-    await Promise.resolve();
-    expect(mocks.mediaPacketBatch).toHaveBeenCalledTimes(1);
-    onFrame({ ...frame, sequence: 2, dataBase64: "_9j_2A" });
-    await waitFor(() =>
-      expect(mocks.mediaPacketBatch).toHaveBeenCalledTimes(2),
-    );
-    const start = mocks.mediaControl.mock.calls.find(
-      ([value]) => (value as { event?: string }).event === "start",
-    )?.[0] as { state: { video: { codec: string } } };
-    expect(start.state.video.codec).toBe("jpeg");
-    pipeline.destroy();
-  });
-
-  it("reports when authorized native capture produces no PipeWire frames", async () => {
-    vi.useFakeTimers();
-    try {
-      const patches: Partial<MediaView>[] = [];
-      const { pipeline } = createPipeline(patches, {
-        ...platform,
-        runtime: "tauri",
-        os: "linux",
-        capture: { ...platform.capture, nativeScreenFrames: true },
-      });
-
-      await pipeline.startCapture({
-        screen: true,
-        camera: false,
-        microphone: false,
-        systemAudio: false,
-        quality: "balanced",
-      });
-      await vi.advanceTimersByTimeAsync(8_100);
-
-      expect(
-        patches.some((patch) =>
-          patch.lastError?.includes("PipeWire produced no frames"),
-        ),
-      ).toBe(true);
-      expect(mocks.mediaControl).toHaveBeenCalledWith(
-        expect.objectContaining({ event: "stop" }),
-      );
-      expect(patches.at(-1)).toMatchObject({
-        callState: "connected",
-        localStream: null,
-      });
-      expect(mocks.mediaPacketBatch).not.toHaveBeenCalled();
-      pipeline.destroy();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("requests compatibility segments when appended media never decodes a frame", async () => {

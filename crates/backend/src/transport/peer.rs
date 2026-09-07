@@ -4,16 +4,7 @@
 //! dispatches inbound chat, file, and media envelopes.
 
 use anyhow::Result;
-use axum::{
-    Extension,
-    extract::{
-        State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
-    },
-    http::{HeaderMap, StatusCode, header},
-    response::IntoResponse,
-};
-use futures_util::{SinkExt, StreamExt};
+use axum::http::StatusCode;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration as StdDuration;
@@ -269,6 +260,7 @@ pub(crate) async fn accept_peer_envelope(
     let kind = payload_kind(&payload);
     let requires_active_runtime = file_batch.is_some()
         || kind == applets::file_transfer::FILE_TRANSFER_CONTROL_KIND
+        || kind == applets::file_transfer::FILE_TRANSFER_STATUS_KIND
         || kind.starts_with("iroh_media_");
     if requires_active_runtime && state.read_inner().settings.peer.pairing_id != pairing_id {
         return Err(AppError::peer_unavailable(
@@ -357,6 +349,7 @@ pub(crate) async fn accept_peer_envelope(
         None
     };
     let mut media_session_before = None;
+    let mut outbound_peer_pause = None;
     {
         let mut inner = state.write_inner();
         if !inner.allowed_pairing_ids.contains(&pairing_id)
@@ -418,6 +411,7 @@ pub(crate) async fn accept_peer_envelope(
             && transfer.pairing_id == pairing_id
         {
             transfer.paused_by_peer = control.paused;
+            outbound_peer_pause = Some((control.transfer_id.clone(), control.paused));
         }
         if let Some((session_id, media_epoch)) = remote_media_packet.as_ref() {
             inner
@@ -434,6 +428,29 @@ pub(crate) async fn accept_peer_envelope(
         }
         if !transient_payload {
             push_peer_message_locked(&mut inner, message_entry.clone());
+        }
+    }
+    // Receiver-side pause requests must survive a backend restart, otherwise a
+    // restarted sender resumes delivery into a transfer the receiver paused.
+    // The spool write is best-effort: the in-memory gate above already blocks
+    // delivery for this process, and failing the envelope would wrongly roll
+    // the peer's pause action back.
+    if let Some((transfer_id, paused)) = outbound_peer_pause {
+        let cache = state.read_inner().receive_cache_context();
+        let _spool_guard = state.outbound_file_lock.lock().await;
+        if let Err(error) = applets::file_transfer::mark_outbound_peer_paused(
+            state.file_dir.as_ref().map(|path| path.as_path()),
+            &cache,
+            &transfer_id,
+            paused,
+        )
+        .await
+        {
+            warn!(
+                error = ?error,
+                transfer_id = %transfer_id,
+                "failed to persist peer file pause state in the outbound spool"
+            );
         }
     }
     if (!transient_payload || persist_replay_tombstone)
@@ -482,7 +499,7 @@ pub(crate) async fn accept_peer_envelope(
     };
 
     if let Some(transfer) = transfer.as_ref() {
-        {
+        let updated_offer = {
             let mut inner = state.write_inner();
             // Record only after the receive-cache write is durable. The inbound
             // file guard remains held, so a concurrent retry cannot pass the
@@ -493,7 +510,8 @@ pub(crate) async fn accept_peer_envelope(
                 ));
             }
             inner.record_file_envelope_transfer(&replay_id, transfer.clone());
-        }
+            mark_inbound_file_offer_progress(&mut inner, &message_entry.pairing_id, transfer)
+        };
         if let Err(error) = state.persist().await {
             state.write_inner().forget_peer_envelope(&replay_id);
             return Err(AppError::internal(error.to_string()));
@@ -505,6 +523,44 @@ pub(crate) async fn accept_peer_envelope(
             message: None,
             transfer: Some(transfer.clone()),
         });
+        if let Some(message) = updated_offer {
+            state.broadcast(WsEvent {
+                event_type: "peer_message".to_string(),
+                pairing_id: Some(message.pairing_id.clone()),
+                settings: None,
+                message: Some(message),
+                transfer: None,
+            });
+        }
+        // Push completion to the sender off the acknowledgement path. The
+        // sender's own delivery loop normally records completion from its
+        // capsule response; this report heals the window where that response
+        // is lost and no loop is left to retry. Best-effort: a rejected or
+        // lost push leaves the pull path (redelivery against the still
+        // unacknowledged spool) as the fallback.
+        if transfer.complete {
+            let push_state = state.clone();
+            let push_payload = applets::file_transfer::status_payload(
+                &applets::file_transfer::FileTransferStatus {
+                    transfer_id: transfer.transfer_id.clone(),
+                    content_sha256: transfer.content_sha256.clone(),
+                    total_chunks: transfer.total_chunks,
+                    received_chunks: transfer.received_chunks,
+                    complete: transfer.complete,
+                },
+            );
+            let push_pairing_id = pairing_id.clone();
+            tokio::spawn(async move {
+                if let Err(error) =
+                    send_payload_to_expected_peer(&push_state, push_payload, &push_pairing_id).await
+                {
+                    debug!(
+                        error = ?error,
+                        "receiver completion report could not be pushed to the sender"
+                    );
+                }
+            });
+        }
     }
 
     if message_entry.payload.get("kind").and_then(Value::as_str) == Some("chat")
@@ -528,6 +584,47 @@ pub(crate) async fn accept_peer_envelope(
         "message": message_entry,
         "transfer": transfer,
     }))
+}
+
+/// Mirror receiver-side transfer progress into the durable received file
+/// offer, mirroring `mark_outbound_file_offer_completed` on the sender.
+///
+/// Both peers keep their copy of the offer message aligned with actual
+/// transfer state so a reload after the live receive-cache entry was removed
+/// (quota eviction, local copy removal) still renders the true status instead
+/// of regressing to "Waiting for data…". Returns the updated entry only when
+/// the recorded progress actually changed.
+fn mark_inbound_file_offer_progress(
+    inner: &mut InnerState,
+    pairing_id: &str,
+    transfer: &FileResumeEntry,
+) -> Option<PeerMessageEntry> {
+    let messages = inner.peer_messages.get_mut(pairing_id)?;
+    let message = messages.iter_mut().find(|message| {
+        message.direction == "received"
+            && message.payload.get("kind").and_then(Value::as_str) == Some("file_offer")
+            && message.payload.get("transferId").and_then(Value::as_str)
+                == Some(transfer.transfer_id.as_str())
+    })?;
+    let received = message
+        .payload
+        .get("receivedChunks")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let complete = message
+        .payload
+        .get("complete")
+        .and_then(Value::as_bool)
+        .unwrap_or_default();
+    if received == transfer.received_chunks as u64 && complete == transfer.complete {
+        return None;
+    }
+    message.payload["receivedChunks"] = json!(transfer.received_chunks);
+    message.payload["complete"] = json!(transfer.complete);
+    if transfer.complete && !complete {
+        message.payload["completedAt"] = json!(format_time(OffsetDateTime::now_utc()));
+    }
+    Some(message.clone())
 }
 
 fn validate_secure_envelope_metadata(
@@ -599,170 +696,6 @@ async fn persist_file_chunk_batch_locked(
     applets::file_transfer::persist_chunk_batch(file_dir, input, &cache, usage)
         .await
         .map_err(map_file_transfer_error)
-}
-
-pub(crate) async fn client_ws(
-    ws: WebSocketUpgrade,
-    State(state): State<AppState>,
-    Extension(session): Extension<SessionRecord>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let Some(ticket) = request_ws_ticket(&headers) else {
-        warn!("client WebSocket rejected: missing one-use ticket");
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    if !state.consume_ws_ticket(ticket, &session) {
-        warn!("client WebSocket rejected: invalid or consumed ticket");
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let Some(connection_lease) = state.acquire_ws_connection(&session) else {
-        warn!(session_id = %session.session_id, "client WebSocket rejected: session socket limit reached");
-        return StatusCode::TOO_MANY_REQUESTS.into_response();
-    };
-
-    debug!("client WebSocket accepted");
-    let session_id = session.session_id;
-    let auth_epoch = session.auth_epoch;
-    ws.max_message_size(64 * 1024)
-        .max_frame_size(64 * 1024)
-        .protocols(["secure-comms-v1"])
-        .on_upgrade(move |socket| {
-            websocket_loop(socket, state, session_id, auth_epoch, connection_lease)
-        })
-        .into_response()
-}
-
-fn request_ws_ticket(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get(header::SEC_WEBSOCKET_PROTOCOL)
-        .and_then(|value| value.to_str().ok())
-        .into_iter()
-        .flat_map(|value| value.split(','))
-        .map(str::trim)
-        .find(|value| value.starts_with("scws_") && value.len() <= 256)
-}
-
-pub(crate) async fn websocket_loop(
-    socket: WebSocket,
-    state: AppState,
-    session_id: String,
-    auth_epoch: u64,
-    _connection_lease: crate::domain::state::WsConnectionLease,
-) {
-    let socket_id = random_id("ws");
-    debug!(socket_id = %socket_id, "client WebSocket opened");
-    let (mut sender, mut receiver) = socket.split();
-    let mut events = state.events.subscribe();
-
-    let write_socket_id = socket_id.clone();
-    let write_state = state.clone();
-    let write_task = tokio::spawn(async move {
-        let mut auth_check = tokio::time::interval(StdDuration::from_secs(30));
-        auth_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            let received = tokio::select! {
-                _ = auth_check.tick() => {
-                    if !write_state.refresh_ws_session(&session_id, auth_epoch).await {
-                        warn!(socket_id = %write_socket_id, "closing WebSocket after session expiry or revocation");
-                        break;
-                    }
-                    continue;
-                }
-                received = events.recv() => received,
-            };
-            if !write_state
-                .write_inner()
-                .refresh_session_by_id(&session_id, auth_epoch)
-            {
-                warn!(socket_id = %write_socket_id, "dropping WebSocket event after session expiry or revocation");
-                break;
-            }
-            let event = match received {
-                Ok(event) => event,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    warn!(socket_id = %write_socket_id, skipped, "client WebSocket lagged; continuing with current events");
-                    WsEvent {
-                        event_type: "resync_required".to_string(),
-                        pairing_id: None,
-                        settings: None,
-                        message: None,
-                        transfer: None,
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            };
-            let Ok(text) = serde_json::to_string(&event) else {
-                warn!(socket_id = %write_socket_id, "failed to serialize WebSocket event");
-                continue;
-            };
-            match tokio::time::timeout(
-                StdDuration::from_secs(5),
-                sender.send(Message::Text(text.into())),
-            )
-            .await
-            {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    warn!(socket_id = %write_socket_id, error = %error, "failed to send WebSocket event");
-                    break;
-                }
-                Err(_) => {
-                    warn!(socket_id = %write_socket_id, "timed out sending WebSocket event");
-                    break;
-                }
-            }
-        }
-    });
-
-    while let Some(result) = receiver.next().await {
-        match result {
-            Ok(Message::Close(frame)) => {
-                debug!(
-                    socket_id = %socket_id,
-                    code = ?frame.as_ref().map(|frame| frame.code),
-                    reason = ?frame.as_ref().map(|frame| frame.reason.to_string()),
-                    "client WebSocket close frame received"
-                );
-                break;
-            }
-            Err(error) => {
-                warn!(socket_id = %socket_id, error = %error, "client WebSocket receive failed");
-                break;
-            }
-            _ => {}
-        }
-    }
-
-    write_task.abort();
-    debug!(socket_id = %socket_id, "client WebSocket closed");
-}
-
-pub(crate) fn request_session_tokens(headers: &HeaderMap) -> Vec<String> {
-    headers
-        .get(header::COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .into_iter()
-        .flat_map(|cookies| cookies.split(';'))
-        .filter_map(|pair| {
-            let (name, value) = pair.trim().split_once('=')?;
-            (name == "sc_session" || name.starts_with("sc_session_")).then(|| value.to_string())
-        })
-        .collect()
-}
-
-pub(crate) fn require_session_token(
-    state: &AppState,
-    token: &str,
-    request_proof: &str,
-    roles: &[Role],
-) -> Result<SessionRecord, AppError> {
-    let session = state
-        .authenticate_session(token, Some(request_proof))
-        .ok_or_else(|| AppError::unauthorized("unauthorized"))?;
-    if !roles.contains(&session.role) {
-        return Err(AppError::unauthorized("unauthorized"));
-    }
-    Ok(session)
 }
 
 #[cfg(test)]

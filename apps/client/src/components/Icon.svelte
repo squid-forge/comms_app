@@ -107,6 +107,12 @@
     <path d="M8 9h8M8 13h5" />
   {:else if name === "edit"}
     <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+  {:else if name === "zoom-in"}
+    <circle cx="11" cy="11" r="7" />
+    <path d="m21 21-4.3-4.3M11 8v6M8 11h6" />
+  {:else if name === "zoom-out"}
+    <circle cx="11" cy="11" r="7" />
+    <path d="m21 21-4.3-4.3M8 11h6" />
   {:else}
     <circle cx="12" cy="12" r="9" />
   {/if}

@@ -726,6 +726,7 @@ fn restored_outbound_spool_rebuilds_missing_offer_and_allows_session_reclaim() {
             content_verified: true,
             offer_sent: true,
             paused: false,
+            paused_by_peer: false,
         },
     );
 

@@ -1,3 +1,12 @@
+import { api } from "../lib/api.js";
+import { settleWithin } from "../lib/bootstrapDeadline.js";
+import {
+  estimatedUncompressedBytes,
+  applyVideoContentHint,
+  usesAttentionFrames,
+  isFrameStreamMimeType,
+  packetDurationMs,
+} from "./mediaCapturePolicy.js";
 import {
   keepNewestMediaItems,
   mediaErrorMessage as errorMessage,
@@ -43,9 +52,8 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       throw new Error("wait for the presentation to connect before streaming");
     }
     const capture = this.getPlatform()?.capture;
-    const nativeScreen = Boolean(screen && capture?.nativeScreenFrames);
     const attentionScreen = Boolean(
-      screen && !nativeScreen && !camera && !microphone && !systemAudio,
+      screen && !camera && !microphone && !systemAudio,
     );
     if (screen && !capture?.screen) {
       throw new Error("screen capture is disabled on this platform");
@@ -59,14 +67,10 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     if (systemAudio && (!screen || !capture?.systemAudio)) {
       throw new Error("system audio capture is disabled on this platform");
     }
-    if (nativeScreen && (camera || microphone || systemAudio)) {
-      throw new Error(
-        "native screen presentation currently supports screen video only; turn off camera, microphone, and system audio",
-      );
-    }
-    const recorderMimeType =
-      nativeScreen || attentionScreen ? "" : selectMediaRecorderMimeType();
-    if (!nativeScreen && !attentionScreen && !recorderMimeType) {
+    const recorderMimeType = attentionScreen
+      ? ""
+      : selectMediaRecorderMimeType();
+    if (!attentionScreen && !recorderMimeType) {
       throw new Error("VP8/Opus WebM recording is unavailable in this runtime");
     }
 
@@ -85,48 +89,25 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         quality,
       );
 
-      if (nativeScreen) {
-        await this.nativeFrames.start(profile);
-        this.activeShare = {
-          screen: true,
-          camera: false,
-          microphone: false,
-          systemAudio: false,
-          profile,
-        };
-        await this.sendControl("start", this.mediaState(this.activeShare));
-        if (
-          this.captureGeneration !== captureGeneration ||
-          !this.nativeFrames.active
-        ) {
-          await this.sendControl("stop").catch(() => {});
-          return;
-        }
-        const nativeEpoch = this.epoch;
-        this.nativeFrames.beginPublishing((frame) => {
-          void this.queueBlob(frame, "image/jpeg", nativeEpoch, true);
-        });
-        this.setState({
-          callState: "streaming",
-          screenEnabled: true,
-          cameraEnabled: false,
-          micEnabled: false,
-          systemAudioEnabled: false,
-          quality: profile.quality,
-          localStream: null,
-          nativeScreenActive: true,
-          lastError: "",
-        });
-        return;
-      }
-
       // WebKit requires getDisplayMedia to run in the original click's
       // transient-activation task. The accepted-session check above proves the
       // media session already exists, so no backend await may precede this.
-      if (screen)
-        this.screenStream = await openScreenCapture({ audio: systemAudio });
-      if (camera || microphone)
-        this.userStream = await openUserCapture({ camera, microphone });
+      if (screen) {
+        const stream = await openScreenCapture({ audio: systemAudio });
+        if (this.captureGeneration !== captureGeneration) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        this.screenStream = stream;
+      }
+      if (camera || microphone) {
+        const stream = await openUserCapture({ camera, microphone });
+        if (this.captureGeneration !== captureGeneration) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        this.userStream = stream;
+      }
       const capturedSystemAudio = Boolean(
         systemAudio && this.screenStream?.getAudioTracks().length,
       );
@@ -175,7 +156,9 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       if (attentionScreen)
         this.attentionFrames.start(this.outputStream, profile);
       await this.sendControl("start", this.mediaState(this.activeShare));
-      if (this.captureGeneration !== captureGeneration || !this.outputStream) {
+      // Superseded starts have no authority to stop a newer publisher.
+      if (this.captureGeneration !== captureGeneration) return;
+      if (!this.outputStream) {
         await this.sendControl("stop").catch(() => {});
         return;
       }
@@ -195,11 +178,11 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         systemAudioEnabled: capturedSystemAudio,
         quality: profile.quality,
         localStream: this.outputStream,
-        nativeScreenActive: false,
         lastError: "",
       });
     } catch (error) {
-      const captureEnded = this.captureGeneration !== captureGeneration;
+      // A superseded permission request must not tear down a newer capture.
+      if (this.captureGeneration !== captureGeneration) return;
       this.stopCapture();
       this.setState({
         localStream: null,
@@ -207,20 +190,13 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         cameraEnabled: false,
         micEnabled: false,
         systemAudioEnabled: false,
-        nativeScreenActive: false,
       });
-      if (captureEnded) return;
       throw error;
     }
   }
 
   async updateQuality(quality: string) {
     const current = this.activeShare;
-    if (this.nativeFrames.active) {
-      throw new Error(
-        "stop native screen presentation before changing quality",
-      );
-    }
     if (!current || !this.outputStream || !this.acceptedSessionId) {
       throw new Error("start the stream before changing its quality");
     }
@@ -271,11 +247,11 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         lastError: "",
       });
     } catch (error) {
+      if (this.epoch !== updateEpoch) return;
       this.stopCapture();
       this.setState({
         callState: "connected",
         localStream: null,
-        nativeScreenActive: false,
         screenEnabled: false,
         cameraEnabled: false,
         micEnabled: false,
@@ -289,7 +265,6 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     this.captureGeneration += 1;
     this.epoch += 1;
     this.resetPublishingOutput(true);
-    void this.nativeFrames.stopLocal();
     this.screenStream = null;
     this.userStream = null;
     this.activeShare = null;
@@ -339,7 +314,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   }
 
   protected hasLocalPublishing() {
-    return Boolean(this.outputStream || this.nativeFrames.active);
+    return Boolean(this.outputStream);
   }
 
   async stopStreaming() {
@@ -347,11 +322,9 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   }
 
   protected async endLocalPublishing(lastError: string) {
+    const stoppedSessionId = this.sessionId;
     const shouldNotifyPeer = Boolean(this.sessionId && this.getPeerReady());
     this.stopCapture();
-    if (shouldNotifyPeer) {
-      await this.sendControl("stop").catch(() => {});
-    }
     this.setState({
       callState: shouldNotifyPeer
         ? this.remotePublishing
@@ -363,9 +336,11 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       micEnabled: false,
       systemAudioEnabled: false,
       localStream: null,
-      nativeScreenActive: false,
       lastError,
     });
+    if (shouldNotifyPeer) {
+      await this.sendControl("stop", null, stoppedSessionId).catch(() => {});
+    }
   }
 
   protected composeOutputStream(share: ActiveShare): MediaStream {
@@ -477,14 +452,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         }
         // An unexpected recorder stop is a stream discontinuity. Start a new epoch
         // rather than appending a second WebM initialization segment to this one.
-        void this.restartRecorderForPeer().catch((error: unknown) => {
-          this.setState({
-            lastError:
-              error instanceof Error
-                ? error.message
-                : "media recorder could not restart",
-          });
-        });
+        this.restartPublishingForPeer("media recorder could not restart");
       },
       { once: true },
     );
@@ -543,14 +511,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       this.setState({
         lastError: "media route congested; restarting the live stream",
       });
-      void this.restartRecorderForPeer().catch((error: unknown) => {
-        this.setState({
-          lastError:
-            error instanceof Error
-              ? error.message
-              : "media stream could not restart",
-        });
-      });
+      this.restartPublishingForPeer("media stream could not restart");
       return Promise.resolve();
     }
     return this.drainMediaSendQueue();
@@ -579,12 +540,15 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         await sendMediaBlob({
           ...next,
           sessionId: this.sessionId,
+          isCurrent: () =>
+            next.mediaEpoch === this.epoch && Boolean(this.acceptedSessionId),
           durationMs: packetDurationMs(next, this.recorderSliceMs()),
           packetBytes: this.packetBytes(),
           packetBatch: this.packetBatchPackets(),
           onBatch: (metric) => this.onMetric({ kind: "sent", ...metric }),
         });
       } catch (error) {
+        if (await this.discardEndedMediaFailure(next.mediaEpoch)) continue;
         const message =
           error instanceof Error
             ? error.message
@@ -604,15 +568,8 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
             // stream, but it must not tear down the user's capture. Restart in
             // self-contained segment mode so a later packet can recover.
             this.forceStandaloneSegments = true;
-            void this.restartRecorderForPeer().catch(
-              (restartError: unknown) => {
-                this.setState({
-                  lastError: errorMessage(
-                    restartError,
-                    "media stream could not recover after congestion",
-                  ),
-                });
-              },
+            this.restartPublishingForPeer(
+              "media stream could not recover after congestion",
             );
             break;
           }
@@ -620,6 +577,25 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       }
     }
     this.reportMediaQueue();
+  }
+
+  private async discardEndedMediaFailure(mediaEpoch: number): Promise<boolean> {
+    if (mediaEpoch !== this.epoch || !this.acceptedSessionId) return true;
+    const sessionId = this.sessionId;
+    try {
+      // Peer hangup can reach Rust before its browser event. Check authoritative
+      // state briefly so a normal close is not reported as a transport fault.
+      const result = await settleWithin(api.mediaState(), 500);
+      if (mediaEpoch !== this.epoch || sessionId !== this.sessionId)
+        return true;
+      if (!result.timedOut && result.value.active === false) {
+        await this.reconcileServerState(result.value);
+        return true;
+      }
+    } catch {
+      // If state is unavailable, preserve the original packet failure.
+    }
+    return mediaEpoch !== this.epoch || !this.acceptedSessionId;
   }
 
   async restartRecorderForPeer() {
@@ -644,16 +620,6 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     const restartEpoch = this.epoch;
     this.sequence = 0;
     this.mediaBlobQueue = [];
-    if (this.nativeFrames.active) {
-      await this.sendControl("start", this.mediaState(share));
-      if (this.epoch !== restartEpoch || !this.nativeFrames.active) return;
-      this.nativeFrames.beginPublishing((frame) => {
-        void this.queueBlob(frame, "image/jpeg", restartEpoch, true);
-      });
-      this.persistCallSession("connected");
-      this.setState({ lastError: "" });
-      return;
-    }
     if (this.attentionFrames.active) {
       await this.sendControl("start", this.mediaState(share));
       if (this.epoch !== restartEpoch || !this.attentionFrames.active) return;
@@ -681,7 +647,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     return presentationMediaState(
       share,
       this.epoch,
-      this.nativeFrames.active || this.attentionFrames.active,
+      this.attentionFrames.active,
     );
   }
 
@@ -758,58 +724,4 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     const platform = this.getPlatform();
     return platform?.runtime === "tauri" && platform.os === "linux";
   }
-}
-
-function estimatedUncompressedBytes(
-  share: ActiveShare | null,
-  durationMs: number,
-): number {
-  if (!share) return 0;
-  const seconds = Math.max(0.001, durationMs / 1_000);
-  const videoBytes =
-    share.screen || share.camera
-      ? share.profile.width *
-        share.profile.height *
-        share.profile.fps *
-        4 *
-        seconds
-      : 0;
-  const audioBytes =
-    share.microphone || share.systemAudio ? 48_000 * 2 * 2 * seconds : 0;
-  return Math.max(1, Math.round(videoBytes + audioBytes));
-}
-
-function applyVideoContentHint(
-  stream: MediaStream,
-  hint: "detail" | "motion",
-): void {
-  for (const track of stream.getVideoTracks()) {
-    try {
-      track.contentHint = hint;
-    } catch {
-      // Older WebViews expose the property but reject assignments.
-    }
-  }
-}
-
-function usesAttentionFrames(share: ActiveShare): boolean {
-  return (
-    share.screen && !share.camera && !share.microphone && !share.systemAudio
-  );
-}
-
-function isFrameStreamMimeType(mimeType: string): boolean {
-  return mimeType.split(";", 1)[0]?.trim().toLowerCase() === "image/jpeg";
-}
-
-function packetDurationMs(
-  item: MediaBlobQueueItem,
-  fallbackMs: number,
-): number {
-  if (!isFrameStreamMimeType(item.mimeType)) return fallbackMs;
-  // Frame packets carry the real capture cadence; recorder slices carry the
-  // recorder's slice length.
-  const delta =
-    item.frameDeltaMs && item.frameDeltaMs > 0 ? item.frameDeltaMs : fallbackMs;
-  return Math.min(5_000, Math.max(1, delta));
 }

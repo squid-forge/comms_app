@@ -14,6 +14,62 @@ function linkedTransfers(messages, transfers) {
   return fileTransferPresentation(messages, transfers).byMessageId;
 }
 
+test("a completed resume clears obsolete pause state", () => {
+  const live = {
+    transferId: "finished-paused",
+    fileName: "archive.bin",
+    totalChunks: 2,
+    receivedChunks: 1,
+    complete: false,
+    outgoing: true,
+    paused: true,
+    pausedBy: "error",
+    pauseReasons: ["error"],
+    status: "Paused after connection error · Resume to retry",
+  };
+  const result = reconcileResumedTransfers(
+    [live],
+    [],
+    [
+      {
+        ...live,
+        receivedChunks: 2,
+        complete: true,
+        paused: false,
+      },
+    ],
+  );
+  assert.equal(result.items[0].status, "Delivered");
+  assert.equal(result.items[0].paused, false);
+  assert.deepEqual(result.items[0].pauseReasons, []);
+  assert.deepEqual(result.outgoingToResume, []);
+});
+
+test("durable metadata cannot replace a live delivery status", () => {
+  const live = {
+    transferId: "active-status",
+    fileName: "archive.bin",
+    totalChunks: 4,
+    receivedChunks: 1,
+    complete: false,
+    outgoing: true,
+    status: "Sending 2–3 of 4…",
+  };
+  const result = reconcileResumedTransfers(
+    [live],
+    [],
+    [
+      {
+        ...live,
+        stagedChunks: 4,
+        status: "Resuming from encrypted staging…",
+      },
+    ],
+  );
+  assert.equal(result.items[0], live);
+  assert.equal(result.items[0].status, "Sending 2–3 of 4…");
+});
+
 test("a late allocation response collapses its restored transfer into the preview bubble", () => {
   const preview = {
     transferId: "pending-local-picture",
@@ -164,6 +220,88 @@ test("durable outgoing snapshots reuse live objects and select resumable work", 
     ["out-1"],
   );
   assert.deepEqual(result.items[1].pauseReasons, ["sender"]);
+});
+
+test("a live in-flight send keeps its status across durable resume reconciliation", () => {
+  const live = {
+    transferId: "out-live",
+    fileName: "video.mp4",
+    totalChunks: 6,
+    receivedChunks: 3,
+    complete: false,
+    outgoing: true,
+    status: "Sending 4–6 of 6…",
+  };
+  const snapshot = {
+    transferId: "out-live",
+    fileName: "video.mp4",
+    totalChunks: 6,
+    stagedChunks: 6,
+    receivedChunks: 3,
+    complete: false,
+    outgoing: true,
+  };
+
+  const result = reconcileResumedTransfers([live], [], [snapshot], 1_000);
+
+  assert.equal(result.items[0], live);
+  assert.equal(live.status, "Sending 4–6 of 6…");
+  assert.equal(live.paused, false);
+  assert.deepEqual(live.pauseReasons, []);
+});
+
+test("a durable receiver pause renders as paused by peer and blocks auto-resume", () => {
+  const snapshot = {
+    transferId: "out-peer-paused",
+    fileName: "album.zip",
+    totalChunks: 4,
+    stagedChunks: 4,
+    receivedChunks: 1,
+    complete: false,
+    outgoing: true,
+    pausedByPeer: true,
+  };
+
+  const result = reconcileResumedTransfers([], [], [snapshot], 1_000);
+
+  assert.equal(result.items[0].status, "Paused by peer");
+  assert.equal(result.items[0].pausedBy, "receiver");
+  assert.deepEqual(result.items[0].pauseReasons, ["receiver"]);
+  assert.deepEqual(result.outgoingToResume, []);
+});
+
+test("a live error pause unions with durable pause reasons instead of being discarded", () => {
+  const live = {
+    transferId: "out-errored",
+    fileName: "deck.pdf",
+    totalChunks: 2,
+    receivedChunks: 1,
+    complete: false,
+    outgoing: true,
+    paused: true,
+    pausedBy: "error",
+    pauseReasons: ["error"],
+    status: "Paused after connection error · Resume to retry",
+  };
+  const snapshot = {
+    transferId: "out-errored",
+    fileName: "deck.pdf",
+    totalChunks: 2,
+    stagedChunks: 2,
+    receivedChunks: 1,
+    complete: false,
+    outgoing: true,
+    pausedByPeer: true,
+  };
+
+  const result = reconcileResumedTransfers([live], [], [snapshot], 1_000);
+
+  assert.equal(result.items[0], live);
+  assert.equal(live.paused, true);
+  assert.equal(live.status, "Paused by peer");
+  assert.equal(live.pausedBy, "receiver");
+  assert.deepEqual(new Set(live.pauseReasons), new Set(["error", "receiver"]));
+  assert.deepEqual(result.outgoingToResume, []);
 });
 
 test("file actions resolve caption-rendered copies to canonical state", () => {
@@ -326,6 +464,30 @@ test("an older sender offer never regresses live acknowledgement progress", () =
   assert.equal(live.receivedChunks, 2);
 });
 
+test("a persisted received offer mirrors the receiver's completion state", () => {
+  const received = {
+    ...sentOffer(true),
+    messageId: "received-file-offer",
+    direction: "received",
+  };
+  const transfer = transferFromPersistedOffer(received);
+  assert.equal(transfer.complete, true);
+  assert.equal(transfer.receivedChunks, 3);
+  assert.equal(transfer.outgoing, false);
+  assert.equal(transfer.status, "Received");
+});
+
+test("an incomplete received offer still waits for data", () => {
+  const received = {
+    ...sentOffer(false),
+    messageId: "received-file-offer",
+    direction: "received",
+  };
+  const transfer = transferFromPersistedOffer(received);
+  assert.equal(transfer.complete, false);
+  assert.equal(transfer.status, "Waiting for data…");
+});
+
 test("an unacknowledged sent offer is not mislabeled as a delivered file", () => {
   const transfer = transferFromPersistedOffer(sentOffer(false));
   assert.equal(transfer.complete, false);
@@ -411,4 +573,33 @@ test("malformed persisted captions never replace typed transfer metadata", () =>
     linkedTransfers([message], [live]).get(message.messageId).caption,
     "Known safe caption",
   );
+});
+
+test("completed incoming snapshots clear stale local and peer pauses", () => {
+  const [received] = hydrateIncomingTransfers(
+    [
+      {
+        transferId: "received-complete",
+        fileName: "file.bin",
+        totalChunks: 2,
+        receivedChunks: 2,
+        complete: true,
+      },
+    ],
+    [
+      {
+        transferId: "received-complete",
+        fileName: "file.bin",
+        totalChunks: 2,
+        receivedChunks: 1,
+        complete: false,
+        paused: true,
+        pauseReasons: ["sender", "receiver"],
+      },
+    ],
+  );
+  assert.equal(received.complete, true);
+  assert.equal(received.paused, false);
+  assert.deepEqual(received.pauseReasons, []);
+  assert.equal(received.status, "Received");
 });

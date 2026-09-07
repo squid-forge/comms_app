@@ -106,6 +106,51 @@ describe("FileBatchSender durable workflow", () => {
     expect(mocks.fileDeliver).toHaveBeenCalledTimes(1);
   });
 
+  it("discards a restored delivery response after cancellation", async () => {
+    let complete!: (value: unknown) => void;
+    mocks.fileDeliver.mockImplementationOnce(
+      () => new Promise((resolve) => (complete = resolve)),
+    );
+    const sender = new FileBatchSender({ getProtocol: () => undefined });
+    const progress = vi.fn();
+    const delivery = sender.resumeStored("file-workflow", 3, 1, progress);
+    await vi.waitFor(() => expect(mocks.fileDeliver).toHaveBeenCalledOnce());
+    sender.cancel("file-workflow");
+    progress.mockClear();
+    complete({
+      transfer: {
+        transferId: "file-workflow",
+        totalChunks: 3,
+        receivedChunks: 3,
+        complete: true,
+      },
+    });
+
+    await expect(delivery).rejects.toMatchObject({
+      name: "FileSendCancelledError",
+    });
+    expect(progress).not.toHaveBeenCalled();
+  });
+
+  it("requires backend completion confirmation when restoring delivery", async () => {
+    mocks.fileDeliver.mockResolvedValue({
+      transfer: {
+        transferId: "file-workflow",
+        totalChunks: 3,
+        receivedChunks: 3,
+        complete: false,
+      },
+    });
+    const sender = new FileBatchSender({ getProtocol: () => undefined });
+    const progress = vi.fn();
+    await expect(
+      sender.resumeStored("file-workflow", 3, 1, progress),
+    ).rejects.toThrow("peer did not confirm the completed file");
+    expect(progress).not.toHaveBeenCalledWith(
+      expect.objectContaining({ active: false, sent: 3, paused: false }),
+    );
+  });
+
   it("reattaches the same source after partial staging without resending its durable prefix", async () => {
     mocks.fileTransfer.mockResolvedValue({
       transferId: "file-workflow",

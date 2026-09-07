@@ -52,6 +52,7 @@ export class AppSync extends AppInteractions {
       reconciled.outgoingToResume.forEach((transfer) =>
         this.fileTransfers.resumeStored(transfer),
       );
+      this.scheduleFileRefresh();
     } finally {
       this.fileRefreshPending = false;
       if (this.fileRefreshQueued) {
@@ -310,15 +311,15 @@ export class AppSync extends AppInteractions {
   };
   override scheduleFileRefresh = (delay?: number) => {
     clearTimeout(this.fileTimer);
-    const hasIncomingWork = this.transfers.some(
-      (transfer) =>
-        !transfer.outgoing && !transfer.complete && !transfer.removed,
+    const hasWork = this.transfers.some(
+      (transfer) => !transfer.complete && !transfer.removed,
     );
-    if (this.stopped || !hasIncomingWork) {
+    if (this.stopped || !hasWork) {
       this.fileTimer = 0;
       return;
     }
     this.fileTimer = window.setTimeout(async () => {
+      this.fileTimer = 0;
       if (document.visibilityState === "visible") {
         await this.refreshFiles().catch((error) =>
           this.logUi(
@@ -380,22 +381,32 @@ export class AppSync extends AppInteractions {
       });
     }
     if (data.type === "file_transfer" && data.transfer) {
-      const [authoritative] = this.hydrateIncomingTransfers([data.transfer]);
-      if (!authoritative) return;
-      this.transfers = this.capTransferList([
-        ...this.transfers.filter(
-          (transfer) => transfer.transferId !== authoritative.transferId,
-        ),
-        authoritative,
-      ]);
-      this.logUi(
-        "debug",
-        "files",
-        `${authoritative.transferId}: receiver acknowledged ${authoritative.receivedChunks}/${authoritative.totalChunks} chunks${authoritative.complete ? " (complete)" : ""}`,
+      const eventTransfer = data.transfer;
+      // Sender-side progress is owned by the delivery loop and durable
+      // resume snapshots. An incoming-progress event must never replace an
+      // outgoing transfer with the same identifier.
+      const outgoingExists = this.transfers.some(
+        (transfer) =>
+          transfer.outgoing && transfer.transferId === eventTransfer.transferId,
       );
-      this.scheduleFileRefresh(authoritative.complete ? 15000 : 1000);
-      if (authoritative.complete)
-        this.logUi("info", "files", "Incoming transfer completed");
+      if (!outgoingExists) {
+        const [authoritative] = this.hydrateIncomingTransfers([eventTransfer]);
+        if (!authoritative) return;
+        this.transfers = this.capTransferList([
+          ...this.transfers.filter(
+            (transfer) => transfer.transferId !== authoritative.transferId,
+          ),
+          authoritative,
+        ]);
+        this.logUi(
+          "debug",
+          "files",
+          `${authoritative.transferId}: receiver acknowledged ${authoritative.receivedChunks}/${authoritative.totalChunks} chunks${authoritative.complete ? " (complete)" : ""}`,
+        );
+        this.scheduleFileRefresh(authoritative.complete ? 15000 : 1000);
+        if (authoritative.complete)
+          this.logUi("info", "files", "Incoming transfer completed");
+      }
     }
     if (data.type === "peer_message" && data.message) {
       const kind =
@@ -423,6 +434,18 @@ export class AppSync extends AppInteractions {
             transfer,
             data.message.payload.paused,
           );
+      } else if (kind === "file_transfer_status") {
+        // The receiver pushed a completion report the sender's own delivery
+        // loop may have missed. The paired offer-message broadcast carries
+        // the rendered status; reconcile durable spool state from disk.
+        void this.refreshFiles().catch((error) =>
+          this.logUi(
+            "warning",
+            "files",
+            "Receiver status report could not be reconciled",
+            error,
+          ),
+        );
       } else {
         if (kind === "file_offer" && data.message.direction === "received") {
           this.applyIncomingOffer(data.message.payload);

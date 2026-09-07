@@ -12,7 +12,7 @@ use crate::{
     server::boot::AppError,
     server::runtime::{SESSION_ROTATION_INTERVAL_SECONDS, SESSION_TTL_SECONDS},
     support::util::scoped_cookie_name,
-    transport::peer::request_session_tokens,
+    transport::client_socket::request_session_tokens,
 };
 
 #[derive(Debug, Deserialize)]

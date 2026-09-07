@@ -459,13 +459,11 @@ export abstract class AppInteractions extends AppContacts {
     remote: HTMLVideoElement,
     local: HTMLVideoElement,
     incomingFrame: HTMLImageElement,
-    previewFrame: HTMLImageElement,
     incomingProgressiveFrame: HTMLCanvasElement,
   ) => {
     this.remoteVideo = remote;
     this.localVideo = local;
     this.remoteFrame = incomingFrame;
-    this.localFrame = previewFrame;
     this.remoteProgressiveFrame = incomingProgressiveFrame;
     this.ensureMedia();
   };
@@ -475,7 +473,6 @@ export abstract class AppInteractions extends AppContacts {
       !this.remoteVideo ||
       !this.localVideo ||
       !this.remoteFrame ||
-      !this.localFrame ||
       !this.remoteProgressiveFrame
     )
       return this.media;
@@ -490,7 +487,6 @@ export abstract class AppInteractions extends AppContacts {
         remoteVideo: this.remoteVideo,
         localPreview: this.localVideo,
         remoteFrame: this.remoteFrame,
-        localFrame: this.localFrame,
         remoteProgressiveFrame: this.remoteProgressiveFrame,
       },
       onState: (patch: Partial<MediaView>) => {
@@ -611,6 +607,7 @@ export abstract class AppInteractions extends AppContacts {
           outgoingPreview.createOutgoingPreview(outboundFile),
         );
         this.transfers = this.capTransferList([...this.transfers, item]);
+        if (!this.fileTimer) this.scheduleFileRefresh();
       } catch (error) {
         this.tell(
           error instanceof Error ? error.message : String(error),
@@ -622,6 +619,10 @@ export abstract class AppInteractions extends AppContacts {
   };
   fileTransfers = new FileTransferController({
     getProtocol: () => this.context?.protocol,
+    trackTransfer: (transfer) => {
+      const tracked = $state(transfer);
+      return tracked;
+    },
     onChange: () =>
       (this.transfers = this.capTransferList([...this.transfers])),
     onMessage: this.upsertMessage,

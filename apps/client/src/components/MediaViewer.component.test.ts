@@ -78,4 +78,120 @@ describe("MediaViewer", () => {
     expect(document.body.style.overflow).toBe("");
     expect(document.activeElement).toBe(trigger);
   });
+
+  it("zooms media in and out and resets to fit from the toolbar", async () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer({
+        fileName: "clip.webm",
+        mimeType: "video/webm",
+      }),
+    });
+
+    const video = view.getByLabelText("Preview of clip.webm");
+    expect(video.style.width).toBe("");
+
+    await fireEvent.click(view.getByTitle("Zoom in"));
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("125%");
+    expect(video.style.width).toBe("125%");
+
+    await fireEvent.click(view.getByTitle("Zoom out"));
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("100%");
+    expect(video.style.width).toBe("");
+
+    await fireEvent.click(view.getByTitle("Zoom in"));
+    await fireEvent.click(view.getByTitle("Zoom in"));
+    await fireEvent.click(view.getByTitle("Reset zoom to fit"));
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("100%");
+  });
+
+  it("supports keyboard zoom on the media stage", async () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer(),
+    });
+
+    const stage = view.getByRole("region", {
+      name: "Preview media, use plus and minus keys to zoom",
+    });
+    await fireEvent.keyDown(stage, { key: "+" });
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("125%");
+    await fireEvent.keyDown(stage, { key: "-" });
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("100%");
+    await fireEvent.keyDown(stage, { key: "0" });
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("100%");
+  });
+
+  it("clamps zoom to the supported range", async () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer(),
+    });
+
+    const zoomIn = view.getByTitle("Zoom in");
+    for (let index = 0; index < 12; index += 1) {
+      await fireEvent.click(zoomIn);
+    }
+    expect(zoomIn.hasAttribute("disabled")).toBe(true);
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("400%");
+
+    const zoomOut = view.getByTitle("Zoom out");
+    for (let index = 0; index < 20; index += 1) {
+      await fireEvent.click(zoomOut);
+    }
+    expect(zoomOut.hasAttribute("disabled")).toBe(true);
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("25%");
+  });
+
+  it("omits zoom controls for audio previews", () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer({
+        fileName: "voice note.webm",
+        mimeType: "audio/webm",
+      }),
+    });
+
+    expect(view.queryByTitle("Zoom in")).toBeNull();
+    expect(view.queryByRole("region")).toBeNull();
+  });
+
+  it("resizes the panel with the keyboard handle and resets with Home", async () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer(),
+    });
+
+    const handle = view.getByRole("separator", {
+      name: "Resize preview (arrow keys, Home resets)",
+    });
+    const panel = handle.parentElement as HTMLElement;
+    panel.getBoundingClientRect = () =>
+      ({ width: 800, height: 600 }) as DOMRect;
+
+    await fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(panel.style.width).toBe("824px");
+    await fireEvent.keyDown(handle, { key: "ArrowDown", shiftKey: true });
+    expect(panel.style.height).toBe("664px");
+    await fireEvent.keyDown(handle, { key: "ArrowUp" });
+    expect(panel.style.height).toBe("640px");
+    await fireEvent.keyDown(handle, { key: "Home" });
+    expect(panel.style.width).toBe("");
+    expect(panel.style.height).toBe("");
+  });
+
+  it("persists the resized panel dimensions for the next preview", async () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer(),
+    });
+
+    const handle = view.getByRole("separator", {
+      name: "Resize preview (arrow keys, Home resets)",
+    });
+    const panel = handle.parentElement as HTMLElement;
+    panel.getBoundingClientRect = () =>
+      ({ width: 900, height: 500 }) as DOMRect;
+    await fireEvent.keyDown(handle, { key: "ArrowLeft" });
+    view.unmount();
+
+    const second = render(MediaViewer, { transfer: previewTransfer() });
+    const restored = document.querySelector(".viewer-panel") as HTMLElement;
+    expect(restored.style.width).toBe("876px");
+    second.unmount();
+  });
 });

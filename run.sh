@@ -463,6 +463,7 @@ verify_project() {
   node scripts/check-schemas.mjs
   node scripts/check-runtime-network-policy.mjs
   node scripts/check-release-policy.mjs
+  node --test scripts/create-build-evidence.test.mjs
   bash scripts/run/node-dependencies.test.sh
   bash scripts/run/cache.test.sh
   bash scripts/run/desktop.test.sh

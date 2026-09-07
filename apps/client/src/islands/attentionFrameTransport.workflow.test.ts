@@ -13,6 +13,46 @@ const profile: QualityProfile = {
   audioBitrate: 24_000,
 };
 
+function refreshHarness() {
+  vi.useFakeTimers({
+    toFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "Date",
+      "performance",
+    ],
+  });
+  const pixels = new Uint8ClampedArray(80 * 45 * 4);
+  const context = {
+    drawImage: vi.fn(),
+    fillRect: vi.fn(),
+    fillStyle: "",
+    getImageData: vi.fn(() => ({ data: pixels })),
+  } as unknown as CanvasRenderingContext2D;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+    (callback) =>
+      callback(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])])),
+  );
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(
+    HTMLMediaElement.HAVE_CURRENT_DATA,
+  );
+  vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(
+    854,
+  );
+  vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(
+    480,
+  );
+  const frames: Blob[] = [];
+  const onError = vi.fn();
+  const transport = new AttentionFrameTransport({ onError });
+  transport.start({} as MediaStream, profile);
+  return { transport, frames, pixels, onError };
+}
+
 describe("AttentionFrameTransport", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -20,7 +60,7 @@ describe("AttentionFrameTransport", () => {
     document.body.replaceChildren();
   });
 
-  it("sends a complete base and regenerates only changed adaptive segments", async () => {
+  it("sends a complete base and regenerates changed segments alongside refreshes", async () => {
     vi.useFakeTimers();
     const pixels = new Uint8ClampedArray(80 * 45 * 4);
     const frameContext = {
@@ -89,11 +129,12 @@ describe("AttentionFrameTransport", () => {
       destinationHeight: 480,
     });
 
-    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(50);
     expect(frames).toHaveLength(1);
 
-    pixels[0] = 48;
-    await vi.advanceTimersByTimeAsync(125);
+    const changedPixel = (80 * 45 - 1) * 4;
+    pixels[changedPixel] = 48;
+    await vi.advanceTimersByTimeAsync(75);
     expect(frames).toHaveLength(2);
     const changed = parseProgressiveFrameJpeg(
       new Uint8Array(await frames.at(-1)!.arrayBuffer()),
@@ -101,24 +142,26 @@ describe("AttentionFrameTransport", () => {
     expect(changed?.reset).toBe(false);
     expect(changed?.patches).toHaveLength(1);
     expect(changed!.patches[0]).toMatchObject({
-      sourceWidth: 32,
+      sourceWidth: 22,
       sourceHeight: 32,
-      destinationWidth: 32,
+      destinationWidth: 22,
       destinationHeight: 32,
     });
     const changedSegmentId = changed!.patches[0]!.segmentId;
 
-    await vi.advanceTimersByTimeAsync(500);
-    expect(frames).toHaveLength(2);
-
-    pixels[1] = 48;
     await vi.advanceTimersByTimeAsync(125);
-    expect(frames).toHaveLength(3);
+
+    pixels[changedPixel + 1] = 48;
+    await vi.advanceTimersByTimeAsync(125);
+    expect(frames.length).toBeGreaterThan(2);
     const regenerated = parseProgressiveFrameJpeg(
       new Uint8Array(await frames.at(-1)!.arrayBuffer()),
     );
-    expect(regenerated?.patches).toHaveLength(1);
-    expect(regenerated!.patches[0]!.segmentId).toBe(changedSegmentId);
+    expect(
+      regenerated?.patches.some(
+        (patch) => patch.segmentId === changedSegmentId,
+      ),
+    ).toBe(true);
     expect(regenerated!.frameId).toBeGreaterThan(changed!.frameId);
     expect(strokeRect).not.toHaveBeenCalled();
 
@@ -143,6 +186,74 @@ describe("AttentionFrameTransport", () => {
     transport.stop();
     await vi.advanceTimersByTimeAsync(500);
     expect(resynchronized).toHaveLength(1);
+  });
+
+  it.each([false, true])(
+    "refreshes every screen piece within two seconds, busy=%s",
+    async (busy) => {
+      const { transport, frames, pixels, onError } = refreshHarness();
+      transport.beginPublishing((frame) => {
+        frames.push(frame);
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(frames).toHaveLength(1);
+      for (let tick = 0; tick < 17; tick += 1) {
+        if (busy) pixels[0] = tick % 2 ? 0 : 48;
+        await vi.advanceTimersByTimeAsync(125);
+      }
+      const coverage = new Uint8Array(profile.width * profile.height);
+      for (const packet of frames.slice(1)) {
+        const frame = parseProgressiveFrameJpeg(
+          new Uint8Array(await packet.arrayBuffer()),
+        );
+        expect(frame?.reset).toBe(false);
+        for (const patch of frame!.patches) {
+          for (
+            let y = patch.destinationY;
+            y < patch.destinationY + patch.destinationHeight;
+            y += 1
+          ) {
+            coverage.fill(
+              1,
+              y * profile.width + patch.destinationX,
+              y * profile.width + patch.destinationX + patch.destinationWidth,
+            );
+          }
+        }
+      }
+      expect(coverage.every((pixel) => pixel === 1)).toBe(true);
+      expect(onError).not.toHaveBeenCalled();
+      const sent = frames.length;
+      transport.stop();
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(frames).toHaveLength(sent);
+    },
+  );
+
+  it("retains a reset requested while the current atlas is being delivered", async () => {
+    const { transport, frames, onError } = refreshHarness();
+    let release!: () => void;
+    const delivery = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    transport.beginPublishing(async (frame) => {
+      frames.push(frame);
+      if (frames.length === 1) await delivery;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toHaveLength(1);
+    transport.requestReset();
+    release();
+    await vi.advanceTimersByTimeAsync(125);
+    const next = frames[1];
+    expect(next).toBeDefined();
+    if (!next) throw new Error("recovery atlas missing");
+    expect(
+      parseProgressiveFrameJpeg(new Uint8Array(await next.arrayBuffer()))
+        ?.reset,
+    ).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+    transport.stop();
   });
 
   it("fractally splits complete segments to preserve packet headroom", async () => {

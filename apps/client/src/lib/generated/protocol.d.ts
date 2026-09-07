@@ -10,6 +10,7 @@ export type SecureCommsPeerPayloadProtocol =
   | FileChunk
   | FileChunkBatch
   | FileTransferControl
+  | FileTransferStatus
   | MediaControlPayload
   | MediaPacketPayload
   | MediaPacketBatchPayload;
@@ -113,6 +114,14 @@ export interface FileTransferControl {
   kind: "file_transfer_control";
   transferId: string;
   paused: boolean;
+}
+export interface FileTransferStatus {
+  kind: "file_transfer_status";
+  transferId: string;
+  contentSha256: string;
+  totalChunks: number;
+  receivedChunks: number;
+  complete: true;
 }
 export interface MediaControlPayload {
   kind: "iroh_media_control";

@@ -163,6 +163,7 @@ export class FileBatchSender {
           report({ active: false, inFlightEnd: sent });
           continue;
         }
+        this.requireActive(active);
         const receiver = result?.transfer;
         if (
           !receiver ||
@@ -172,6 +173,12 @@ export class FileBatchSender {
           receiver.receivedChunks <= sent
         ) {
           throw new Error("peer did not return advancing file progress");
+        }
+        if (
+          receiver.receivedChunks >= totalChunks &&
+          receiver.complete !== true
+        ) {
+          throw new Error("peer did not confirm the completed file");
         }
         if (result.message) offerMessage = result.message;
         if (result.persistenceWarning)
@@ -241,6 +248,7 @@ export class FileBatchSender {
       throw new Error("backend returned invalid durable file staging progress");
     }
     let sent = 0;
+    let stagedIndex = durablePrefix;
     let receiverComplete = false;
     let offerMessage: Message | null = null;
     let persistenceWarning = "";
@@ -258,8 +266,10 @@ export class FileBatchSender {
           : active.pauseReasons.has("error")
             ? "error"
             : "";
-      const update = {
+      const update: FileSendProgress = {
         transferId,
+        phase: stagedIndex < totalChunks ? "staging" : "delivering",
+        stagedChunks: stagedIndex,
         active: !pausedBy,
         sent,
         total: totalChunks,
@@ -288,7 +298,6 @@ export class FileBatchSender {
       // An exact commitment/metadata match can reconnect a reselected source
       // to an interrupted encrypted spool. Never upload its durable prefix a
       // second time.
-      let stagedIndex = durablePrefix;
       while (stagedIndex < totalChunks) {
         await this.waitWhilePaused(active);
         const chunks = [];

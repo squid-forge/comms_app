@@ -9,7 +9,7 @@ test("media errors become actionable messages without exposing raw details", () 
       "screen capture request failed: NotAllowedError: permission denied",
       "linux",
     ),
-    /system picker.*desktop-doctor/u,
+    /system picker.*browser permissions/u,
   );
   assert.match(
     mediaErrorMessage(
@@ -30,7 +30,7 @@ test("media errors become actionable messages without exposing raw details", () 
       "screen capture request failed: NotAllowedError: permission denied",
       "android",
     ),
-    /not supported on Android/u,
+    /Android screen sharing was not authorized/u,
   );
   assert.match(
     mediaErrorMessage(
@@ -39,32 +39,34 @@ test("media errors become actionable messages without exposing raw details", () 
     ),
     /browser picker.*each request/u,
   );
+  assert.match(
+    mediaErrorMessage("receiver could not display a screen frame"),
+    /Restart the stream.*receiving browser or OS WebView/u,
+  );
   assert.match(mediaErrorMessage("peer unavailable"), /peer is unavailable/u);
   assert.match(mediaErrorMessage("route congested"), /restarting/u);
   assert.match(
     mediaErrorMessage("Unable to open PipeWire portal"),
-    /portal, PipeWire service, and GStreamer/u,
+    /browser.*permissions.*desktop screen picker/u,
   );
   assert.match(
-    mediaErrorMessage(
-      "native PipeWire pipeline failed: reason not-negotiated (-4)",
-    ),
-    /NVIDIA-compatible CPU-copy path/u,
+    mediaErrorMessage("PipeWire portal failed: reason not-negotiated (-4)"),
+    /Screen sharing could not start/u,
   );
   assert.match(
     mediaErrorMessage(
       "screen capture was authorized, but the embedded WebView produced no video frames",
       "linux",
     ),
-    /native screen-only path/u,
+    /Screen capture produced no frames.*browser or OS WebView/u,
   );
   assert.match(
     mediaErrorMessage("receiver could not decode shared media", "linux"),
-    /native frame path.*does not depend on WebM/u,
+    /Screen-only sharing uses JPEG frames/u,
   );
   assert.match(
     mediaErrorMessage("VP8/Opus WebM recording is unavailable", "linux"),
-    /GStreamer base and good plugin sets/u,
+    /browser or OS WebView.*VP8\/Opus WebM/u,
   );
   assert.match(
     mediaErrorMessage("VP8/Opus WebM recording is unavailable", "macos"),

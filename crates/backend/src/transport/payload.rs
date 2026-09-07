@@ -7,6 +7,7 @@
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use tracing::warn;
 
 use crate::applets;
@@ -15,9 +16,10 @@ use crate::applets::chat::{
     FILE_DELETE_KIND, FILE_NOTE_KIND, FileDeleteInput, FileNoteInput, REPLY_TO_MAX_CHARS,
 };
 use crate::applets::file_transfer::{FileChunkBatchInput, FileChunkInput, ValidatedChunkBatch};
-use crate::domain::state::{InnerState, WsEvent};
+use crate::domain::state::{InnerState, PeerMessageEntry, WsEvent};
 use crate::domain::storage::{map_file_transfer_error, payload_kind};
 use crate::server::boot::AppError;
+use crate::support::util::format_time;
 
 /// Decode and re-encode an inbound payload into its canonical form, returning
 /// the canonical payload and any validated file-chunk batch that persistence
@@ -131,6 +133,15 @@ pub(crate) fn canonical_inbound_payload(
             )?;
             applets::file_transfer::validate_control(&input).map_err(map_file_transfer_error)?;
             applets::file_transfer::control_payload(&input)
+        }
+        applets::file_transfer::FILE_TRANSFER_STATUS_KIND => {
+            let input = decode_payload_body(
+                payload,
+                applets::file_transfer::FILE_TRANSFER_STATUS_KIND,
+                "invalid inbound file transfer status",
+            )?;
+            applets::file_transfer::validate_status(&input).map_err(map_file_transfer_error)?;
+            applets::file_transfer::status_payload(&input)
         }
         "iroh_media_control" => {
             let control = decode_payload_field(
@@ -384,8 +395,194 @@ pub(crate) async fn apply_inbound_chat_control(
         Some(FILE_NOTE_KIND) => {
             Some(apply_inbound_file_note(state, pairing_id, envelope_id, payload).await)
         }
+        Some(applets::file_transfer::FILE_TRANSFER_STATUS_KIND) => {
+            Some(apply_inbound_file_transfer_status(state, pairing_id, envelope_id, payload).await)
+        }
         _ => None,
     }
+}
+
+/// Mirror confirmed completion into the durable sent file offer so
+/// both sides render the same transfer status. Returns the updated entry and
+/// whether the recorded state actually changed.
+pub(crate) fn mark_file_offer_completed(
+    messages: &mut [PeerMessageEntry],
+    transfer_id: &str,
+    total_chunks: usize,
+    size: u64,
+) -> Option<(PeerMessageEntry, bool)> {
+    let message_id = format!("file-offer-{transfer_id}");
+    let message = messages
+        .iter_mut()
+        .find(|message| message.message_id == message_id)?;
+    let changed = message.payload.get("complete").and_then(Value::as_bool) != Some(true);
+    message.payload["complete"] = json!(true);
+    message.payload["receivedChunks"] = json!(total_chunks);
+    message.payload["size"] = json!(size);
+    if changed {
+        message.payload["completedAt"] = json!(format_time(OffsetDateTime::now_utc()));
+    }
+    Some((message.clone(), changed))
+}
+
+/// Apply an inbound `file_transfer_status`: the receiver's pushed report that
+/// it completed a transfer. Heals the crash window where the final chunk batch
+/// reached the receiver but the sender never processed its acknowledgement —
+/// without it the sender's history keeps `complete: false` and the UI renders
+/// "Transfer interrupted" while the peer holds the finished file.
+///
+/// Idempotent and replay-safe via the recorded envelope id. When the sender's
+/// own delivery loop already recorded completion, the report is accepted as a
+/// no-op.
+pub(crate) async fn apply_inbound_file_transfer_status(
+    state: &crate::domain::state::AppState,
+    pairing_id: &str,
+    envelope_id: &str,
+    payload: &Value,
+) -> Result<Value, AppError> {
+    let input = decode_payload_body(
+        payload,
+        applets::file_transfer::FILE_TRANSFER_STATUS_KIND,
+        "invalid inbound file transfer status",
+    )
+    .and_then(|input: applets::file_transfer::FileTransferStatus| {
+        applets::file_transfer::validate_status(&input)
+            .map_err(map_file_transfer_error)
+            .map(|()| input)
+    })?;
+    let transfer_id = input.transfer_id.clone();
+    let _mutation_guard = state.persistent_mutation_lock.lock().await;
+    {
+        let inner = state.read_inner();
+        if !retained_verified_pairing(&inner, pairing_id) {
+            return Err(AppError::forbidden(
+                "peer relationship changed during file transfer status",
+            ));
+        }
+        if inner.peer_envelope_seen(envelope_id) {
+            return Ok(json!({ "accepted": true }));
+        }
+        let already_completed = inner
+            .outbound_file_transfers
+            .get(&transfer_id)
+            .map(|transfer| {
+                transfer.acknowledged_indices.len() == transfer.total_chunks
+                    && transfer.acknowledged_bytes == transfer.size
+            })
+            .unwrap_or_else(|| offer_already_complete(&inner, pairing_id, &transfer_id));
+        if already_completed {
+            return Ok(json!({ "accepted": true }));
+        }
+    }
+    let mut candidate = state.read_inner().clone();
+    let (sizes, total_chunks, size, in_flight) = {
+        let transfer = candidate
+            .outbound_file_transfers
+            .get(&transfer_id)
+            .ok_or_else(|| AppError::bad_request("unknown file transfer status target"))?;
+        if transfer.pairing_id != pairing_id
+            || transfer.content_sha256 != input.content_sha256
+            || transfer.total_chunks != input.total_chunks
+        {
+            return Err(AppError::bad_request(
+                "file transfer status does not match its allocation",
+            ));
+        }
+        let sizes = applets::file_transfer::full_chunk_sizes(transfer.size, transfer.total_chunks)
+            .ok_or_else(|| AppError::bad_request("file transfer status is inconsistent"))?;
+        (
+            sizes,
+            transfer.total_chunks,
+            transfer.size,
+            transfer.batch_in_flight,
+        )
+    };
+    if !candidate.replay_capacity_available()
+        || !candidate.record_peer_envelope(envelope_id.to_string())
+    {
+        return Err(AppError::too_many_requests(
+            "peer replay window is saturated; retry after older envelopes expire",
+        ));
+    }
+    // When a delivery is in flight, its own acknowledgement path still owns
+    // the final cleanup; this report only makes the completion durable so a
+    // lost response cannot regress it. Without a live delivery nobody else
+    // will record the completion, so finish the transfer here.
+    if let Some(transfer) = candidate.outbound_file_transfers.get_mut(&transfer_id) {
+        for (index, chunk_size) in &sizes {
+            if transfer.acknowledged_indices.insert(*index) {
+                transfer.acknowledged_bytes = transfer
+                    .acknowledged_bytes
+                    .saturating_add(*chunk_size as u64);
+            }
+        }
+    }
+    if !in_flight {
+        candidate.outbound_file_transfers.remove(&transfer_id);
+    }
+    let mut updated = None;
+    if let Some(messages) = candidate.peer_messages.get_mut(pairing_id) {
+        updated = mark_file_offer_completed(messages, &transfer_id, total_chunks, size);
+    }
+    state
+        .persist_snapshot(&candidate)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+    candidate.sessions = state.read_inner().sessions.clone();
+    *state.write_inner() = candidate;
+    let cache = state.read_inner().receive_cache_context();
+    {
+        let _spool_guard = state.outbound_file_lock.lock().await;
+        if let Err(error) = applets::file_transfer::mark_outbound_acknowledged(
+            state.file_dir.as_ref().map(|path| path.as_path()),
+            &cache,
+            &transfer_id,
+            &sizes,
+            true,
+            None,
+        )
+        .await
+        {
+            warn!(
+                error = ?error,
+                transfer_id = %transfer_id,
+                "receiver-completed file staging could not be fully acknowledged"
+            );
+        }
+        if !in_flight
+            && let Err(error) = applets::file_transfer::remove_outbound_spool(
+                state.file_dir.as_ref().map(|path| path.as_path()),
+                &cache,
+                &transfer_id,
+            )
+            .await
+        {
+            warn!(
+                error = ?error,
+                transfer_id = %transfer_id,
+                "receiver-completed file staging could not be removed"
+            );
+        }
+    }
+    if let Some((entry, _)) = updated {
+        state.broadcast(WsEvent {
+            event_type: "peer_message".to_string(),
+            pairing_id: Some(pairing_id.to_string()),
+            settings: None,
+            message: Some(entry),
+            transfer: None,
+        });
+    }
+    Ok(json!({ "accepted": true }))
+}
+
+fn offer_already_complete(inner: &InnerState, pairing_id: &str, transfer_id: &str) -> bool {
+    inner.peer_messages.get(pairing_id).is_some_and(|messages| {
+        messages.iter().any(|message| {
+            message.message_id == format!("file-offer-{transfer_id}")
+                && message.payload.get("complete").and_then(Value::as_bool) == Some(true)
+        })
+    })
 }
 
 /// Apply an authenticated clear request from the active verified peer. The

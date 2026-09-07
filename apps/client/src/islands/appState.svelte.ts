@@ -49,7 +49,6 @@ export abstract class AppState {
   remoteVideo!: HTMLVideoElement;
   localVideo!: HTMLVideoElement;
   remoteFrame!: HTMLImageElement;
-  localFrame!: HTMLImageElement;
   remoteProgressiveFrame!: HTMLCanvasElement;
   mediaState: MediaView = $state<MediaView>({ callState: "idle" });
   socketState: SocketState = $state<SocketState>("connecting");

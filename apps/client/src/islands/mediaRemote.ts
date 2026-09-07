@@ -1,3 +1,5 @@
+import { api } from "../lib/api.js";
+import { settleWithin } from "../lib/bootstrapDeadline.js";
 import {
   closeMediaSource,
   keepNewestMediaItems,
@@ -14,8 +16,11 @@ import { MediaCapturePipeline } from "./mediaCapture.js";
 
 const FALLBACK_STANDALONE_QUEUE = 2;
 const REMOTE_FRAME_TIMEOUT_MS = 4_000;
+const REMOTE_GAP_TIMEOUT_MS = 2_000;
 
 export class MediaRemotePipeline extends MediaCapturePipeline {
+  private remoteGapTimer = 0;
+
   protected handlePacket(value: unknown) {
     const packet = parseMediaPacket(value);
     if (!packet) return;
@@ -78,11 +83,12 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
       this.latestRemoteSequence = nextSequence;
       this.nextRemoteSequence = nextSequence + 1;
       this.remoteSlices.clear();
-      if (this.remoteMode !== "native-frame") {
+      this.clearRemoteGapWait();
+      if (this.remoteMode !== "jpeg-frame") {
         this.resetRemotePlayback();
-        this.setRemoteMode("native-frame");
+        this.setRemoteMode("jpeg-frame");
       }
-      this.nativeFrames.renderRemote(bytes, mimeType);
+      this.jpegFrames.render(bytes);
       return;
     }
     if (
@@ -120,15 +126,25 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
         // The missing slice can no longer arrive within the bounded receive
         // window. Ask the peer to restart with a fresh epoch-sized base.
         this.remoteSlices.clear();
+        this.clearRemoteGapWait();
         this.requestMediaResync();
         return;
       } else {
         // Transient reorder or a late batch: hold the buffered slices until
-        // the gap fills or the window is exhausted, instead of tearing down
-        // an otherwise healthy stream on the first gap.
+        // the gap fills, the window is exhausted, or its deadline expires.
+        // Low-traffic streams may never fill the queue after a lost packet.
+        if (!this.remoteGapTimer) {
+          this.remoteGapTimer = window.setTimeout(() => {
+            this.remoteGapTimer = 0;
+            this.remoteSlices.clear();
+            this.packetAssembler.clear();
+            this.requestMediaResync();
+          }, REMOTE_GAP_TIMEOUT_MS);
+        }
         return;
       }
     }
+    this.clearRemoteGapWait();
     while (this.remoteSlices.has(this.nextRemoteSequence)) {
       const slice = this.remoteSlices.get(this.nextRemoteSequence);
       this.remoteSlices.delete(this.nextRemoteSequence);
@@ -142,6 +158,12 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
         this.appendRemoteBytes(slice.bytes, slice.mimeType);
       }
     }
+    if (this.remoteSlices.size) this.flushRemoteSlices();
+  }
+
+  private clearRemoteGapWait() {
+    window.clearTimeout(this.remoteGapTimer);
+    this.remoteGapTimer = 0;
   }
 
   protected renderProgressiveFrame(bytes: Uint8Array) {
@@ -512,6 +534,7 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
   }
 
   resetRemotePlayback(preserveProgressiveFrame = false) {
+    this.clearRemoteGapWait();
     this.clearRemotePlayableWait();
     const video = this.elements.remoteVideo;
     video.pause();
@@ -532,7 +555,7 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
     this.remotePlayBlocked = false;
     this.remoteVideoLoadId += 1;
     this.remotePlaybackHandoff.reset();
-    this.nativeFrames.resetRemote();
+    this.jpegFrames.reset();
     this.progressiveFrames.reset({ preserveImage: preserveProgressiveFrame });
     if (this.remoteObjectUrl) {
       URL.revokeObjectURL(this.remoteObjectUrl);
@@ -562,13 +585,15 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
 
   requestMediaResync() {
     if (this.mediaResyncPending || !this.acceptedSessionId) return;
+    const loadId = this.remoteVideoLoadId;
     this.mediaResyncPending = true;
     void this.sendControl(
       "state",
       null,
       this.acceptedSessionId,
       "resync_required",
-    ).catch((error: unknown) => {
+    ).catch(async (error: unknown) => {
+      if (await this.discardStoppedRemoteFailure(loadId)) return;
       this.mediaResyncPending = false;
       this.setState({
         lastError: errorMessage(error, "media resynchronization failed"),
@@ -578,6 +603,7 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
 
   requestStandaloneFallback() {
     if (this.mediaResyncPending || !this.acceptedSessionId) return;
+    const loadId = this.remoteVideoLoadId;
     this.mediaResyncPending = true;
     this.mseDisabledForEpoch = true;
     this.appendQueue = [];
@@ -589,7 +615,8 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
       null,
       this.acceptedSessionId,
       "standalone_required",
-    ).catch((error: unknown) => {
+    ).catch(async (error: unknown) => {
+      if (await this.discardStoppedRemoteFailure(loadId)) return;
       this.mediaResyncPending = false;
       this.setState({
         lastError:
@@ -598,6 +625,34 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
             : "media compatibility request failed",
       });
     });
+  }
+
+  private async discardStoppedRemoteFailure(loadId: number): Promise<boolean> {
+    const isRetired = () =>
+      loadId !== this.remoteVideoLoadId || !this.acceptedSessionId;
+    if (isRetired()) return true;
+    const sessionId = this.acceptedSessionId;
+    try {
+      const result = await settleWithin(api.mediaState(), 500);
+      if (isRetired()) return true;
+      if (!result.timedOut) {
+        if (result.value.active === false) {
+          await this.reconcileServerState(result.value);
+          return true;
+        }
+        if (
+          result.value.sessionId === sessionId &&
+          result.value.accepted === true &&
+          result.value.remotePublishing === false
+        ) {
+          this.handleControl({ sessionId, event: "stop" });
+          return true;
+        }
+      }
+    } catch {
+      // Preserve genuine recovery failures when authoritative state is unavailable.
+    }
+    return isRetired();
   }
 
   resetRemoteForSession() {

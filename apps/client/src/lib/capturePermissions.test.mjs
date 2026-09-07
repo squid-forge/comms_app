@@ -12,7 +12,6 @@ test("capture capability detection tolerates a missing mediaDevices API", () => 
     camera: false,
     microphone: false,
     systemAudio: false,
-    nativeScreenFrames: false,
   });
 });
 

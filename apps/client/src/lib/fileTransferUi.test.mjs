@@ -97,3 +97,68 @@ test("connection errors remain locally resumable", () => {
   assert.equal(transfer.paused, true);
   assert.match(transfer.status, /resume to retry/i);
 });
+
+test("stale sender callbacks cannot undo durable peer acknowledgements", () => {
+  const transfer = {
+    transferId: "file-1",
+    fileName: "file.bin",
+    outgoing: true,
+    totalChunks: 8,
+    receivedChunks: 6,
+    complete: false,
+  };
+  applyFileSendProgress(transfer, {
+    transferId: "file-1",
+    total: 8,
+    sent: 2,
+    inFlightEnd: 4,
+    active: true,
+    paused: false,
+    pausedBy: "",
+    pauseReasons: [],
+    lastError: "",
+  });
+  assert.equal(transfer.receivedChunks, 6);
+  assert.ok(transfer.inFlightEnd >= 6);
+  transfer.complete = true;
+  applyFileSendProgress(transfer, {
+    transferId: "file-1",
+    total: 8,
+    sent: 2,
+    inFlightEnd: 4,
+    active: false,
+    paused: true,
+    pausedBy: "error",
+    pauseReasons: ["error"],
+    lastError: "late timeout",
+  });
+  assert.equal(transfer.complete, true);
+  assert.equal(transfer.receivedChunks, 8);
+  assert.equal(transfer.paused, false);
+  assert.equal(transfer.status, "Delivered");
+});
+
+test("local staging is not labeled as peer delivery", () => {
+  const transfer = createOutgoingTransfer(
+    new File(["abcdef"], "file.bin"),
+    "",
+    {},
+  );
+  applyFileSendProgress(transfer, {
+    transferId: "file-1",
+    phase: "staging",
+    stagedChunks: 2,
+    total: 6,
+    sent: 0,
+    inFlightEnd: 4,
+    active: true,
+    paused: false,
+    pausedBy: "",
+    pauseReasons: [],
+    lastError: "",
+  });
+  assert.equal(transfer.status, "Preparing file…");
+  assert.equal(transfer.stagedChunks, 2);
+  assert.equal(transfer.receivedChunks, 0);
+  assert.equal(transfer.complete, false);
+});

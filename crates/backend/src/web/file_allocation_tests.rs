@@ -190,13 +190,15 @@ fn final_acknowledgement_updates_the_persisted_offer_idempotently() {
     }];
 
     let (completed, changed) =
-        mark_outbound_file_offer_completed(&mut messages, "file-a", 3, 100).unwrap();
+        crate::transport::payload::mark_file_offer_completed(&mut messages, "file-a", 3, 100)
+            .unwrap();
     assert!(changed);
     assert_eq!(completed.payload["complete"], true);
     assert_eq!(completed.payload["receivedChunks"], 3);
     assert_eq!(completed.payload["size"], 100);
 
     let (_, changed_again) =
-        mark_outbound_file_offer_completed(&mut messages, "file-a", 3, 100).unwrap();
+        crate::transport::payload::mark_file_offer_completed(&mut messages, "file-a", 3, 100)
+            .unwrap();
     assert!(!changed_again);
 }

@@ -26,6 +26,7 @@ const MIN_PACKET_HEADROOM_BYTES = 512;
 const MAX_PACKET_HEADROOM_BYTES = 4 * 1024;
 const PACKET_HEADROOM_RATIO = 0.1;
 const TILE_SIZE = 32;
+const MAX_TILE_AGE_MS = 2_000;
 
 interface AttentionFrameCallbacks {
   getCompressionPressure?: () => number;
@@ -72,6 +73,8 @@ export class AttentionFrameTransport {
   private captureActive = false;
   private firstFrameTimer = 0;
   private forceReset = true;
+  private resetRevision = 0;
+  private tileRefreshAt = new Float64Array(0);
   private frameCanvas: HTMLCanvasElement | null = null;
   private frameContext: CanvasRenderingContext2D | null = null;
   private frameId = 0;
@@ -136,6 +139,7 @@ export class AttentionFrameTransport {
     this.sampleContext = sampleContext;
     this.tileColumns = Math.ceil(frameCanvas.width / TILE_SIZE);
     this.tileRows = Math.ceil(frameCanvas.height / TILE_SIZE);
+    this.tileRefreshAt = new Float64Array(this.tileColumns * this.tileRows);
     this.video = streamVideo(stream);
     this.firstFrameTimer = window.setTimeout(() => {
       if (this.captureActive && generation === this.activeGeneration) {
@@ -158,6 +162,7 @@ export class AttentionFrameTransport {
     this.publish = publish;
     this.previousSample = null;
     this.forceReset = true;
+    this.resetRevision += 1;
     void this.captureFrame(this.activeGeneration);
   }
 
@@ -169,6 +174,7 @@ export class AttentionFrameTransport {
   requestReset(): void {
     if (!this.captureActive || !this.publish) return;
     this.forceReset = true;
+    this.resetRevision += 1;
     void this.captureFrame(this.activeGeneration);
   }
 
@@ -183,6 +189,7 @@ export class AttentionFrameTransport {
     this.packetBudget = MAX_SEGMENT_PACKET_BYTES;
     this.tileColumns = 0;
     this.tileRows = 0;
+    this.tileRefreshAt = new Float64Array(0);
     window.clearTimeout(this.firstFrameTimer);
     window.clearInterval(this.frameTimer);
     this.firstFrameTimer = 0;
@@ -245,13 +252,21 @@ export class AttentionFrameTransport {
         tileColumns: this.tileColumns,
         tileRows: this.tileRows,
       });
+      const capturedAt = monotonicNow();
+      const resetRevision = this.resetRevision;
       const reset = this.forceReset;
+      // Stagger a refresh sweep across rows. Static or below-threshold pieces
+      // must be resent too; motion elsewhere cannot postpone their deadlines.
+      const dueTiles = new Set(rawChanges);
+      for (let tile = 0; tile < this.tileRefreshAt.length; tile += 1) {
+        if (capturedAt >= this.tileRefreshAt[tile]!) dueTiles.add(tile);
+      }
       const changedTiles = reset
         ? Array.from(
             { length: this.tileColumns * this.tileRows },
             (_, tile) => tile,
           )
-        : rawChanges;
+        : [...dueTiles];
       if (changedTiles.length === 0) {
         return;
       }
@@ -316,7 +331,15 @@ export class AttentionFrameTransport {
         return;
       }
       this.previousSample = new Uint8ClampedArray(sample);
-      this.forceReset = false;
+      for (const tile of changedTiles) {
+        const row = Math.floor(tile / this.tileColumns);
+        this.tileRefreshAt[tile] =
+          capturedAt +
+          MAX_TILE_AGE_MS * (reset ? (row + 1) / this.tileRows : 1);
+      }
+      // A failed delivery can request recovery while publish() is pending.
+      // Only consume the reset request that this capture actually observed.
+      this.forceReset = this.resetRevision !== resetRevision;
       window.clearTimeout(this.firstFrameTimer);
       this.firstFrameTimer = 0;
     } catch {

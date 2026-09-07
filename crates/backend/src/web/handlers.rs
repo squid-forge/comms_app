@@ -362,7 +362,7 @@ async fn deliver_outbound_batch(
                 .peer_messages
                 .get_mut(&pairing_id)
                 .and_then(|messages| {
-                    mark_outbound_file_offer_completed(
+                    crate::transport::payload::mark_file_offer_completed(
                         messages,
                         &first.transfer_id,
                         total_chunks,
@@ -559,33 +559,13 @@ fn validate_peer_file_acknowledgement(
     Ok(())
 }
 
-fn mark_outbound_file_offer_completed(
-    messages: &mut [PeerMessageEntry],
-    transfer_id: &str,
-    total_chunks: usize,
-    size: u64,
-) -> Option<(PeerMessageEntry, bool)> {
-    let message_id = format!("file-offer-{transfer_id}");
-    let message = messages
-        .iter_mut()
-        .find(|message| message.message_id == message_id)?;
-    let changed = message.payload.get("complete").and_then(Value::as_bool) != Some(true);
-    message.payload["complete"] = json!(true);
-    message.payload["receivedChunks"] = json!(total_chunks);
-    message.payload["size"] = json!(size);
-    if changed {
-        message.payload["completedAt"] = json!(format_time(OffsetDateTime::now_utc()));
-    }
-    Some((message.clone(), changed))
-}
-
 #[cfg(test)]
 #[path = "file_allocation_tests.rs"]
 mod file_allocation_tests;
 use anyhow::Result;
 use axum::{Extension, Json, extract::State};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use time::OffsetDateTime;
 use tracing::{debug, warn};
 

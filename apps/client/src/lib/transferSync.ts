@@ -21,21 +21,16 @@ function messageTransferKey(message: Message): string {
   return `${message.direction}:${message.payload.transferId || ""}`;
 }
 
-function pendingTransferForMessage(
-  message: Message,
-  transfers: Transfer[],
-): Transfer | null {
-  if (message.direction !== "sent") return null;
-  const clientTransferId = message.payload.clientTransferId;
-  if (typeof clientTransferId !== "string" || !clientTransferId) return null;
-  return (
-    transfers.find(
-      (transfer) =>
-        transfer.outgoing &&
-        transfer.transferId.startsWith("pending-") &&
-        transfer.clientTransferId === clientTransferId,
-    ) ?? null
-  );
+function indexTransfers(
+  items: Transfer[],
+  outgoing: boolean,
+): Map<string, Transfer> {
+  const byId = new Map<string, Transfer>();
+  for (const item of items) {
+    if (Boolean(item.outgoing) === outgoing && !byId.has(item.transferId))
+      byId.set(item.transferId, item);
+  }
+  return byId;
 }
 
 function coalesceTransfers(items: Transfer[]): Transfer[] {
@@ -91,20 +86,11 @@ function synchronizeOutgoingOffer(
       ? Math.min(MAX_FILE_TRANSFER_CHUNKS, offeredTotalValue)
       : transfer.totalChunks;
   const totalChunks = Math.max(transfer.totalChunks, offeredTotal);
-  const offerComplete = message.payload.complete === true;
-  const offeredReceivedValue = Number(message.payload.receivedChunks);
-  const offeredReceived =
-    Number.isInteger(offeredReceivedValue) && offeredReceivedValue > 0
-      ? Math.min(totalChunks, offeredReceivedValue)
-      : 0;
-  const complete = transfer.complete || offerComplete;
-  const receivedChunks = complete
-    ? totalChunks
-    : Math.max(transfer.receivedChunks, offeredReceived);
-  const status =
-    complete && !transfer.status?.startsWith("Delivered")
-      ? "Delivered"
-      : transfer.status;
+  const receivedChunks = totalChunks;
+  const complete = true;
+  const status = transfer.status?.startsWith("Delivered")
+    ? transfer.status
+    : "Delivered";
   if (
     totalChunks === transfer.totalChunks &&
     receivedChunks === transfer.receivedChunks &&
@@ -174,10 +160,9 @@ export function hydrateIncomingTransfers(
   currentItems: Transfer[],
   observedAt = Date.now(),
 ): Transfer[] {
+  const incomingById = indexTransfers(currentItems, false);
   return items.map((transfer) => {
-    const current = currentItems.find(
-      (item) => !item.outgoing && item.transferId === transfer.transferId,
-    );
+    const current = incomingById.get(transfer.transferId);
     const totalChunks = Math.max(
       1,
       Math.min(
@@ -221,6 +206,7 @@ export function hydrateIncomingTransfers(
       if (transfer.paused) reasons.add("receiver");
       else reasons.delete("receiver");
     }
+    if (complete) reasons.clear();
     applyTransferPauseReasons(next, reasons);
     if (!next.paused) {
       next.status = transfer.savedPath
@@ -232,7 +218,9 @@ export function hydrateIncomingTransfers(
             : "Waiting for data…";
     }
     updateTransferEta(next, receivedChunks, observedAt);
-    return next;
+    // Pending local controls and preview loads retain this object across
+    // refreshes, so their late results still apply to the displayed transfer.
+    return current ? Object.assign(current, next) : next;
   });
 }
 
@@ -243,28 +231,45 @@ export function reconcileResumedTransfers(
   outgoing: Transfer[],
   observedAt = Date.now(),
 ): { items: Transfer[]; outgoingToResume: Transfer[] } {
+  const outgoingById = indexTransfers(current, true);
   const restoredOutgoing = outgoing.map((transfer): Transfer => {
-    const live = current.find(
-      (item) => item.outgoing && item.transferId === transfer.transferId,
-    );
-    return Object.assign(live ?? transfer, {
+    const live = outgoingById.get(transfer.transferId);
+    const liveStatus = live?.status;
+    const totalChunks = Math.max(1, transfer.totalChunks);
+    const complete = Boolean(transfer.complete || live?.complete);
+    const receivedChunks = complete
+      ? totalChunks
+      : Math.min(
+          totalChunks,
+          Math.max(0, transfer.receivedChunks || 0, live?.receivedChunks || 0),
+        );
+    // Durable pause state (sender-local plus the receiver's persisted pause
+    // request) unions with the live loop's reasons so a routine refresh can
+    // never discard a peer pause or a connection-error pause.
+    const reasons = transferPauseReasons(live ?? transfer);
+    if (transfer.paused) reasons.add("sender");
+    if (transfer.pausedByPeer) reasons.add("receiver");
+    if (complete) reasons.clear();
+    const merged: Transfer = Object.assign(live ?? transfer, {
       ...transfer,
       outgoing: true,
-      receivedChunks: Math.min(
-        transfer.totalChunks,
-        Math.max(0, transfer.receivedChunks || 0),
-      ),
-      complete: Boolean(transfer.complete),
-      status: transfer.complete
-        ? "Delivered"
-        : transfer.paused
-          ? "Paused"
-          : (transfer.stagedChunks || 0) >= transfer.totalChunks
-            ? "Resuming from encrypted staging…"
-            : "Source needed — select this file again",
-      pauseReasons: transfer.paused ? ["sender"] : [],
+      totalChunks,
+      receivedChunks,
+      complete,
       observedAt,
-    } satisfies Transfer);
+    });
+    applyTransferPauseReasons(merged, reasons);
+    if (!merged.paused) {
+      // A live delivery loop owns the in-flight status ("Sending 3–4 of 10…");
+      // the spool snapshot would mislabel an active send as resuming.
+      merged.status = complete
+        ? "Delivered"
+        : (liveStatus ??
+          ((transfer.stagedChunks || 0) >= totalChunks
+            ? "Resuming from encrypted staging…"
+            : "Source needed — select this file again"));
+    }
+    return merged;
   });
   const incomingIds = new Set(incoming.map((transfer) => transfer.transferId));
   const outgoingIds = new Set(
@@ -300,7 +305,10 @@ export function reconcileResumedTransfers(
 export function transferFromPersistedOffer(message: Message): Transfer {
   const outgoing = message.direction === "sent";
   const totalChunks = Math.max(1, Number(message.payload?.totalChunks || 1));
-  const complete = outgoing && message.payload?.complete === true;
+  // Both peers mirror completion into the durable offer payload: the sender
+  // when the final acknowledgement lands, the receiver as chunks arrive. Only
+  // the final completion flag may label a transfer complete without live state.
+  const complete = message.payload?.complete === true;
   const caption = message.payload?.caption;
   return {
     transferId: message.payload?.transferId || message.messageId,
@@ -320,14 +328,13 @@ export function transferFromPersistedOffer(message: Message): Transfer {
     complete,
     outgoing,
     totalBytes: Math.max(0, Number(message.payload?.size || 0)),
-    // A delivered offer is not the same as a delivered file. If the live
-    // sender state is unavailable, only the final peer acknowledgement may
-    // label the transfer complete.
     status: outgoing
       ? complete
         ? "Delivered"
         : "Transfer interrupted"
-      : "Waiting for data…",
+      : complete
+        ? "Received"
+        : "Waiting for data…",
   };
 }
 
@@ -354,6 +361,16 @@ export function fileTransferPresentation(
   const transfersByKey = new Map(
     uniqueTransfers.map((transfer) => [transferKey(transfer), transfer]),
   );
+  const pendingByClientId = new Map<string, Transfer>();
+  for (const transfer of uniqueTransfers) {
+    if (
+      transfer.outgoing &&
+      transfer.transferId.startsWith("pending-") &&
+      transfer.clientTransferId &&
+      !pendingByClientId.has(transfer.clientTransferId)
+    )
+      pendingByClientId.set(transfer.clientTransferId, transfer);
+  }
   const linkedKeys = new Set<string>();
   const byMessageId = new Map<string, Transfer>();
   for (const message of messages) {
@@ -364,7 +381,11 @@ export function fileTransferPresentation(
     // response gives the optimistic preview its final transfer ID. The
     // sender-generated identity makes that link exact even for identical
     // concurrent files.
-    const pending = pendingTransferForMessage(message, uniqueTransfers);
+    const pending =
+      message.direction === "sent" &&
+      typeof message.payload.clientTransferId === "string"
+        ? pendingByClientId.get(message.payload.clientTransferId)
+        : undefined;
     if (live) linkedKeys.add(key);
     if (pending) linkedKeys.add(transferKey(pending));
     const transfer = synchronizeOutgoingOffer(

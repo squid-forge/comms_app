@@ -17,11 +17,13 @@ interface SendMediaBlobOptions {
   packetBytes: number;
   sequence: number;
   sessionId: string;
+  isCurrent?: () => boolean;
   standalone: boolean;
 }
 
 export async function sendMediaBlob(options: SendMediaBlobOptions) {
   const bytes = new Uint8Array(await options.blob.arrayBuffer());
+  if (options.isCurrent && !options.isCurrent()) return;
   const packetId = buildMediaPacketId(
     options.sessionId,
     options.mediaEpoch,
@@ -51,6 +53,7 @@ export async function sendMediaBlob(options: SendMediaBlobOptions) {
     ),
   }));
   for (let index = 0; index < packets.length; index += options.packetBatch) {
+    if (options.isCurrent && !options.isCurrent()) return;
     const startedAt = monotonicNow();
     await api.mediaPacketBatch(
       packets.slice(index, index + options.packetBatch),

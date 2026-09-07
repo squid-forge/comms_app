@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
+    time::Duration,
 };
 use tracing::warn;
 use zeroize::{Zeroize, Zeroizing};
@@ -33,6 +34,9 @@ const MAX_STATE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const STATE_KEY_ENV: &str = "COMMS_APP_STATE_KEY";
 const STATE_KEY_SERVICE: &str = "app.securecomms.client";
 const STATE_ACCOUNT_SUFFIX: &str = "account";
+const STATE_KEY_ATTEMPTS: usize = 4;
+const STATE_KEY_RETRY_DELAY: Duration = Duration::from_millis(200);
+const STATE_KEY_RETRY_MAX_DELAY: Duration = Duration::from_millis(800);
 
 static NATIVE_STORE: OnceLock<std::result::Result<(), String>> = OnceLock::new();
 
@@ -282,7 +286,48 @@ fn load_or_create_state_key(account: &str) -> Result<StateKey> {
             native_store: false,
         });
     }
-    initialize_native_store().map_err(anyhow::Error::msg)?;
+    // The secret service can drop its D-Bus connection while a reply is
+    // pending (activation races, keyring restarts, two peers booting at
+    // once). Those failures are transient: retry with backoff, rebuilding
+    // the store each time because a disconnected zbus connection never
+    // recovers on its own.
+    retry_transient_credential_failure(STATE_KEY_ATTEMPTS, STATE_KEY_RETRY_DELAY, |rebuild| {
+        load_or_create_state_key_once(account, rebuild)
+    })
+}
+
+fn retry_transient_credential_failure<T>(
+    attempts: usize,
+    base_delay: Duration,
+    mut operation: impl FnMut(bool) -> Result<T>,
+) -> Result<T> {
+    let mut attempt = 1;
+    loop {
+        match operation(attempt > 1) {
+            Ok(value) => return Ok(value),
+            Err(error)
+                if attempt < attempts && is_transient_credential_failure(&format!("{error:#}")) =>
+            {
+                let delay = base_delay
+                    .saturating_mul(1_u32 << (attempt - 1))
+                    .min(STATE_KEY_RETRY_MAX_DELAY);
+                warn!(
+                    attempt,
+                    attempts,
+                    delay_ms = delay.as_millis() as u64,
+                    error = %error,
+                    "transient native credential-store failure; retrying"
+                );
+                std::thread::sleep(delay);
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn load_or_create_state_key_once(account: &str, rebuild_store: bool) -> Result<StateKey> {
+    initialize_native_store(rebuild_store).map_err(anyhow::Error::msg)?;
     let entry = Entry::new(STATE_KEY_SERVICE, account)
         .context("failed to address native state-key entry")?;
     match entry.get_secret() {
@@ -303,6 +348,22 @@ fn load_or_create_state_key(account: &str) -> Result<StateKey> {
         }
         Err(error) => Err(error).context("failed to read state key from native credential store"),
     }
+}
+
+/// Transient secret-service failures worth retrying. The D-Bus error names
+/// surface through the keyring error display (for example
+/// `org.freedesktop.DBus.Error.NoReply: Remote peer disconnected`).
+fn is_transient_credential_failure(message: &str) -> bool {
+    let lowered = message.to_ascii_lowercase();
+    [
+        "noreply",
+        "no reply",
+        "disconnected",
+        "timed out",
+        "timeout",
+    ]
+    .iter()
+    .any(|marker| lowered.contains(marker))
 }
 
 fn state_key_from_environment() -> Result<Option<[u8; 32]>> {
@@ -343,38 +404,50 @@ fn decode_stored_state_key(mut bytes: Vec<u8>) -> Result<[u8; 32]> {
     result
 }
 
-fn initialize_native_store() -> std::result::Result<(), String> {
-    NATIVE_STORE
-        .get_or_init(|| {
-            #[cfg(target_os = "android")]
-            let store = android_native_keyring_store::Store::new();
-            #[cfg(target_os = "linux")]
-            let store = zbus_secret_service_keyring_store::Store::new();
-            #[cfg(target_os = "macos")]
-            let store = apple_native_keyring_store::keychain::Store::new();
-            #[cfg(target_os = "windows")]
-            let store = windows_native_keyring_store::Store::new();
-            #[cfg(not(any(
-                target_os = "android",
-                target_os = "linux",
-                target_os = "macos",
-                target_os = "windows",
-            )))]
-            return Err("this platform has no configured native credential store".to_string());
+fn initialize_native_store(rebuild: bool) -> std::result::Result<(), String> {
+    if !rebuild && let Some(result) = NATIVE_STORE.get() {
+        return result.clone();
+    }
+    let attempt = initialize_native_store_once();
+    match &attempt {
+        // A transient failure must not latch into the cache: the next call
+        // rebuilds the store and reconnects. Definitive outcomes are cached.
+        Err(error) if is_transient_credential_failure(error) => {}
+        result => {
+            let _ = NATIVE_STORE.set(result.clone());
+        }
+    }
+    attempt
+}
 
-            #[cfg(any(
-                target_os = "android",
-                target_os = "linux",
-                target_os = "macos",
-                target_os = "windows",
-            ))]
-            {
-                let store = store.map_err(|error| error.to_string())?;
-                keyring_core::set_default_store(store);
-                Ok(())
-            }
-        })
-        .clone()
+fn initialize_native_store_once() -> std::result::Result<(), String> {
+    #[cfg(target_os = "android")]
+    let store = android_native_keyring_store::Store::new();
+    #[cfg(target_os = "linux")]
+    let store = zbus_secret_service_keyring_store::Store::new();
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new();
+    #[cfg(target_os = "windows")]
+    let store = windows_native_keyring_store::Store::new();
+    #[cfg(not(any(
+        target_os = "android",
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "windows",
+    )))]
+    return Err("this platform has no configured native credential store".to_string());
+
+    #[cfg(any(
+        target_os = "android",
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "windows",
+    ))]
+    {
+        let store = store.map_err(|error| error.to_string())?;
+        keyring_core::set_default_store(store);
+        Ok(())
+    }
 }
 
 fn state_key_account(path: &Path) -> String {
@@ -486,177 +559,5 @@ fn credential_store_panic_message(payload: &(dyn std::any::Any + Send)) -> Strin
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn stored_state_keys_accept_portable_base64url_encoding() {
-        let key = [42u8; 32];
-        let encoded = URL_SAFE_NO_PAD.encode(key).into_bytes();
-        assert_eq!(decode_stored_state_key(encoded).unwrap(), key);
-    }
-
-    #[test]
-    fn derived_state_accounts_are_well_formed() {
-        assert!(is_well_formed_state_account(&state_key_account(Path::new(
-            "/tmp/profile/app-state.json"
-        ))));
-        assert!(!is_well_formed_state_account("state-short"));
-        assert!(!is_well_formed_state_account("other-account-value"));
-    }
-
-    #[test]
-    fn state_account_sidecar_pins_the_account_across_relocation() {
-        let root = std::env::temp_dir().join(crate::support::util::random_id("state-account"));
-        std::fs::create_dir_all(&root).unwrap();
-        let state_path = root.join("app-state.json");
-        let original_account = state_key_account(&state_path);
-
-        persist_state_account_sidecar(&state_path, &original_account).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(state_path.with_extension("account"))
-                .unwrap()
-                .trim(),
-            original_account
-        );
-
-        // Relocating the profile keeps the recorded account while the path
-        // derivation alone would have produced a different one.
-        let moved =
-            std::env::temp_dir().join(crate::support::util::random_id("state-account-moved"));
-        std::fs::create_dir_all(&moved).unwrap();
-        let moved_path = moved.join("app-state.json");
-        std::fs::copy(
-            state_path.with_extension("account"),
-            moved_path.with_extension("account"),
-        )
-        .unwrap();
-        assert_ne!(state_key_account(&moved_path), original_account);
-        assert_eq!(
-            resolve_state_account(&moved_path, &state_key_account(&moved_path)).unwrap(),
-            original_account
-        );
-
-        // Persisting the same account is idempotent; a different value is refused.
-        persist_state_account_sidecar(&moved_path, &original_account).unwrap();
-        let unrelated = state_key_account(Path::new("/tmp/unrelated-profile/app-state.json"));
-        assert!(persist_state_account_sidecar(&moved_path, &unrelated).is_err());
-        std::fs::remove_dir_all(root).unwrap();
-        std::fs::remove_dir_all(moved).unwrap();
-    }
-
-    #[test]
-    fn missing_sidecar_falls_back_to_the_path_account() {
-        let root =
-            std::env::temp_dir().join(crate::support::util::random_id("state-account-legacy"));
-        std::fs::create_dir_all(&root).unwrap();
-        let state_path = root.join("app-state.json");
-        assert_eq!(
-            resolve_state_account(&state_path, &state_key_account(&state_path)).unwrap(),
-            state_key_account(&state_path)
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn malformed_sidecar_fails_closed() {
-        let root = std::env::temp_dir().join(crate::support::util::random_id("state-account-bad"));
-        std::fs::create_dir_all(&root).unwrap();
-        let state_path = root.join("app-state.json");
-        std::fs::write(state_path.with_extension("account"), b"not-an-account\n").unwrap();
-        assert!(resolve_state_account(&state_path, "state-fallback").is_err());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn linked_sidecar_is_rejected() {
-        use std::os::unix::fs::symlink;
-
-        let root = std::env::temp_dir().join(crate::support::util::random_id("state-account-link"));
-        std::fs::create_dir_all(&root).unwrap();
-        let state_path = root.join("app-state.json");
-        let target = root.join("elsewhere");
-        std::fs::write(&target, b"state-abc\n").unwrap();
-        symlink(&target, state_path.with_extension("account")).unwrap();
-        assert!(resolve_state_account(&state_path, "state-fallback").is_err());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn credential_store_failure_never_falls_back_to_ephemeral_state() {
-        let path = PathBuf::from("missing-credential-store-state.json");
-        let error = StateStore::from_key_result(
-            path.clone(),
-            state_key_account(&path),
-            false,
-            Err(anyhow::anyhow!("credential store unavailable")),
-        )
-        .err()
-        .expect("opening persistent state must fail closed");
-
-        assert!(
-            error
-                .to_string()
-                .contains("persistent state cannot be secured")
-        );
-    }
-
-    #[tokio::test]
-    async fn encrypted_state_round_trip_hides_and_authenticates_plaintext() {
-        let root = std::env::temp_dir().join(crate::support::util::random_id("state-store-test"));
-        let path = root.join("app-state.json");
-        tokio::fs::create_dir_all(&root).await.unwrap();
-        let store = StateStore::with_key(path.clone(), [7u8; 32]);
-        let value = json!({
-            "identitySecretKey": "must-not-appear",
-            "capsuleSecretKey": "also-secret",
-        });
-
-        store.save(&value).await.unwrap();
-        let persisted = tokio::fs::read_to_string(&path).await.unwrap();
-        assert!(!persisted.contains("must-not-appear"));
-        assert_eq!(store.load::<Value>().await.unwrap(), Some(value));
-
-        let mut tampered: EncryptedStateFile = serde_json::from_str(&persisted).unwrap();
-        tampered.ciphertext.push('A');
-        tokio::fs::write(&path, serde_json::to_vec(&tampered).unwrap())
-            .await
-            .unwrap();
-        let error = store.load::<Value>().await.unwrap_err().to_string();
-        assert!(error.contains("automatic reset is refused"));
-        tokio::fs::remove_dir_all(root).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn environment_key_profiles_reject_legacy_replay_across_restart() {
-        let root = std::env::temp_dir().join(crate::support::util::random_id("state-store-test"));
-        let path = root.join("app-state.json");
-        tokio::fs::create_dir_all(&root).await.unwrap();
-        let mut store = StateStore::with_key(path.clone(), [8u8; 32]);
-        let legacy = json!({
-            "identitySecretKey": "legacy-identity",
-            "capsuleSecretKey": "legacy-capsule",
-        });
-        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
-        tokio::fs::write(&path, &legacy_bytes).await.unwrap();
-
-        store
-            .migration
-            .authorize_digest_for_test(migration::sha256_hex(&legacy_bytes));
-        let error = store.load::<Value>().await.unwrap_err().to_string();
-        assert!(error.contains("COMMS_APP_STATE_KEY"));
-
-        drop(store);
-        let restarted_store = StateStore::with_key(path.clone(), [8u8; 32]);
-        let replay_error = restarted_store
-            .load::<Value>()
-            .await
-            .unwrap_err()
-            .to_string();
-        assert!(replay_error.contains("COMMS_APP_STATE_KEY"));
-        assert_eq!(tokio::fs::read(&path).await.unwrap(), legacy_bytes);
-        tokio::fs::remove_dir_all(root).await.unwrap();
-    }
-}
+#[path = "state_store_tests.rs"]
+mod tests;

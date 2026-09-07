@@ -405,7 +405,7 @@ test("presentation previews stay inside the stage without hidden layers", async 
   const thumbnail = page.getByLabel("Your presentation preview");
   await expect(sharedIncoming).toBeVisible();
   await expect(thumbnail).toBeVisible();
-  const inactiveFrames = page.locator(".call-stage .native-frame");
+  const inactiveFrames = page.locator(".call-stage .screen-frame");
   for (let index = 0; index < (await inactiveFrames.count()); index += 1) {
     await expect(inactiveFrames.nth(index)).toBeHidden();
   }

@@ -178,7 +178,6 @@
         camera: true,
         microphone: true,
         systemAudio: true,
-        nativeScreenFrames: false,
       },
     }}
     callStateLabel="Presentation idle"

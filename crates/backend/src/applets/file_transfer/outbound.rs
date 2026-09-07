@@ -51,6 +51,7 @@ pub(crate) struct OutboundSpoolEntry {
     pub(crate) content_verified: bool,
     pub(crate) offer_sent: bool,
     pub(crate) paused: bool,
+    pub(crate) paused_by_peer: bool,
 }
 
 pub(crate) fn outbound_cache_dir(file_dir: &Path) -> PathBuf {
@@ -126,6 +127,7 @@ pub(crate) async fn create_outbound_spool(
             content_verified: false,
             offer_sent: false,
             paused: false,
+            paused_by_peer: false,
         },
         cache,
     );
@@ -282,6 +284,50 @@ pub(crate) async fn mark_outbound_acknowledged(
     Ok(entry)
 }
 
+/// Per-chunk byte sizes implied by the transfer size and chunk count: full
+/// chunks of `MAX_FILE_CHUNK_BYTES` plus a final remainder.
+pub(crate) fn full_chunk_sizes(size: u64, total_chunks: usize) -> Option<Vec<(usize, usize)>> {
+    if total_chunks == 0 || total_chunks > super::MAX_FILE_CHUNKS {
+        return None;
+    }
+    let full = total_chunks.checked_sub(1)?;
+    let full_bytes = u64::try_from(MAX_FILE_CHUNK_BYTES)
+        .ok()?
+        .checked_mul(full as u64)?;
+    let remainder = size
+        .checked_sub(full_bytes)
+        .filter(|value| *value > 0 && *value <= MAX_FILE_CHUNK_BYTES as u64)?;
+    let mut sizes = Vec::with_capacity(total_chunks);
+    sizes.extend((0..full).map(|index| (index, MAX_FILE_CHUNK_BYTES)));
+    sizes.push((total_chunks - 1, usize::try_from(remainder).ok()?));
+    Some(sizes)
+}
+
+/// Record a receiver-side pause request in the durable spool. Unlike the
+/// sender-local pause, this state arrives from the peer and must survive a
+/// backend restart so a resumed backend does not restart delivery into a
+/// transfer the receiver explicitly paused.
+pub(crate) async fn mark_outbound_peer_paused(
+    file_dir: Option<&Path>,
+    cache: &ReceiveCacheContext,
+    transfer_id: &str,
+    paused: bool,
+) -> Result<(), FileTransferError> {
+    let file_dir = file_dir.ok_or_else(|| {
+        FileTransferError::BadRequest("file staging folder is not configured".to_string())
+    })?;
+    if !valid_transfer_id(transfer_id) {
+        return Err(FileTransferError::BadRequest(
+            "transfer id is invalid".to_string(),
+        ));
+    }
+    let directory = transfer_dir(file_dir, cache, transfer_id);
+    let mut entry = read_entry_async(&directory, cache, transfer_id).await?;
+    entry.paused_by_peer = paused;
+    let manifest = manifest_from_entry(&entry, cache);
+    write_spool_manifest(&directory, &manifest, cache, transfer_id).await
+}
+
 pub(crate) async fn remove_outbound_spool(
     file_dir: Option<&Path>,
     cache: &ReceiveCacheContext,
@@ -396,6 +442,7 @@ fn manifest_from_entry(entry: &OutboundSpoolEntry, cache: &ReceiveCacheContext) 
         "contentVerified": entry.content_verified,
         "offerSent": entry.offer_sent,
         "paused": entry.paused,
+        "pausedByPeer": entry.paused_by_peer,
         "updatedAt": now(),
     })
 }
@@ -485,6 +532,7 @@ fn entry_from_manifest(
         content_verified: manifest.get("contentVerified").and_then(Value::as_bool) == Some(true),
         offer_sent: manifest.get("offerSent").and_then(Value::as_bool) == Some(true),
         paused: manifest.get("paused").and_then(Value::as_bool) == Some(true),
+        paused_by_peer: manifest.get("pausedByPeer").and_then(Value::as_bool) == Some(true),
     })
 }
 
@@ -517,6 +565,29 @@ mod tests {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect()
+    }
+
+    #[test]
+    fn full_chunk_sizes_match_the_allocation_layout() {
+        assert_eq!(
+            full_chunk_sizes(5, 1).unwrap(),
+            vec![(0, 5)],
+            "a single chunk is the whole file"
+        );
+        assert_eq!(
+            full_chunk_sizes(MAX_FILE_CHUNK_BYTES as u64 * 2, 2).unwrap(),
+            vec![(0, MAX_FILE_CHUNK_BYTES), (1, MAX_FILE_CHUNK_BYTES)]
+        );
+        let remainder = 11_usize;
+        assert_eq!(
+            full_chunk_sizes(MAX_FILE_CHUNK_BYTES as u64 + remainder as u64, 2).unwrap(),
+            vec![(0, MAX_FILE_CHUNK_BYTES), (1, remainder)]
+        );
+        assert!(
+            full_chunk_sizes(remainder as u64, 2).is_none(),
+            "a size smaller than one chunk cannot span two chunks"
+        );
+        assert!(full_chunk_sizes(0, 0).is_none());
     }
 
     #[tokio::test]
@@ -571,11 +642,25 @@ mod tests {
                 .await
                 .unwrap();
         assert!(paused.paused);
+        assert!(!paused.paused_by_peer);
+        mark_outbound_peer_paused(Some(&root), &cache, "file-test", true)
+            .await
+            .unwrap();
+        let peer_paused = list_outbound_spools(Some(&root), &cache)
+            .into_iter()
+            .find(|spool| spool.metadata.transfer_id == "file-test")
+            .expect("spool should remain listed");
+        assert!(peer_paused.paused);
+        assert!(peer_paused.paused_by_peer);
+        mark_outbound_peer_paused(Some(&root), &cache, "file-test", false)
+            .await
+            .unwrap();
         let retained_pause =
             mark_outbound_acknowledged(Some(&root), &cache, "file-test", &[], true, None)
                 .await
                 .unwrap();
         assert!(retained_pause.paused);
+        assert!(!retained_pause.paused_by_peer);
         assert!(
             outbound_spool_batch(Some(&root), &cache, "file-test")
                 .await

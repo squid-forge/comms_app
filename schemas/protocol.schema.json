@@ -3,18 +3,45 @@
   "$id": "https://secure-comms.invalid/schemas/protocol.schema.json",
   "title": "Secure Comms peer payload protocol",
   "oneOf": [
-    { "$ref": "#/$defs/chat" },
-    { "$ref": "#/$defs/chatDelete" },
-    { "$ref": "#/$defs/conversationClear" },
-    { "$ref": "#/$defs/fileDelete" },
-    { "$ref": "#/$defs/fileNote" },
-    { "$ref": "#/$defs/fileOffer" },
-    { "$ref": "#/$defs/fileChunk" },
-    { "$ref": "#/$defs/fileChunkBatch" },
-    { "$ref": "#/$defs/fileTransferControl" },
-    { "$ref": "#/$defs/mediaControlPayload" },
-    { "$ref": "#/$defs/mediaPacketPayload" },
-    { "$ref": "#/$defs/mediaPacketBatchPayload" }
+    {
+      "$ref": "#/$defs/chat"
+    },
+    {
+      "$ref": "#/$defs/chatDelete"
+    },
+    {
+      "$ref": "#/$defs/conversationClear"
+    },
+    {
+      "$ref": "#/$defs/fileDelete"
+    },
+    {
+      "$ref": "#/$defs/fileNote"
+    },
+    {
+      "$ref": "#/$defs/fileOffer"
+    },
+    {
+      "$ref": "#/$defs/fileChunk"
+    },
+    {
+      "$ref": "#/$defs/fileChunkBatch"
+    },
+    {
+      "$ref": "#/$defs/fileTransferControl"
+    },
+    {
+      "$ref": "#/$defs/fileTransferStatus"
+    },
+    {
+      "$ref": "#/$defs/mediaControlPayload"
+    },
+    {
+      "$ref": "#/$defs/mediaPacketPayload"
+    },
+    {
+      "$ref": "#/$defs/mediaPacketBatchPayload"
+    }
   ],
   "$defs": {
     "chat": {
@@ -22,8 +49,14 @@
       "additionalProperties": false,
       "required": ["kind", "body"],
       "properties": {
-        "kind": { "const": "chat" },
-        "body": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "kind": {
+          "const": "chat"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
         "replyTo": {
           "type": "string",
           "maxLength": 160,
@@ -43,7 +76,9 @@
       "additionalProperties": false,
       "required": ["kind", "messageId"],
       "properties": {
-        "kind": { "const": "chat_delete" },
+        "kind": {
+          "const": "chat_delete"
+        },
         "messageId": {
           "type": "string",
           "minLength": 1,
@@ -57,7 +92,9 @@
       "additionalProperties": false,
       "required": ["kind"],
       "properties": {
-        "kind": { "const": "conversation_clear" }
+        "kind": {
+          "const": "conversation_clear"
+        }
       }
     },
     "fileDelete": {
@@ -65,7 +102,9 @@
       "additionalProperties": false,
       "required": ["kind", "transferId"],
       "properties": {
-        "kind": { "const": "file_delete" },
+        "kind": {
+          "const": "file_delete"
+        },
         "transferId": {
           "type": "string",
           "minLength": 1,
@@ -79,14 +118,20 @@
       "additionalProperties": false,
       "required": ["kind", "transferId", "note"],
       "properties": {
-        "kind": { "const": "file_note" },
+        "kind": {
+          "const": "file_note"
+        },
         "transferId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
           "pattern": "^[A-Za-z0-9_-]+$"
         },
-        "note": { "type": "string", "minLength": 1, "maxLength": 8000 }
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
       }
     },
     "fileMetadata": {
@@ -106,9 +151,19 @@
           "maxLength": 120,
           "pattern": "^[A-Za-z0-9_-]+$"
         },
-        "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
-        "mimeType": { "type": "string", "maxLength": 120 },
-        "caption": { "type": "string", "maxLength": 8000 },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 8000
+        },
         "contentSha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
@@ -125,25 +180,73 @@
       "additionalProperties": false,
       "required": ["kind", "transferId", "paused"],
       "properties": {
-        "kind": { "const": "file_transfer_control" },
+        "kind": {
+          "const": "file_transfer_control"
+        },
         "transferId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
           "pattern": "^[A-Za-z0-9_-]+$"
         },
-        "paused": { "type": "boolean" }
+        "paused": {
+          "type": "boolean"
+        }
+      }
+    },
+    "fileTransferStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "transferId",
+        "contentSha256",
+        "totalChunks",
+        "receivedChunks",
+        "complete"
+      ],
+      "properties": {
+        "kind": {
+          "const": "file_transfer_status"
+        },
+        "transferId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "contentSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "totalChunks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 131072
+        },
+        "receivedChunks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 131072
+        },
+        "complete": {
+          "const": true
+        }
       }
     },
     "fileOffer": {
       "allOf": [
-        { "$ref": "#/$defs/fileMetadata" },
+        {
+          "$ref": "#/$defs/fileMetadata"
+        },
         {
           "type": "object",
           "additionalProperties": false,
           "required": ["kind"],
           "properties": {
-            "kind": { "const": "file_offer" },
+            "kind": {
+              "const": "file_offer"
+            },
             "transferId": true,
             "fileName": true,
             "mimeType": true,
@@ -162,20 +265,28 @@
     },
     "fileChunk": {
       "allOf": [
-        { "$ref": "#/$defs/fileMetadata" },
+        {
+          "$ref": "#/$defs/fileMetadata"
+        },
         {
           "type": "object",
           "additionalProperties": false,
           "required": ["kind", "index", "dataBase64"],
           "properties": {
-            "kind": { "const": "file_chunk" },
+            "kind": {
+              "const": "file_chunk"
+            },
             "transferId": true,
             "fileName": true,
             "mimeType": true,
             "caption": true,
             "contentSha256": true,
             "totalChunks": true,
-            "index": { "type": "integer", "minimum": 0, "maximum": 131071 },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 131071
+            },
             "dataBase64": {
               "type": "string",
               "maxLength": 699051,
@@ -187,7 +298,9 @@
     },
     "fileChunkInput": {
       "allOf": [
-        { "$ref": "#/$defs/fileMetadata" },
+        {
+          "$ref": "#/$defs/fileMetadata"
+        },
         {
           "type": "object",
           "additionalProperties": false,
@@ -199,7 +312,11 @@
             "caption": true,
             "contentSha256": true,
             "totalChunks": true,
-            "index": { "type": "integer", "minimum": 0, "maximum": 131071 },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 131071
+            },
             "dataBase64": {
               "type": "string",
               "maxLength": 699051,
@@ -214,12 +331,16 @@
       "additionalProperties": false,
       "required": ["kind", "chunks"],
       "properties": {
-        "kind": { "const": "file_chunk_batch" },
+        "kind": {
+          "const": "file_chunk_batch"
+        },
         "chunks": {
           "type": "array",
           "minItems": 1,
           "maxItems": 2,
-          "items": { "$ref": "#/$defs/fileChunkInput" }
+          "items": {
+            "$ref": "#/$defs/fileChunkInput"
+          }
         }
       }
     },
@@ -228,9 +349,17 @@
       "additionalProperties": false,
       "required": ["version", "sessionId", "stream", "event"],
       "properties": {
-        "version": { "const": 1 },
-        "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "stream": { "const": "control" },
+        "version": {
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "stream": {
+          "const": "control"
+        },
         "event": {
           "enum": [
             "invite",
@@ -245,20 +374,45 @@
           ]
         },
         "state": {
-          "oneOf": [{ "$ref": "#/$defs/mediaState" }, { "type": "null" }]
+          "oneOf": [
+            {
+              "$ref": "#/$defs/mediaState"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
-        "error": { "type": ["string", "null"], "maxLength": 256 },
+        "error": {
+          "type": ["string", "null"],
+          "maxLength": 256
+        },
         "caption": {
-          "oneOf": [{ "$ref": "#/$defs/mediaCaption" }, { "type": "null" }]
+          "oneOf": [
+            {
+              "$ref": "#/$defs/mediaCaption"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "allOf": [
         {
-          "if": { "properties": { "event": { "const": "caption" } } },
+          "if": {
+            "properties": {
+              "event": {
+                "const": "caption"
+              }
+            }
+          },
           "then": {
             "required": ["caption"],
             "properties": {
-              "caption": { "$ref": "#/$defs/mediaCaption" }
+              "caption": {
+                "$ref": "#/$defs/mediaCaption"
+              }
             }
           }
         }
@@ -269,8 +423,15 @@
       "additionalProperties": false,
       "required": ["sequence", "text"],
       "properties": {
-        "sequence": { "type": "integer", "minimum": 1 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
         "language": {
           "type": "string",
           "maxLength": 35,
@@ -283,9 +444,16 @@
       "additionalProperties": false,
       "required": ["video", "audio", "connection"],
       "properties": {
-        "mediaEpoch": { "type": "integer", "minimum": 0 },
-        "video": { "$ref": "#/$defs/mediaVideoState" },
-        "audio": { "$ref": "#/$defs/mediaAudioState" },
+        "mediaEpoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "video": {
+          "$ref": "#/$defs/mediaVideoState"
+        },
+        "audio": {
+          "$ref": "#/$defs/mediaAudioState"
+        },
         "connection": {
           "enum": ["direct", "relay", "disconnected", "unknown"]
         }
@@ -303,9 +471,17 @@
         "feeds"
       ],
       "properties": {
-        "codec": { "enum": ["vp8", "jpeg"] },
-        "targetFps": { "type": "integer", "minimum": 2, "maximum": 24 },
-        "resolution": { "enum": ["480p", "720p"] },
+        "codec": {
+          "enum": ["vp8", "jpeg"]
+        },
+        "targetFps": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 24
+        },
+        "resolution": {
+          "enum": ["480p", "720p"]
+        },
         "mergeMode": {
           "enum": [
             "screenCamera",
@@ -315,12 +491,20 @@
             "audioOnly"
           ]
         },
-        "quality": { "enum": ["low", "balanced", "high"] },
-        "feeds": { "$ref": "#/$defs/mediaVideoFeeds" },
+        "quality": {
+          "enum": ["low", "balanced", "high"]
+        },
+        "feeds": {
+          "$ref": "#/$defs/mediaVideoFeeds"
+        },
         "webcam": {
           "oneOf": [
-            { "$ref": "#/$defs/mediaWebcamOverlay" },
-            { "type": "null" }
+            {
+              "$ref": "#/$defs/mediaWebcamOverlay"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       }
@@ -330,8 +514,12 @@
       "additionalProperties": false,
       "required": ["screen", "camera"],
       "properties": {
-        "screen": { "type": "boolean" },
-        "camera": { "type": "boolean" }
+        "screen": {
+          "type": "boolean"
+        },
+        "camera": {
+          "type": "boolean"
+        }
       }
     },
     "mediaWebcamOverlay": {
@@ -339,11 +527,17 @@
       "additionalProperties": false,
       "required": ["enabled", "position", "sizePercent"],
       "properties": {
-        "enabled": { "type": "boolean" },
+        "enabled": {
+          "type": "boolean"
+        },
         "position": {
           "enum": ["topLeft", "topRight", "bottomLeft", "bottomRight"]
         },
-        "sizePercent": { "type": "integer", "minimum": 10, "maximum": 60 }
+        "sizePercent": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 60
+        }
       }
     },
     "mediaAudioState": {
@@ -351,10 +545,18 @@
       "additionalProperties": false,
       "required": ["codec", "microphoneEnabled", "systemAudioEnabled", "muxed"],
       "properties": {
-        "codec": { "const": "opus" },
-        "microphoneEnabled": { "type": "boolean" },
-        "systemAudioEnabled": { "type": "boolean" },
-        "muxed": { "type": "boolean" }
+        "codec": {
+          "const": "opus"
+        },
+        "microphoneEnabled": {
+          "type": "boolean"
+        },
+        "systemAudioEnabled": {
+          "type": "boolean"
+        },
+        "muxed": {
+          "type": "boolean"
+        }
       }
     },
     "mediaControlPayload": {
@@ -362,8 +564,12 @@
       "additionalProperties": false,
       "required": ["kind", "control"],
       "properties": {
-        "kind": { "const": "iroh_media_control" },
-        "control": { "$ref": "#/$defs/mediaControl" }
+        "kind": {
+          "const": "iroh_media_control"
+        },
+        "control": {
+          "$ref": "#/$defs/mediaControl"
+        }
       }
     },
     "mediaPacket": {
@@ -385,23 +591,58 @@
         "dataBase64"
       ],
       "properties": {
-        "version": { "const": 1 },
-        "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "mediaEpoch": { "type": "integer", "minimum": 0 },
-        "stream": { "enum": ["muxed", "video", "audio"] },
-        "packetId": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "sequence": { "type": "integer", "minimum": 0 },
-        "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 127 },
-        "chunkCount": { "type": "integer", "minimum": 1, "maximum": 128 },
-        "timestampMs": { "type": "integer", "minimum": 0 },
-        "durationMs": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "version": {
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mediaEpoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stream": {
+          "enum": ["muxed", "video", "audio"]
+        },
+        "packetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "chunkCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "timestampMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
         "mimeType": {
           "type": "string",
           "minLength": 1,
           "maxLength": 80,
           "pattern": "^(?:(?:[Vv][Ii][Dd][Ee][Oo]|[Aa][Uu][Dd][Ii][Oo])/[Ww][Ee][Bb][Mm](?:[ \\t]*;.*)?|[Ii][Mm][Aa][Gg][Ee]/[Jj][Pp][Ee][Gg])$"
         },
-        "standalone": { "type": "boolean" },
+        "standalone": {
+          "type": "boolean"
+        },
         "dataBase64": {
           "type": "string",
           "maxLength": 65536,
@@ -414,8 +655,12 @@
       "additionalProperties": false,
       "required": ["kind", "packet"],
       "properties": {
-        "kind": { "const": "iroh_media_packet" },
-        "packet": { "$ref": "#/$defs/mediaPacket" }
+        "kind": {
+          "const": "iroh_media_packet"
+        },
+        "packet": {
+          "$ref": "#/$defs/mediaPacket"
+        }
       }
     },
     "mediaPacketBatchPayload": {
@@ -423,12 +668,16 @@
       "additionalProperties": false,
       "required": ["kind", "packets"],
       "properties": {
-        "kind": { "const": "iroh_media_packet_batch" },
+        "kind": {
+          "const": "iroh_media_packet_batch"
+        },
         "packets": {
           "type": "array",
           "minItems": 1,
           "maxItems": 16,
-          "items": { "$ref": "#/$defs/mediaPacket" }
+          "items": {
+            "$ref": "#/$defs/mediaPacket"
+          }
         }
       }
     }

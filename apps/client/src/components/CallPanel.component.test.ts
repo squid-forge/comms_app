@@ -80,24 +80,6 @@ describe("CallPanel stream controls", () => {
     await waitFor(() => expect(onopenpermissions).toHaveBeenCalledTimes(1));
   });
 
-  it("keeps native no-frame recovery inside the app", () => {
-    const view = render(CallPanel, {
-      state: {
-        callState: "connected",
-        lastError:
-          "native screen capture was authorized, but PipeWire produced no frames",
-      },
-      active: true,
-      capabilities: { screen: true },
-      onready: vi.fn(),
-      onshare: vi.fn(),
-    });
-
-    expect(view.getByText("Built-in screen capture stopped")).toBeTruthy();
-    expect(view.queryByText(/browser/iu)).toBeNull();
-    expect(view.getByText(/native encrypted capture path/iu)).toBeTruthy();
-  });
-
   it("does not claim a renderer restart can repair WebM playback", () => {
     const view = render(CallPanel, {
       state: {
@@ -113,30 +95,5 @@ describe("CallPanel stream controls", () => {
     expect(view.queryByText("Built-in screen capture stopped")).toBeNull();
     expect(view.queryByText(/browser/iu)).toBeNull();
     expect(view.queryByText(/restart.*renderer/iu)).toBeNull();
-  });
-
-  it("locks native screen sharing to its supported screen-only source", async () => {
-    const view = render(CallPanel, {
-      state: { callState: "connected" },
-      active: true,
-      capabilities: {
-        screen: true,
-        camera: true,
-        microphone: true,
-        systemAudio: true,
-        nativeScreenFrames: true,
-      },
-      onready: vi.fn(),
-      onshare: vi.fn(),
-    });
-    await fireEvent.click(view.getByRole("checkbox", { name: "Screen" }));
-    expect(
-      (view.getByRole("checkbox", { name: "Camera" }) as HTMLInputElement)
-        .disabled,
-    ).toBe(true);
-    expect(
-      (view.getByRole("checkbox", { name: "Mic" }) as HTMLInputElement)
-        .disabled,
-    ).toBe(true);
   });
 });

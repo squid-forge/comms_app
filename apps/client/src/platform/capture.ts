@@ -21,7 +21,6 @@ export function browserCaptureCapabilities(
     camera: user,
     microphone: user,
     systemAudio: screen,
-    nativeScreenFrames: false,
   };
 }
 

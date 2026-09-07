@@ -30,22 +30,7 @@ pub(crate) fn file_settings(state: &AppState, cache: &ReceiveCacheContext) -> Fi
         cache,
     )
     .into_iter()
-    .map(|entry| OutboundFileResumeEntry {
-        transfer_id: entry.metadata.transfer_id,
-        client_transfer_id: entry.metadata.client_transfer_id,
-        file_name: entry.metadata.file_name,
-        mime_type: entry.metadata.mime_type,
-        caption: entry.metadata.caption,
-        content_sha256: entry.metadata.content_sha256,
-        total_chunks: entry.metadata.total_chunks,
-        staged_chunks: entry.staged_chunks,
-        received_chunks: entry.acknowledged_indices.len(),
-        total_bytes: entry.metadata.size,
-        acknowledged_bytes: entry.acknowledged_bytes,
-        complete: entry.acknowledged_indices.len() == entry.metadata.total_chunks,
-        paused: entry.paused,
-        outgoing: true,
-    })
+    .map(OutboundFileResumeEntry::from)
     .collect();
     FileSettings {
         save_dir: state
@@ -129,6 +114,7 @@ pub(crate) fn is_transient_payload(payload: &Value) -> bool {
                 | "file_chunk"
                 | "file_chunk_batch"
                 | "file_transfer_control"
+                | "file_transfer_status"
         )
     )
 }

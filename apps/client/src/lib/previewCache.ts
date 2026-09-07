@@ -57,7 +57,10 @@ export function enforceLocalPreviewBudget(
       byteCount + bytes > MAX_LOCAL_PREVIEW_BYTES
     ) {
       revoke(transfer.previewUrl);
-      kept[index] = { ...transfer, previewUrl: "", previewBytes: 0 };
+      // Pending send callbacks retain this object; eviction must not detach
+      // their updates from the rendered transfer.
+      transfer.previewUrl = "";
+      transfer.previewBytes = 0;
       continue;
     }
     itemCount += 1;

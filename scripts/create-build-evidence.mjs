@@ -7,7 +7,7 @@ import {
   readlink,
   writeFile,
 } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -19,9 +19,14 @@ const { stdout } = await execFileAsync("git", ["ls-files", "-z"], {
   maxBuffer: 16 * 1024 * 1024,
 });
 const sourcePaths = stdout.split("\0").filter(Boolean).sort();
+const cargoTarget = resolve(
+  repositoryRoot,
+  process.env.COMMS_APP_CARGO_TARGET_DIR ||
+    join(process.env.COMMS_APP_CACHE_ROOT || ".cache", "target"),
+);
 const desktopExecutables = await existingRegularFiles([
-  join(repositoryRoot, "target/release/secure-comms-backend"),
-  join(repositoryRoot, "target/release/secure-comms-backend.exe"),
+  join(cargoTarget, "release/secure-comms-backend"),
+  join(cargoTarget, "release/secure-comms-backend.exe"),
 ]);
 const webAssets = await filesBelow(join(repositoryRoot, "apps/client/dist"));
 const androidPackages = (

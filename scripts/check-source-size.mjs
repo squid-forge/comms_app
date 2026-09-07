@@ -3,7 +3,11 @@ import { extname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
-const allowedDocuments = new Set(["README.md", "docs/ARCHITECTURE.md"]);
+const allowedDocuments = new Set([
+  "README.md",
+  "docs/ARCHITECTURE.md",
+  "ISSUES.md",
+]);
 const sourceExtensions = new Set([
   ".css",
   ".kt",
@@ -28,7 +32,7 @@ for (const path of await maintainedFiles(repositoryRoot)) {
   const repositoryPath = relative(repositoryRoot, path).split(sep).join("/");
   if (extname(path) === ".md" && !allowedDocuments.has(repositoryPath)) {
     violations.push(
-      `${repositoryPath}: consolidate maintained prose into README.md or docs/ARCHITECTURE.md`,
+      `${repositoryPath}: consolidate maintained prose into ${[...allowedDocuments].join(", ")}`,
     );
   }
   if (residueSuffixes.some((suffix) => path.endsWith(suffix))) {

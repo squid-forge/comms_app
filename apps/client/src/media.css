@@ -24,7 +24,7 @@
   background: var(--media-stage);
 }
 
-.call-stage :is(video, .native-frame),
+.call-stage :is(video, .screen-frame),
 .call-stage .remote-frame-hold {
   position: absolute;
   inset: 0;
@@ -37,10 +37,11 @@
 
 .call-stage p {
   position: absolute;
+  top: 50%;
   right: 12px;
-  bottom: 10px;
   left: 12px;
   margin: 0;
+  transform: translateY(-50%);
   color: rgba(255, 255, 255, 0.68);
   font-size: 0.7rem;
   text-align: center;
@@ -50,12 +51,12 @@
   display: none;
 }
 
-.call-stage :is(video, .native-frame)[hidden],
+.call-stage :is(video, .screen-frame)[hidden],
 .call-stage .remote-frame-hold[hidden] {
   display: none;
 }
 
-.call-stage :is(video, .native-frame).full {
+.call-stage :is(video, .screen-frame).full {
   position: absolute;
   inset: 0;
 }
@@ -313,5 +314,9 @@
 
   .viewer-panel {
     border-radius: 14px;
+  }
+
+  .viewer-panel header {
+    flex-wrap: wrap;
   }
 }

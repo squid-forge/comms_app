@@ -91,6 +91,13 @@ fn rust_peer_serializers_match_the_authoritative_schema() {
             transfer_id: "file-contract".to_string(),
             paused: true,
         }),
+        file_transfer::status_payload(&file_transfer::FileTransferStatus {
+            transfer_id: "file-contract".to_string(),
+            content_sha256: "0".repeat(64),
+            total_chunks: 2,
+            received_chunks: 2,
+            complete: true,
+        }),
         iroh_media::payload(media_control()),
         iroh_media::packet_payload(packet.clone()),
         iroh_media::packet_batch_payload(iroh_media::IrohMediaPacketBatchInput {

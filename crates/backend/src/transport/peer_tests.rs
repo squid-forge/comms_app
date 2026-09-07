@@ -1,40 +1,79 @@
-use super::{request_session_tokens, request_ws_ticket, validate_secure_envelope_metadata};
+use super::{mark_inbound_file_offer_progress, validate_secure_envelope_metadata};
 use crate::applets::{
     file_transfer::{
-        FileChunkBatchInput, FileChunkInput, FileTransferControl, chunk_batch_payload,
-        chunk_payload, control_payload, offer_payload,
+        FileChunkBatchInput, FileChunkInput, FileResumeEntry, FileTransferControl,
+        chunk_batch_payload, chunk_payload, control_payload, offer_payload,
     },
     iroh_media::{
         IrohMediaPacketBatchInput, MediaPacket, MediaStreamKind, PROTOCOL_VERSION,
         packet_batch_payload,
     },
 };
+use crate::domain::state::{InnerState, PeerMessageEntry};
 use crate::transport::payload::canonical_inbound_payload;
-use axum::http::{HeaderMap, HeaderValue, header};
 use serde_json::json;
 
 #[test]
-fn collects_instance_specific_session_cookies() {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::COOKIE,
-        HeaderValue::from_static(
-            "theme=dark; sc_session_peer_a=token-a; sc_session_peer_b=token-b",
-        ),
-    );
-    assert_eq!(request_session_tokens(&headers), ["token-a", "token-b"]);
-}
+fn inbound_file_offer_progress_is_mirrored_into_received_history() {
+    let mut inner = InnerState::new(crate::domain::config::StorageSettings::default());
+    inner
+        .peer_messages
+        .entry("pair-a".to_string())
+        .or_default()
+        .push(PeerMessageEntry {
+            message_id: "env-offer".to_string(),
+            direction: "received".to_string(),
+            received_at: "2026-01-01T00:00:00Z".to_string(),
+            pairing_id: "pair-a".to_string(),
+            from_peer_id: "peer-a".to_string(),
+            from_display_name: "Peer A".to_string(),
+            payload: offer_payload(
+                &FileChunkInput {
+                    transfer_id: "file-a".to_string(),
+                    file_name: "report.pdf".to_string(),
+                    mime_type: "application/pdf".to_string(),
+                    caption: String::new(),
+                    content_sha256: "a".repeat(64),
+                    total_chunks: 4,
+                    index: 0,
+                    data_base64: String::new(),
+                },
+                None,
+            ),
+        });
+    let progress = |received: usize, complete: bool| FileResumeEntry {
+        transfer_id: "file-a".to_string(),
+        file_name: "report.pdf".to_string(),
+        mime_type: "application/pdf".to_string(),
+        caption: String::new(),
+        content_sha256: "a".repeat(64),
+        total_chunks: 4,
+        received_chunks: received,
+        complete,
+        paused: false,
+        path: None,
+        storage_mode: "ephemeralEncrypted".to_string(),
+        saved_path: None,
+        saved_storage_mode: None,
+    };
 
-#[test]
-fn websocket_ticket_is_read_from_the_subprotocol_offer() {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::SEC_WEBSOCKET_PROTOCOL,
-        HeaderValue::from_static("secure-comms-v1, scws_abcdefghijklmnopqrstuvwxyz123456"),
+    let partial = mark_inbound_file_offer_progress(&mut inner, "pair-a", &progress(2, false))
+        .expect("partial progress should update the offer");
+    assert_eq!(partial.payload["receivedChunks"], json!(2));
+    assert_eq!(partial.payload["complete"], json!(false));
+    assert!(
+        mark_inbound_file_offer_progress(&mut inner, "pair-a", &progress(2, false)).is_none(),
+        "unchanged progress must not rebroadcast"
     );
-    assert_eq!(
-        request_ws_ticket(&headers),
-        Some("scws_abcdefghijklmnopqrstuvwxyz123456")
+
+    let completed = mark_inbound_file_offer_progress(&mut inner, "pair-a", &progress(4, true))
+        .expect("completion should update the offer");
+    assert_eq!(completed.payload["receivedChunks"], json!(4));
+    assert_eq!(completed.payload["complete"], json!(true));
+    assert!(completed.payload.get("completedAt").is_some());
+    assert!(
+        mark_inbound_file_offer_progress(&mut inner, "pair-b", &progress(4, true)).is_none(),
+        "other pairings are untouched"
     );
 }
 
@@ -107,6 +146,18 @@ fn outbound_file_and_media_payloads_are_accepted_by_the_inbound_parser() {
             transfer_id: "transfer-a".to_string(),
             paused: true,
         }))
+        .is_ok()
+    );
+    assert!(
+        canonical_inbound_payload(&crate::applets::file_transfer::status_payload(
+            &crate::applets::file_transfer::FileTransferStatus {
+                transfer_id: "transfer-a".to_string(),
+                content_sha256: "0".repeat(64),
+                total_chunks: 1,
+                received_chunks: 1,
+                complete: true,
+            }
+        ))
         .is_ok()
     );
     assert!(canonical_inbound_payload(&chunk_payload(&chunk)).is_ok());

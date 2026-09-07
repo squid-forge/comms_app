@@ -39,8 +39,11 @@ native Rust launcher                 Tauri application
 ```
 
 Desktop passes one validated bootstrap URL directly to the OS browser launcher
-without a shell and exposes no native IPC. Android exposes only `platform_info`
-and `issue_bootstrap` to the main window on literal embedded-loopback origins.
+without a shell and exposes no native IPC. Android's Tauri commands are limited
+to `platform_info` and `issue_bootstrap` for the main window on literal
+embedded-loopback origins. A separate main-frame WebView message bridge binds to
+the validated backend origin and allowlists directory selection, file export,
+app settings, and sensitive clipboard operations.
 
 A one-use bootstrap grant is bound to its browser or Android runtime. Exchange
 creates an HttpOnly SameSite=Strict cookie and a per-session request proof.
@@ -98,31 +101,77 @@ only after peer acceptance.
 Rust reserves bounded transfer/cache capacity before staging. Chunks use strict
 identifiers, pairing-scoped authenticated encryption, atomic manifests, and a
 final SHA-256 commitment. Receiver acknowledgement updates spool and history
-under the durable-mutation/cache lock order. Completed staging survives restart;
-a partial browser upload still requires exact source reselection. Export is an
-explicit local action and exported plaintext leaves the app's protection.
+under the durable-mutation/cache lock order. When a batch completes a transfer
+the receiver additionally attempts a `file_transfer_status` push so the sender
+can record completion even if its own delivery response was lost. Resending an
+already-complete batch in a new envelope attempts another push; duplicate
+envelopes return their cached acknowledgement. These best-effort reports must
+assert completion and acknowledge the bounded full chunk count before
+authorizing spool cleanup. Sender-local and peer-requested pauses persist
+independently in outbound staging. Both sides mirror completion into offer
+history so removing local bytes does not undo delivery status. Completed staging
+survives restart; a partial browser upload still requires exact source
+reselection. Export is an explicit local action and exported plaintext leaves
+the app's protection.
 
 The renderer coalesces live uploads, durable resume snapshots, and file-offer
 history by direction plus transfer ID before rendering. A transfer therefore
 owns one canonical bubble even when allocation and refresh responses race.
+Reconciliation uses direction-scoped indexes, retains incoming and outgoing
+object identity for pending actions, and preserves monotonic acknowledgement,
+completion, and live pause reasons. Local pause sequences belong to each
+transfer; peer controls own separate reasons. Completed or removed transfers
+ignore late peer controls. The renderer creates the reactive outgoing transfer
+before the send loop captures it; sender callbacks and the bubble share that
+same object. Preview eviction clears only preview fields and retains transfer
+identity. Sender callbacks also preserve newer durable acknowledgements and
+terminal status; local staging is labeled separately from peer delivery.
+Restored delivery discards responses after cancellation and requires explicit
+backend completion. Visible tabs poll while incoming or outgoing work is
+unfinished; hidden tabs skip requests. Backend-only recovery still needs new
+peer activity or resumed delivery (REVIEW:F07 in `ISSUES.md`).
 
 ### Live presentation
 
+Capture capabilities come from browser media APIs. There is no native screen
+capture sender or capture IPC command. Independent peer JPEG frames remain
+supported by a bounded renderer that owns its image and object URLs.
+
 Capture starts only from a direct user action. Screen-only/no-audio mode samples
 change, partitions changed cells into exact non-overlapping sectors, verifies
-coverage, and splits encoded atlases to the packet bound. Stable sector geometry
-preserves unchanged pixels.
+coverage, and splits encoded atlases to the packet bound. Each tile also has a
+two-second refresh deadline, staggered by row after a reset. Changes elsewhere
+cannot postpone that deadline, so static or below-threshold pieces are refreshed
+too. The deadline selects work on the next available capture tick; encoding and
+network backpressure can extend arrival time. Recovery requests received during
+atlas delivery remain pending until a subsequent reset is sent.
 
 The receiver bounds assembly and decode queues, validates geometry, and requests
-a full generation after loss or decode failure. Camera/audio modes use recorder
-segments for continuity. Stop, revocation, scope changes, and faults release all
-owned capture and playback resources.
+a full generation after loss or decode failure. A missing sequence has a
+two-second recovery deadline even when subsequent traffic cannot fill the
+receive queue; later packets do not postpone it. Closing the stream or filling
+the gap cancels the deadline. Camera/audio modes use recorder segments for
+continuity. Stop, revocation, scope changes, and faults release all owned
+capture and playback resources. Permission grants retain their capture
+generation; obsolete grants stop their own tracks immediately. Start/stop
+responses and failed quality updates may affect only the generation/epoch that
+initiated them, so they cannot tear down replacement captures. Stop updates
+local controls immediately, and hangup clears local session and playback state
+before awaiting peer notification. Deferred session restoration cannot overwrite
+newer UI state. Late packet, restart, and receiver-recovery errors from retired
+work are discarded. Packet and receiver-recovery failures that arrive before the
+browser's stop/hangup event check Rust session state for at most 500 ms;
+confirmed closure ends cleanly while genuine failures remain visible. A
+confirmed remote stop preserves any local publisher.
 
 ### Persistence and deletion
 
 Persistent state is AES-256-GCM authenticated/encrypted with a key protected by
 the platform credential store, written privately, synchronized, and atomically
 replaced. Secret buffers are zeroized and profile ownership fails closed.
+Transient credential-store disconnects retry with bounded backoff and rebuild
+the connection. Locked stores, malformed keys, and authentication failures
+remain errors; credential recovery must not replace an existing profile's key.
 
 All durable mutations share `persistent_mutation_lock`. Operations touching
 transfer caches acquire locks in this order:
@@ -134,6 +183,16 @@ persistent mutation → inbound cache → outbound spool → durable commit
 No network wait may occur while holding that chain. Local deletion removes only
 local records/caches. Two-sided deletion requires an online peer and cannot
 recall data already exported outside the app.
+
+## Media views
+
+The file viewer supports image/video zoom through toolbar controls, keyboard,
+Ctrl/Command-wheel, and double-click, plus drag-to-pan and persisted panel size.
+Two-pointer pinch and device-specific accessibility/decoder behavior remain open
+in `ISSUES.md`. Live presentation has separate source and quality controls, a
+centered idle placeholder, and local preview/fullscreen support. Legacy peer
+caption events remain parseable for compatibility; the UI has no manual live
+caption control.
 
 ## Source ownership
 
@@ -154,12 +213,15 @@ recall data already exported outside the app.
 
 Generated declarations come from the contract script and are not hand-edited.
 The source-policy gate rejects extra prose documents, editor residue, and source
-files above 800 lines. Maintained prose is limited to `README.md` and this file.
-Modules must be split along ownership boundaries before they can merge.
+files above 800 lines. Maintained prose is explicitly limited to `README.md`,
+this file, and `ISSUES.md` (open follow-ups and current verification). All three
+are formatted by the client gate. Modules must be split along ownership
+boundaries before they can merge.
 
 ## Unresolved risks
 
-Reviewed 2026-09-03. These are claims the repository cannot yet make:
+Reviewed 2026-09-07. Actionable `REVIEW:<id>` markers and current verification
+are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
 
 - **Release and platform evidence:** there is no protected exact-tag run,
   repeatable signed package set, or retained Linux/macOS/Windows/Android fault

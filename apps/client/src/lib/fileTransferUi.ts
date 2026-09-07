@@ -28,12 +28,20 @@ export function applyFileSendProgress(
   transfer: Transfer,
   progress: FileSendProgress,
 ): void {
+  if (transfer.removed) return;
+  const wasComplete = transfer.complete;
   transfer.transferId = progress.transferId || transfer.transferId;
   transfer.totalChunks = progress.total || transfer.totalChunks;
   transfer.receivedChunks = Math.min(
     transfer.totalChunks,
-    Math.max(0, progress.sent || 0),
+    Math.max(0, transfer.receivedChunks || 0, progress.sent || 0),
   );
+  if (progress.stagedChunks !== undefined) {
+    transfer.stagedChunks = Math.min(
+      transfer.totalChunks,
+      Math.max(transfer.stagedChunks || 0, progress.stagedChunks),
+    );
+  }
   transfer.inFlightEnd = Math.min(
     transfer.totalChunks,
     Math.max(transfer.receivedChunks, progress.inFlightEnd || 0),
@@ -46,10 +54,23 @@ export function applyFileSendProgress(
   if (progress.pausedBy) transfer.pausedBy = progress.pausedBy;
   else delete transfer.pausedBy;
   transfer.complete =
-    !progress.active &&
-    !progress.paused &&
-    !progress.lastError &&
-    transfer.receivedChunks >= transfer.totalChunks;
+    wasComplete ||
+    (!progress.active &&
+      !progress.paused &&
+      !progress.lastError &&
+      transfer.receivedChunks >= transfer.totalChunks);
+  if (transfer.complete) {
+    transfer.receivedChunks = transfer.totalChunks;
+    transfer.inFlightEnd = transfer.totalChunks;
+    transfer.paused = false;
+    transfer.pauseReasons = [];
+    delete transfer.pausedBy;
+    transfer.status = transfer.status?.startsWith("Delivered")
+      ? transfer.status
+      : "Delivered";
+    updateTransferEta(transfer, transfer.receivedChunks);
+    return;
+  }
   updateTransferEta(transfer, transfer.receivedChunks);
   transfer.status = progress.paused
     ? progress.pausedBy === "receiver"
@@ -57,8 +78,8 @@ export function applyFileSendProgress(
       : progress.pausedBy === "error"
         ? "Paused after connection error · Resume to retry"
         : "Paused by sender"
-    : transfer.complete
-      ? "Delivered"
+    : progress.phase === "staging"
+      ? "Preparing file…"
       : transfer.inFlightEnd > transfer.receivedChunks
         ? `Sending ${transfer.receivedChunks + 1}–${transfer.inFlightEnd} of ${transfer.totalChunks}…`
         : "Sending…";

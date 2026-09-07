@@ -61,6 +61,7 @@ export interface Transfer {
   observedAt?: number;
   paused?: boolean;
   pausedBy?: "sender" | "receiver" | "error";
+  pausedByPeer?: boolean;
   pauseReasons?: FilePauseReason[];
   etaSampleAt?: number;
   etaSampleChunks?: number;
@@ -134,7 +135,6 @@ export interface MediaView {
   callState: string;
   incoming?: IncomingCall | null;
   localStream?: MediaStream | null;
-  nativeScreenActive?: boolean;
   remoteReady?: boolean;
   screenEnabled?: boolean;
   cameraEnabled?: boolean;
@@ -163,6 +163,8 @@ export interface MediaStateSnapshot {
 
 export interface FileSendProgress {
   transferId: string;
+  phase?: "staging" | "delivering";
+  stagedChunks?: number;
   active: boolean;
   sent: number;
   total: number;
@@ -193,7 +195,6 @@ export interface CaptureCapabilities {
   camera: boolean;
   microphone: boolean;
   systemAudio: boolean;
-  nativeScreenFrames: boolean;
 }
 
 interface PlatformStorage {

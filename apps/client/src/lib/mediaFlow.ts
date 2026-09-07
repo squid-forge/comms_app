@@ -29,7 +29,6 @@ interface ShareSourceSelection {
 interface CallMediaSummaryState extends ShareSourceState {
   callState: string;
   localStream?: unknown;
-  nativeScreenActive?: boolean;
   quality?: string;
   remoteReady?: boolean;
   remoteScreenEnabled?: boolean;
@@ -57,7 +56,7 @@ export function callMediaSummary(state: CallMediaSummaryState): string {
     return "The peer must accept before streaming begins";
   if (state.callState === "reconnecting") return "Reconnecting to the peer";
   const summaries: string[] = [];
-  if (state.localStream || state.nativeScreenActive) {
+  if (state.localStream) {
     summaries.push(
       `Sending ${sourceSummary({
         screen: state.screenEnabled,

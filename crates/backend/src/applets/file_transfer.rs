@@ -27,8 +27,8 @@ use cache_crypto::{
     write_encrypted_manifest, write_secure_atomic,
 };
 pub(crate) use control::{
-    FILE_TRANSFER_CONTROL_KIND, FileTransferControl, control_payload, parse_control_payload,
-    validate_control,
+    FILE_TRANSFER_CONTROL_KIND, FILE_TRANSFER_STATUS_KIND, FileTransferControl, FileTransferStatus,
+    control_payload, parse_control_payload, status_payload, validate_control, validate_status,
 };
 pub(crate) use export::{open_saved_encrypted_transfer, save_completed_transfer};
 pub(crate) use integrity::valid_content_sha256;
@@ -37,8 +37,8 @@ use integrity::{
 };
 pub(crate) use outbound::{
     OutboundSpoolEntry, OutboundSpoolMetadata, clear_outbound_cache, create_outbound_spool,
-    list_outbound_spools, mark_outbound_acknowledged, outbound_spool_batch, remove_outbound_spool,
-    stage_outbound_batch,
+    full_chunk_sizes, list_outbound_spools, mark_outbound_acknowledged, mark_outbound_peer_paused,
+    outbound_spool_batch, remove_outbound_spool, stage_outbound_batch,
 };
 pub(crate) use protocol::{
     FileChunkBatchInput, FileChunkInput, FileChunkResponse, FileResumeEntry, ValidatedChunkBatch,

@@ -15,6 +15,7 @@ import { FileBatchSender } from "./files.js";
 
 interface ControllerOptions {
   getProtocol: () => ProtocolConfig | undefined;
+  trackTransfer?: (transfer: Transfer) => Transfer;
   onChange: (transfer: Transfer) => void;
   onError: (message: string, detail?: unknown) => void;
   onMessage: (message: Message) => void;
@@ -22,7 +23,7 @@ interface ControllerOptions {
 
 export class FileTransferController {
   private readonly sender: FileBatchSender;
-  private actionSequence = 0;
+  private readonly actionSequences = new WeakMap<Transfer, number>();
 
   constructor(private readonly options: ControllerOptions) {
     this.sender = new FileBatchSender({ getProtocol: options.getProtocol });
@@ -34,7 +35,9 @@ export class FileTransferController {
     coverage: MetadataCoverage,
     preview: { previewUrl?: string; previewBytes?: number },
   ): Transfer {
-    const transfer = createOutgoingTransfer(file, caption, preview);
+    const created = createOutgoingTransfer(file, caption, preview);
+    // The send loop and renderer must retain the same reactive object.
+    const transfer = this.options.trackTransfer?.(created) ?? created;
     void this.run(transfer, file, caption, coverage);
     return transfer;
   }
@@ -58,18 +61,11 @@ export class FileTransferController {
     const localReason = transfer.outgoing ? "sender" : "receiver";
     const reasons = transferPauseReasons(transfer);
     if (!paused && !reasons.has(localReason) && !reasons.has("error")) return;
-    // Capture a monotonic sequence so a failure rollback is discarded if a
-    // newer pause/resume action or peer control event has since mutated the
-    // transfer; otherwise the rollback would clobber the newer state.
-    const sequence = ++this.actionSequence;
-    const previous = {
-      paused: transfer.paused,
-      pausedBy: transfer.pausedBy,
-      pauseReasons: transfer.pauseReasons
-        ? [...transfer.pauseReasons]
-        : undefined,
-      status: transfer.status,
-    };
+    // Local actions supersede only earlier local actions on this transfer.
+    // Peer controls own a separate pause reason and can settle independently.
+    const sequence = (this.actionSequences.get(transfer) ?? 0) + 1;
+    this.actionSequences.set(transfer, sequence);
+    const previousReasons = new Set(reasons);
     if (paused && transfer.outgoing)
       this.sender.pause(transfer.transferId, localReason);
     if (paused) reasons.add(localReason);
@@ -83,20 +79,36 @@ export class FileTransferController {
     this.options.onChange(transfer);
     try {
       await api.fileTransferControl(transfer.transferId, paused);
-      if (sequence !== this.actionSequence) return;
+      if (
+        sequence !== this.actionSequences.get(transfer) ||
+        transfer.complete ||
+        transfer.removed
+      )
+        return;
       if (!paused && transfer.outgoing)
         this.sender.resume(transfer.transferId, ["sender", "error"]);
       if (!paused && !transfer.outgoing) {
-        transfer.status = "Receiving…";
+        applyTransferPauseReasons(transfer, transferPauseReasons(transfer));
         this.options.onChange(transfer);
       }
     } catch (error) {
-      if (paused && transfer.outgoing)
-        this.sender.resume(transfer.transferId, [localReason]);
-      if (sequence === this.actionSequence) {
-        Object.assign(transfer, previous);
-        this.options.onChange(transfer);
+      if (
+        sequence !== this.actionSequences.get(transfer) ||
+        transfer.complete ||
+        transfer.removed
+      )
+        return;
+      const restored = transferPauseReasons(transfer);
+      for (const reason of paused
+        ? ([localReason] as const)
+        : ([localReason, "error"] as const)) {
+        if (previousReasons.has(reason)) restored.add(reason);
+        else restored.delete(reason);
       }
+      if (paused && transfer.outgoing && !previousReasons.has(localReason))
+        this.sender.resume(transfer.transferId, [localReason]);
+      applyTransferPauseReasons(transfer, restored);
+      this.options.onChange(transfer);
       this.options.onError(
         "File pause/resume could not be shared with the peer",
         error,
@@ -105,7 +117,7 @@ export class FileTransferController {
   }
 
   handlePeerControl(transfer: Transfer, paused: boolean): void {
-    this.actionSequence += 1;
+    if (transfer.complete || transfer.removed) return;
     const reason = transfer.outgoing ? "receiver" : "sender";
     const reasons = transferPauseReasons(transfer);
     if (transfer.outgoing) {
@@ -135,6 +147,8 @@ export class FileTransferController {
         caption,
         (progress) => {
           applyFileSendProgress(transfer, progress);
+          if (transfer.complete || transfer.removed)
+            this.sender.cancel(transfer.transferId);
           this.options.onChange(transfer);
         },
       );
@@ -153,7 +167,11 @@ export class FileTransferController {
       if (sent.persistenceWarning)
         this.options.onError(sent.persistenceWarning, sent.persistenceWarning);
     } catch (error) {
-      if ((error as Error | undefined)?.name === "FileSendCancelledError")
+      if (
+        transfer.complete ||
+        transfer.removed ||
+        (error as Error | undefined)?.name === "FileSendCancelledError"
+      )
         return;
       transfer.paused = false;
       delete transfer.pausedBy;
@@ -175,6 +193,8 @@ export class FileTransferController {
         transfer.receivedChunks,
         (progress) => {
           applyFileSendProgress(transfer, progress);
+          if (transfer.complete || transfer.removed)
+            this.sender.cancel(transfer.transferId);
           this.options.onChange(transfer);
         },
       );
@@ -192,7 +212,11 @@ export class FileTransferController {
       if (sent.persistenceWarning)
         this.options.onError(sent.persistenceWarning, sent.persistenceWarning);
     } catch (error) {
-      if ((error as Error | undefined)?.name === "FileSendCancelledError")
+      if (
+        transfer.complete ||
+        transfer.removed ||
+        (error as Error | undefined)?.name === "FileSendCancelledError"
+      )
         return;
       transfer.status = "Resume failed";
       this.options.onChange(transfer);
