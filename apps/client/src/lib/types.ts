@@ -215,6 +215,11 @@ export type WebSocketEvent =
   | { type: "settings"; settings: ClientSettings }
   | { type: "peer_message"; pairingId: string; message: Message }
   | { type: "message_deleted"; pairingId: string; message: Message }
-  | { type: "file_transfer"; pairingId: string; transfer: Transfer }
+  | {
+      type: "file_transfer";
+      pairingId: string;
+      transfer: Transfer;
+      direction: "incoming";
+    }
   | { type: "conversation_cleared"; pairingId: string }
   | { type: "resync_required" };

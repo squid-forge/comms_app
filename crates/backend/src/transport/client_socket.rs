@@ -75,7 +75,7 @@ pub(crate) async fn websocket_loop(
 
     let write_socket_id = socket_id.clone();
     let write_state = state.clone();
-    let write_task = tokio::spawn(async move {
+    let mut write_task = tokio::spawn(async move {
         let mut auth_check = tokio::time::interval(StdDuration::from_secs(30));
         auth_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -102,6 +102,7 @@ pub(crate) async fn websocket_loop(
                     warn!(socket_id = %write_socket_id, skipped, "client WebSocket lagged; continuing with current events");
                     WsEvent {
                         event_type: "resync_required".to_string(),
+                        direction: None,
                         pairing_id: None,
                         settings: None,
                         message: None,
@@ -133,22 +134,38 @@ pub(crate) async fn websocket_loop(
         }
     });
 
-    while let Some(result) = receiver.next().await {
-        match result {
-            Ok(Message::Close(frame)) => {
+    // The read half must end with the write half: when the writer exits
+    // (session expiry or revocation, send failure, or send timeout) the
+    // socket, task, and connection lease are torn down immediately instead of
+    // lingering until a silent client eventually closes.
+    loop {
+        tokio::select! {
+            _ = &mut write_task => {
                 debug!(
                     socket_id = %socket_id,
-                    code = ?frame.as_ref().map(|frame| frame.code),
-                    reason = ?frame.as_ref().map(|frame| frame.reason.to_string()),
-                    "client WebSocket close frame received"
+                    "client WebSocket write half ended; closing socket"
                 );
                 break;
             }
-            Err(error) => {
-                warn!(socket_id = %socket_id, error = %error, "client WebSocket receive failed");
-                break;
+            result = receiver.next() => {
+                let Some(result) = result else { break };
+                match result {
+                    Ok(Message::Close(frame)) => {
+                        debug!(
+                            socket_id = %socket_id,
+                            code = ?frame.as_ref().map(|frame| frame.code),
+                            reason = ?frame.as_ref().map(|frame| frame.reason.to_string()),
+                            "client WebSocket close frame received"
+                        );
+                        break;
+                    }
+                    Err(error) => {
+                        warn!(socket_id = %socket_id, error = %error, "client WebSocket receive failed");
+                        break;
+                    }
+                    _ => {}
+                }
             }
-            _ => {}
         }
     }
 

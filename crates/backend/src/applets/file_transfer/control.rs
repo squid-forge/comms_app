@@ -5,6 +5,7 @@ use super::FileTransferError;
 
 pub(crate) const FILE_TRANSFER_CONTROL_KIND: &str = "file_transfer_control";
 pub(crate) const FILE_TRANSFER_STATUS_KIND: &str = "file_transfer_status";
+pub(crate) const FILE_STATUS_QUERY_KIND: &str = "file_status_query";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -82,6 +83,31 @@ pub(crate) fn status_payload(input: &FileTransferStatus) -> Value {
     })
 }
 
+/// Sender-to-receiver request for the receiver's current durable transfer
+/// status. Lets sender restart recovery heal a completion whose delivery
+/// response and completion push were both lost, without browser activity.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FileStatusQuery {
+    pub(crate) transfer_id: String,
+}
+
+pub(crate) fn validate_status_query(input: &FileStatusQuery) -> Result<(), FileTransferError> {
+    if !super::valid_transfer_id(&input.transfer_id) {
+        return Err(FileTransferError::BadRequest(
+            "invalid file status query".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn status_query_payload(input: &FileStatusQuery) -> Value {
+    json!({
+        "kind": FILE_STATUS_QUERY_KIND,
+        "transferId": input.transfer_id,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,5 +176,29 @@ mod tests {
             ..input
         };
         assert!(validate_status(&overflowing).is_err());
+    }
+
+    #[test]
+    fn status_query_is_bounded_and_canonical() {
+        let input = FileStatusQuery {
+            transfer_id: "file-123".to_string(),
+        };
+        assert!(validate_status_query(&input).is_ok());
+        assert_eq!(
+            status_query_payload(&input),
+            json!({
+                "kind": "file_status_query",
+                "transferId": "file-123",
+            })
+        );
+        for invalid in ["", "../file", "file with spaces", &"x".repeat(200)] {
+            assert!(
+                validate_status_query(&FileStatusQuery {
+                    transfer_id: invalid.to_string(),
+                })
+                .is_err(),
+                "invalid transfer id must be rejected"
+            );
+        }
     }
 }

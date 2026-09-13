@@ -261,6 +261,7 @@ pub(crate) async fn accept_peer_envelope(
     let requires_active_runtime = file_batch.is_some()
         || kind == applets::file_transfer::FILE_TRANSFER_CONTROL_KIND
         || kind == applets::file_transfer::FILE_TRANSFER_STATUS_KIND
+        || kind == applets::file_transfer::FILE_STATUS_QUERY_KIND
         || kind.starts_with("iroh_media_");
     if requires_active_runtime && state.read_inner().settings.peer.pairing_id != pairing_id {
         return Err(AppError::peer_unavailable(
@@ -308,6 +309,17 @@ pub(crate) async fn accept_peer_envelope(
         ))
     });
     let transient_payload = is_transient_payload(&payload);
+    // A status query is an idempotent read: it is not retained as history and
+    // records no replay tombstone, so each retry gets a fresh authoritative
+    // answer instead of a cached duplicate acknowledgement.
+    let file_status_query = (kind == applets::file_transfer::FILE_STATUS_QUERY_KIND)
+        .then(|| {
+            payload
+                .get("transferId")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .flatten();
     let message_entry = PeerMessageEntry {
         message_id: envelope_id.clone(),
         direction: "received".to_string(),
@@ -420,8 +432,12 @@ pub(crate) async fn accept_peer_envelope(
         }
         // File chunk envelopes are recorded only after durable persistence. All
         // other envelopes are recorded after authorization so an invalid media
-        // transition cannot be retried as a successful duplicate.
-        if !is_file_chunk_payload && !inner.record_peer_envelope(replay_id.clone()) {
+        // transition cannot be retried as a successful duplicate. Status
+        // queries record nothing (see `file_status_query` above).
+        if !is_file_chunk_payload
+            && file_status_query.is_none()
+            && !inner.record_peer_envelope(replay_id.clone())
+        {
             return Err(AppError::too_many_requests(
                 "peer replay window is saturated; retry after older envelopes expire",
             ));
@@ -518,6 +534,7 @@ pub(crate) async fn accept_peer_envelope(
         }
         state.broadcast(WsEvent {
             event_type: "file_transfer".to_string(),
+            direction: Some("incoming"),
             pairing_id: Some(message_entry.pairing_id.clone()),
             settings: None,
             message: None,
@@ -526,6 +543,7 @@ pub(crate) async fn accept_peer_envelope(
         if let Some(message) = updated_offer {
             state.broadcast(WsEvent {
                 event_type: "peer_message".to_string(),
+                direction: None,
                 pairing_id: Some(message.pairing_id.clone()),
                 settings: None,
                 message: Some(message),
@@ -569,20 +587,39 @@ pub(crate) async fn accept_peer_envelope(
         debug!(body_bytes = body.len(), "received chat retained in memory");
     }
 
-    state.broadcast(WsEvent {
-        event_type: "peer_message".to_string(),
-        pairing_id: Some(message_entry.pairing_id.clone()),
-        settings: None,
-        message: Some(message_entry.clone()),
-        transfer: None,
-    });
-    debug!("peer envelope broadcast to local clients");
+    // Answer a pairing-scoped status query with the receiver's durable status
+    // for that transfer. `None` reports that this pairing has no such inbound
+    // transfer; redelivery on the sender remains the fallback.
+    let queried_transfer = if let Some(transfer_id) = file_status_query.as_deref() {
+        let inner = state.read_inner();
+        crate::transport::file_recovery::receiver_transfer_status(
+            &inner,
+            state.file_dir.as_ref().map(|path| path.as_path()),
+            &inner.receive_cache_context(),
+            &pairing_id,
+            transfer_id,
+        )
+    } else {
+        None
+    };
+
+    if file_status_query.is_none() {
+        state.broadcast(WsEvent {
+            event_type: "peer_message".to_string(),
+            direction: None,
+            pairing_id: Some(message_entry.pairing_id.clone()),
+            settings: None,
+            message: Some(message_entry.clone()),
+            transfer: None,
+        });
+        debug!("peer envelope broadcast to local clients");
+    }
 
     Ok(json!({
         "accepted": true,
         "receivedAt": received_at,
         "message": message_entry,
-        "transfer": transfer,
+        "transfer": queried_transfer.or(transfer),
     }))
 }
 

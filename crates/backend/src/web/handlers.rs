@@ -294,6 +294,7 @@ async fn deliver_outbound_batch(
         }
         state.broadcast(WsEvent {
             event_type: "peer_message".to_string(),
+            direction: None,
             pairing_id: Some(pairing_id.clone()),
             settings: None,
             message: Some(entry.clone()),
@@ -382,6 +383,7 @@ async fn deliver_outbound_batch(
         if changed {
             state.broadcast(WsEvent {
                 event_type: "peer_message".to_string(),
+                direction: None,
                 pairing_id: Some(pairing_id.clone()),
                 settings: None,
                 message: Some(message.clone()),

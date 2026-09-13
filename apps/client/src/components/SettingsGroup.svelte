@@ -69,17 +69,10 @@
     height: 36px;
     display: grid;
     place-items: center;
-    border: 0;
-    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--settings-tone) 26%, var(--line));
+    border-radius: 9px;
     color: var(--settings-tone);
-    background: linear-gradient(
-      145deg,
-      color-mix(in srgb, var(--settings-tone) 22%, var(--raised)),
-      color-mix(in srgb, var(--settings-tone) 8%, var(--soft))
-    );
-    box-shadow:
-      0 8px 18px color-mix(in srgb, var(--settings-tone) 13%, transparent),
-      inset 0 1px 0 color-mix(in srgb, white 9%, transparent);
+    background: color-mix(in srgb, var(--settings-tone) 13%, var(--raised));
   }
 
   .settings-tone-profile {

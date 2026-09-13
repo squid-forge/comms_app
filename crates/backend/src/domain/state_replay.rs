@@ -25,10 +25,28 @@ impl InnerState {
         if self.seen_peer_envelope_ids.contains(&envelope_id) {
             return true;
         }
-        // Never evict a still-fresh tombstone: once saturated, reject new
-        // unique envelopes until entries age beyond the decryption window.
         if self.seen_peer_envelope_order.len() >= MAX_SEEN_PEER_ENVELOPES {
-            return false;
+            // Saturation is global across relationships, so one flooding
+            // contact must not be able to fail every relationship's envelope
+            // admissions closed for a full freshness window. Once the oldest
+            // tombstone is older than the eviction floor, drop it to admit
+            // the new envelope: replay protection for evicted entries
+            // degrades toward the floor (an attacker needs a still-fresh
+            // envelope, and effect handlers stay idempotent) instead of the
+            // whole window becoming unavailable.
+            let oldest_recorded_at = self
+                .seen_peer_envelope_recorded_at_unix
+                .front()
+                .copied()
+                .unwrap_or(i64::MAX);
+            if recorded_at_unix.saturating_sub(oldest_recorded_at) < REPLAY_EVUCTION_FLOOR_SECONDS {
+                return false;
+            }
+            self.seen_peer_envelope_recorded_at_unix.pop_front();
+            if let Some(evicted) = self.seen_peer_envelope_order.pop_front() {
+                self.seen_peer_envelope_ids.remove(&evicted);
+                self.seen_file_envelope_transfers.remove(&evicted);
+            }
         }
         self.seen_peer_envelope_ids.insert(envelope_id.clone());
         self.seen_peer_envelope_order.push_back(envelope_id);

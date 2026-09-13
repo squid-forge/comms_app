@@ -153,26 +153,39 @@ describe("file reconciliation scheduling", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("does not replace an outgoing transfer with incoming progress for the same ID", () => {
+  it("keeps an outgoing transfer intact while incoming progress shares the same ID", () => {
     const app = new AppRuntime();
     app.transfers = [outgoing({ status: "Sending 2 of 2…" })];
-    const live = app.transfers[0];
+    const live = app.transfers[0]!;
     app.handleClientEvent({
       type: "file_transfer",
       pairingId: "",
+      direction: "incoming",
       transfer: outgoing({
         outgoing: false,
         receivedChunks: 2,
         complete: true,
       }),
     });
-    expect(app.transfers).toHaveLength(1);
-    expect(app.transfers[0]).toBe(live);
-    expect(app.transfers[0]).toMatchObject({
+    const sameLive = app.transfers.find(
+      (transfer) =>
+        transfer.outgoing && transfer.transferId === live.transferId,
+    );
+    expect(sameLive).toBe(live);
+    expect(sameLive).toMatchObject({
       outgoing: true,
       receivedChunks: 1,
       complete: false,
       status: "Sending 2 of 2…",
+    });
+    const incoming = app.transfers.find(
+      (transfer) =>
+        !transfer.outgoing && transfer.transferId === live.transferId,
+    );
+    expect(incoming).toMatchObject({
+      outgoing: false,
+      receivedChunks: 2,
+      complete: true,
     });
   });
 

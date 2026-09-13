@@ -14,6 +14,7 @@ use crate::domain::storage::map_file_transfer_error;
 use crate::server::boot::AppError;
 use crate::support::util::token;
 use crate::transport::settings_protocol::protocol_config;
+use crate::web::responses::FileTransferStatusResponse;
 
 pub(crate) async fn client_file_transfer_start(
     State(state): State<AppState>,
@@ -143,6 +144,55 @@ pub(crate) async fn client_file_transfer_start(
         protocol,
         staged_chunks: 0,
         resumed: false,
+    }))
+}
+
+pub(crate) async fn client_file_transfer_status(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionRecord>,
+    Json(input): Json<FileTransferDeliverInput>,
+) -> Result<Json<FileTransferStatusResponse>, AppError> {
+    if !applets::file_transfer::valid_transfer_id(&input.transfer_id) {
+        return Err(AppError::bad_request("invalid transfer id"));
+    }
+    let (pairing_id, acknowledged, total_chunks) = {
+        let inner = state.read_inner();
+        if !inner.settings.peer.verified {
+            return Err(AppError::forbidden(
+                "verify the active peer identity before querying transfer status",
+            ));
+        }
+        let transfer = inner
+            .outbound_file_transfers
+            .get(&input.transfer_id)
+            .ok_or_else(|| AppError::bad_request("unknown file transfer"))?;
+        (
+            transfer.pairing_id.clone(),
+            transfer.acknowledged_indices.len(),
+            transfer.total_chunks,
+        )
+    };
+    let entry = crate::transport::file_recovery::query_and_heal_transfer(
+        &state,
+        &pairing_id,
+        &input.transfer_id,
+    )
+    .await?;
+    Ok(Json(match entry {
+        Some(entry) => FileTransferStatusResponse {
+            transfer_id: input.transfer_id,
+            queried: true,
+            complete: entry.complete,
+            received_chunks: entry.received_chunks,
+            total_chunks: entry.total_chunks,
+        },
+        None => FileTransferStatusResponse {
+            transfer_id: input.transfer_id,
+            queried: false,
+            complete: false,
+            received_chunks: acknowledged,
+            total_chunks,
+        },
     }))
 }
 

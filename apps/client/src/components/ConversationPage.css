@@ -37,12 +37,7 @@
   left: 18px;
   height: 1px;
   pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--accent) 45%, transparent),
-    transparent
-  );
+  background: color-mix(in srgb, var(--line) 82%, transparent);
 }
 
 .app-shell .titlebar-identity {
@@ -231,13 +226,7 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   overflow: hidden;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--accent) 3%, transparent),
-      transparent 28%
-    ),
-    var(--workspace);
+  background: var(--workspace);
 }
 
 .app-shell .conversation-core > .conversation-notifications {
@@ -263,12 +252,6 @@
   display: flex;
   flex-direction: column;
   padding: 18px clamp(12px, 2.5vw, 38px) 0;
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--line) 36%, transparent) 0.7px,
-    transparent 0.7px
-  );
-  background-size: 20px 20px;
 }
 
 .app-shell .messages {

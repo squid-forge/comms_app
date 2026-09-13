@@ -48,9 +48,9 @@ impl IdentityKeypair {
         }
     }
 
-    pub(crate) fn secret_key_base64(&self) -> String {
+    pub(crate) fn secret_key_base64(&self) -> Zeroizing<String> {
         let secret = Zeroizing::new(self.secret.to_bytes());
-        URL_SAFE_NO_PAD.encode(secret.as_ref())
+        Zeroizing::new(URL_SAFE_NO_PAD.encode(secret.as_ref()))
     }
 
     pub(crate) fn from_secret_key_base64(value: &str) -> Result<Self, String> {

@@ -7,6 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
+use zeroize::Zeroizing;
 
 use super::{InnerState, PERSISTED_STATE_SCHEMA, PeerMessageEntry, SessionRecord};
 use crate::domain::config::{ContactSettings, PeerSettings, StorageSettings};
@@ -18,8 +19,8 @@ pub(super) struct PersistedAppState {
     pub(super) schema: u32,
     pub(super) instance_id: String,
     pub(super) client_invite_key: String,
-    pub(super) identity_secret_key: String,
-    pub(super) capsule_secret_key: String,
+    pub(super) identity_secret_key: Zeroizing<String>,
+    pub(super) capsule_secret_key: Zeroizing<String>,
     pub(super) storage_key: String,
     #[serde(default)]
     pub(super) receive_cache_generation: String,
@@ -61,7 +62,7 @@ pub(super) struct PersistedAppState {
 }
 
 impl PersistedAppState {
-    pub(super) fn from_inner(inner: &InnerState, capsule_secret_key: String) -> Self {
+    pub(super) fn from_inner(inner: &InnerState, capsule_secret_key: Zeroizing<String>) -> Self {
         let peer_messages = inner
             .peer_messages
             .iter()
@@ -183,7 +184,11 @@ impl PersistedReplayTombstones {
                     .recorded_at_unix
                     .get(index)
                     .copied()
-                    .unwrap_or(restored_at_unix);
+                    .unwrap_or(restored_at_unix)
+                    // A clock jump at write time must not wedge replay
+                    // capacity until wall time catches up with a future
+                    // timestamp.
+                    .min(restored_at_unix);
                 if !inner.record_peer_envelope_at(replay_id, recorded_at_unix) {
                     break;
                 }

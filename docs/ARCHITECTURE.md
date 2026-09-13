@@ -128,8 +128,22 @@ identity. Sender callbacks also preserve newer durable acknowledgements and
 terminal status; local staging is labeled separately from peer delivery.
 Restored delivery discards responses after cancellation and requires explicit
 backend completion. Visible tabs poll while incoming or outgoing work is
-unfinished; hidden tabs skip requests. Backend-only recovery still needs new
-peer activity or resumed delivery (REVIEW:F07 in `ISSUES.md`).
+unfinished; hidden tabs skip requests.
+
+Backend-only completion recovery no longer needs a visible tab or new peer
+activity. On restart the sender asks the receiver about each incomplete,
+already-offered transfer with a pairing-scoped `file_status_query`; the receiver
+answers from its durable receive cache or, after cache eviction, from the
+completion mirrored into the retained inbound offer, and the sender applies a
+validated completion through the same path as a pushed `file_transfer_status`
+report. Recovery is bounded (three attempts with backoff) and fails closed:
+unknown transfers, commitment mismatches, and older peers that reject the query
+kind fall back to the existing redelivery, push, and visible-tab polling paths.
+A local status-query endpoint lets a visible tab trigger the same healing
+mid-session. `file_transfer` events carry an explicit `direction` and the
+renderer reconciles by direction plus transfer id, so incoming and outgoing
+state may share one id; remaining mixed-version protocol gaps stay tracked in
+`ISSUES.md`.
 
 ### Live presentation
 
@@ -173,8 +187,15 @@ Transient credential-store disconnects retry with bounded backoff and rebuild
 the connection. Locked stores, malformed keys, and authentication failures
 remain errors; credential recovery must not replace an existing profile's key.
 
-All durable mutations share `persistent_mutation_lock`. Operations touching
-transfer caches acquire locks in this order:
+All durable mutations share `persistent_mutation_lock`. Whole-state settings
+commits re-adopt live session and media-session state so concurrent writes under
+their own locks cannot be rolled back by a candidate snapshot. The replay window
+is global but fails open only past an eviction floor: when saturated, a
+tombstone older than two hours is evicted to admit a new envelope, so one
+flooding relationship cannot close every relationship's admissions for a full
+freshness window at the cost of degrading the oldest entries' replay protection
+toward that floor. Operations touching transfer caches acquire locks in this
+order:
 
 ```text
 persistent mutation → inbound cache → outbound spool → durable commit
@@ -187,29 +208,30 @@ recall data already exported outside the app.
 ## Media views
 
 The file viewer supports image/video zoom through toolbar controls, keyboard,
-Ctrl/Command-wheel, and double-click, plus drag-to-pan and persisted panel size.
-Two-pointer pinch and device-specific accessibility/decoder behavior remain open
-in `ISSUES.md`. Live presentation has separate source and quality controls, a
-centered idle placeholder, and local preview/fullscreen support. Legacy peer
-caption events remain parseable for compatibility; the UI has no manual live
-caption control.
+Ctrl/Command-wheel, double-click, and two-pointer pinch (midpoint-anchored, with
+native single-finger axis scrolling reserved via `touch-action`), plus
+drag-to-pan and persisted panel size. Device-specific accessibility/decoder
+behavior remains open in `ISSUES.md`. Live presentation has separate source and
+quality controls, a centered idle placeholder, and local preview/fullscreen
+support. Legacy peer caption events remain parseable for compatibility; the UI
+has no manual live caption control.
 
 ## Source ownership
 
-| Path                            | Owner                                                       |
-| ------------------------------- | ----------------------------------------------------------- |
-| `crates/backend/src/domain/`    | identity, sessions, durable state, persistence, replay      |
-| `crates/backend/src/server/`    | startup, browser launch, diagnostics, HTTP runtime          |
-| `crates/backend/src/web/`       | authenticated local routes and response contracts           |
-| `crates/backend/src/transport/` | peer admission, envelopes, Iroh transport, payload dispatch |
-| `crates/backend/src/applets/`   | chat, crypto, bounded file/media operations                 |
-| `apps/client/src/components/`   | rendering, accessibility, bounded transient interaction     |
-| `apps/client/src/islands/`      | stateful workflows, capture, packet assembly, playback      |
-| `apps/client/src/lib/`          | shared policies, contracts, local API/browser primitives    |
-| `apps/client/src/platform/`     | runtime capability detection and allowlisted native bridge  |
-| `apps/client/src-tauri/`        | Android-only shell and allowlisted bridge                   |
-| `schemas/`                      | checked HTTP and peer contract baselines                    |
-| `scripts/`                      | setup, policy, recovery, evidence, and runner helpers       |
+| Path                            | Owner                                                                            |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `crates/backend/src/domain/`    | identity, sessions, durable state, persistence, replay                           |
+| `crates/backend/src/server/`    | startup, browser launch, diagnostics, HTTP runtime                               |
+| `crates/backend/src/web/`       | authenticated local routes and response contracts                                |
+| `crates/backend/src/transport/` | peer admission, envelopes, Iroh transport, payload dispatch, completion recovery |
+| `crates/backend/src/applets/`   | chat, crypto, bounded file/media operations                                      |
+| `apps/client/src/components/`   | rendering, accessibility, bounded transient interaction                          |
+| `apps/client/src/islands/`      | stateful workflows, capture, packet assembly, playback                           |
+| `apps/client/src/lib/`          | shared policies, contracts, local API/browser primitives                         |
+| `apps/client/src/platform/`     | runtime capability detection and allowlisted native bridge                       |
+| `apps/client/src-tauri/`        | Android-only shell and allowlisted bridge                                        |
+| `schemas/`                      | checked HTTP and peer contract baselines                                         |
+| `scripts/`                      | setup, policy, recovery, evidence, and runner helpers                            |
 
 Generated declarations come from the contract script and are not hand-edited.
 The source-policy gate rejects extra prose documents, editor residue, and source

@@ -272,6 +272,11 @@ pub(crate) struct MediaSessionResponse {
 pub(crate) struct WsEvent {
     #[serde(rename = "type")]
     pub(crate) event_type: String,
+    /// Explicit transfer direction for `file_transfer` events. The payload
+    /// always describes the receiver's inbound state; the label keeps
+    /// direction-scoped reconciliation exact when both directions share an id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) direction: Option<&'static str>,
     #[serde(rename = "pairingId", skip_serializing_if = "Option::is_none")]
     pub(crate) pairing_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

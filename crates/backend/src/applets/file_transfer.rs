@@ -27,8 +27,9 @@ use cache_crypto::{
     write_encrypted_manifest, write_secure_atomic,
 };
 pub(crate) use control::{
-    FILE_TRANSFER_CONTROL_KIND, FILE_TRANSFER_STATUS_KIND, FileTransferControl, FileTransferStatus,
-    control_payload, parse_control_payload, status_payload, validate_control, validate_status,
+    FILE_STATUS_QUERY_KIND, FILE_TRANSFER_CONTROL_KIND, FILE_TRANSFER_STATUS_KIND, FileStatusQuery,
+    FileTransferControl, FileTransferStatus, control_payload, parse_control_payload,
+    status_payload, status_query_payload, validate_control, validate_status, validate_status_query,
 };
 pub(crate) use export::{open_saved_encrypted_transfer, save_completed_transfer};
 pub(crate) use integrity::valid_content_sha256;
@@ -48,7 +49,7 @@ pub(crate) use quota::ReceiveCacheUsage;
 use reader::{CachedChunks, all_chunks_present, read_chunk};
 pub(crate) use reader::{open_completed_transfer_download, read_completed_transfer};
 pub(crate) use receive::{
-    clean_startup_residue, clear_conversation_file_cache, clear_receive_cache,
+    clean_startup_residue, clear_conversation_file_cache, clear_receive_cache, find_resume_entry,
     inspect_receive_cache_usage, list_resumes, persist_chunk_batch, remove_receive_cache_transfer,
     saved_files_dir, scoped_receive_cache_dir, set_receive_cache_paused, valid_transfer_id,
 };

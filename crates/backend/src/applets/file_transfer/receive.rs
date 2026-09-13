@@ -401,91 +401,108 @@ pub(crate) fn list_resumes(
 
     let mut resumes = Vec::new();
     for entry in entries.flatten() {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if !file_type.is_dir() {
+        if !entry.file_type().is_ok_and(|file_type| file_type.is_dir()) {
             continue;
         }
-
-        let transfer_dir = entry.path();
         let fallback_transfer_id = entry.file_name().to_string_lossy().to_string();
-        let Ok(manifest) =
-            read_encrypted_manifest_blocking(&transfer_dir, cache, &fallback_transfer_id)
-        else {
-            continue;
-        };
-        if !manifest_matches_cache_scope(&manifest, cache) {
-            continue;
+        if let Some(resume) = resume_entry_from_dir(&entry.path(), cache, &fallback_transfer_id) {
+            resumes.push(resume);
         }
-
-        let transfer_id = manifest
-            .get("transferId")
-            .and_then(Value::as_str)
-            .unwrap_or(&fallback_transfer_id)
-            .to_string();
-        let file_name = manifest
-            .get("fileName")
-            .and_then(Value::as_str)
-            .unwrap_or("file")
-            .to_string();
-        let mime_type = manifest
-            .get("mimeType")
-            .and_then(Value::as_str)
-            .unwrap_or("application/octet-stream")
-            .to_string();
-        let caption = manifest
-            .get("caption")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let content_sha256 = manifest
-            .get("contentSha256")
-            .and_then(Value::as_str)
-            .filter(|value| valid_content_sha256(value))
-            .unwrap_or("")
-            .to_string();
-        let storage_mode = manifest
-            .get("storageMode")
-            .and_then(Value::as_str)
-            .unwrap_or("ephemeralEncrypted");
-        let saved_path = manifest
-            .get("savedPath")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let saved_storage_mode = manifest
-            .get("savedStorageMode")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let Some(total_chunks) = manifest_total_chunks(&manifest) else {
-            continue;
-        };
-        let received_chunks = count_saved_chunks(&transfer_dir.join("chunks"));
-        let complete = total_chunks > 0
-            && received_chunks >= total_chunks
-            && !content_sha256.is_empty()
-            && manifest.get("contentVerified").and_then(Value::as_bool) == Some(true);
-        let paused = manifest.get("paused").and_then(Value::as_bool) == Some(true);
-
-        resumes.push(FileResumeEntry {
-            transfer_id,
-            file_name,
-            mime_type,
-            caption,
-            content_sha256,
-            total_chunks,
-            received_chunks,
-            complete,
-            paused,
-            path: None,
-            storage_mode: storage_mode.to_string(),
-            saved_path,
-            saved_storage_mode,
-        });
     }
 
     resumes.sort_by(|left, right| left.file_name.cmp(&right.file_name));
     resumes
+}
+
+/// Read one transfer's durable receive-cache resume entry. Returns `None` when
+/// the transfer has no cache directory in this pairing generation or its
+/// manifest does not decrypt/match the cache scope.
+pub(crate) fn find_resume_entry(
+    file_dir: Option<&Path>,
+    cache: &ReceiveCacheContext,
+    transfer_id: &str,
+) -> Option<FileResumeEntry> {
+    let file_dir = file_dir?;
+    if !valid_transfer_id(transfer_id) {
+        return None;
+    }
+    let transfer_dir =
+        scoped_receive_cache_dir(file_dir, cache).join(sanitize_path_component(transfer_id));
+    resume_entry_from_dir(&transfer_dir, cache, transfer_id)
+}
+
+fn resume_entry_from_dir(
+    transfer_dir: &Path,
+    cache: &ReceiveCacheContext,
+    fallback_transfer_id: &str,
+) -> Option<FileResumeEntry> {
+    let manifest =
+        read_encrypted_manifest_blocking(transfer_dir, cache, fallback_transfer_id).ok()?;
+    if !manifest_matches_cache_scope(&manifest, cache) {
+        return None;
+    }
+
+    let transfer_id = manifest
+        .get("transferId")
+        .and_then(Value::as_str)
+        .unwrap_or(fallback_transfer_id)
+        .to_string();
+    let file_name = manifest
+        .get("fileName")
+        .and_then(Value::as_str)
+        .unwrap_or("file")
+        .to_string();
+    let mime_type = manifest
+        .get("mimeType")
+        .and_then(Value::as_str)
+        .unwrap_or("application/octet-stream")
+        .to_string();
+    let caption = manifest
+        .get("caption")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let content_sha256 = manifest
+        .get("contentSha256")
+        .and_then(Value::as_str)
+        .filter(|value| valid_content_sha256(value))
+        .unwrap_or("")
+        .to_string();
+    let storage_mode = manifest
+        .get("storageMode")
+        .and_then(Value::as_str)
+        .unwrap_or("ephemeralEncrypted");
+    let saved_path = manifest
+        .get("savedPath")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let saved_storage_mode = manifest
+        .get("savedStorageMode")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let total_chunks = manifest_total_chunks(&manifest)?;
+    let received_chunks = count_saved_chunks(&transfer_dir.join("chunks"));
+    let complete = total_chunks > 0
+        && received_chunks >= total_chunks
+        && !content_sha256.is_empty()
+        && manifest.get("contentVerified").and_then(Value::as_bool) == Some(true);
+    let paused = manifest.get("paused").and_then(Value::as_bool) == Some(true);
+
+    Some(FileResumeEntry {
+        transfer_id,
+        file_name,
+        mime_type,
+        caption,
+        content_sha256,
+        total_chunks,
+        received_chunks,
+        complete,
+        paused,
+        path: None,
+        storage_mode: storage_mode.to_string(),
+        saved_path,
+        saved_storage_mode,
+    })
 }
 
 async fn cache_directory_size(root: &Path) -> u64 {

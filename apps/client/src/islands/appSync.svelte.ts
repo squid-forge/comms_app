@@ -1,4 +1,4 @@
-import { SvelteDate } from "svelte/reactivity";
+import { SvelteDate, SvelteMap } from "svelte/reactivity";
 import { api, ClientRequestError, observeApiRequests } from "../lib/api";
 import {
   callStatus,
@@ -26,6 +26,9 @@ import { installGlobalUiErrorCapture } from "../lib/uiDiagnostics";
 import { AppInteractions } from "./appInteractions.svelte.js";
 
 export class AppSync extends AppInteractions {
+  private readonly statusQueryAttemptedAt = new SvelteMap<string, number>();
+  private static readonly STATUS_QUERY_RETRY_MS = 60_000;
+
   override refreshFiles = async (
     expectedContextSequence = this.contextMutationSequence,
   ) => {
@@ -52,6 +55,7 @@ export class AppSync extends AppInteractions {
       reconciled.outgoingToResume.forEach((transfer) =>
         this.fileTransfers.resumeStored(transfer),
       );
+      this.queryStaleOutgoingTransfers(reconciled.outgoingToResume);
       this.scheduleFileRefresh();
     } finally {
       this.fileRefreshPending = false;
@@ -68,6 +72,44 @@ export class AppSync extends AppInteractions {
       }
     }
   };
+
+  /**
+   * Ask the receiver directly for transfers the local resume loop cannot
+   * redeliver (paused or without a complete local staging). This heals a
+   * completion whose delivery response and pushed report were both lost;
+   * backend startup recovery covers the same gap without a visible tab.
+   */
+  private queryStaleOutgoingTransfers(resuming: Transfer[]) {
+    if (!this.peerActionsReady) return;
+    const now = Date.now();
+    for (const transfer of this.transfers) {
+      if (
+        !transfer.outgoing ||
+        transfer.complete ||
+        transfer.removed ||
+        resuming.some(
+          (candidate) => candidate.transferId === transfer.transferId,
+        ) ||
+        now - (this.statusQueryAttemptedAt.get(transfer.transferId) ?? 0) <
+          AppSync.STATUS_QUERY_RETRY_MS
+      )
+        continue;
+      this.statusQueryAttemptedAt.set(transfer.transferId, now);
+      void api
+        .fileTransferStatus(transfer.transferId)
+        .then((result) => {
+          if (result?.complete) void this.refreshFiles();
+        })
+        .catch((error) =>
+          this.logUi(
+            "debug",
+            "files",
+            "Receiver status query could not be delivered",
+            error,
+          ),
+        );
+    }
+  }
   override resyncClientState = async (): Promise<void> => {
     if (this.resyncPromise) return this.resyncPromise;
     const work = (async () => {
@@ -382,31 +424,27 @@ export class AppSync extends AppInteractions {
     }
     if (data.type === "file_transfer" && data.transfer) {
       const eventTransfer = data.transfer;
-      // Sender-side progress is owned by the delivery loop and durable
-      // resume snapshots. An incoming-progress event must never replace an
-      // outgoing transfer with the same identifier.
-      const outgoingExists = this.transfers.some(
-        (transfer) =>
-          transfer.outgoing && transfer.transferId === eventTransfer.transferId,
+      // The event is explicitly direction-scoped: it always describes the
+      // receiver's inbound state. Replace only the incoming slot for this id
+      // so a concurrent outgoing transfer can keep sharing it.
+      const [authoritative] = this.hydrateIncomingTransfers([eventTransfer]);
+      if (!authoritative) return;
+      this.transfers = this.capTransferList([
+        ...this.transfers.filter(
+          (transfer) =>
+            transfer.transferId !== authoritative.transferId ||
+            transfer.outgoing,
+        ),
+        authoritative,
+      ]);
+      this.logUi(
+        "debug",
+        "files",
+        `${authoritative.transferId}: receiver acknowledged ${authoritative.receivedChunks}/${authoritative.totalChunks} chunks${authoritative.complete ? " (complete)" : ""}`,
       );
-      if (!outgoingExists) {
-        const [authoritative] = this.hydrateIncomingTransfers([eventTransfer]);
-        if (!authoritative) return;
-        this.transfers = this.capTransferList([
-          ...this.transfers.filter(
-            (transfer) => transfer.transferId !== authoritative.transferId,
-          ),
-          authoritative,
-        ]);
-        this.logUi(
-          "debug",
-          "files",
-          `${authoritative.transferId}: receiver acknowledged ${authoritative.receivedChunks}/${authoritative.totalChunks} chunks${authoritative.complete ? " (complete)" : ""}`,
-        );
-        this.scheduleFileRefresh(authoritative.complete ? 15000 : 1000);
-        if (authoritative.complete)
-          this.logUi("info", "files", "Incoming transfer completed");
-      }
+      this.scheduleFileRefresh(authoritative.complete ? 15000 : 1000);
+      if (authoritative.complete)
+        this.logUi("info", "files", "Incoming transfer completed");
     }
     if (data.type === "peer_message" && data.message) {
       const kind =

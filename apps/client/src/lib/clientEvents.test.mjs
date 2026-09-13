@@ -105,6 +105,48 @@ test("rejects incomplete and unknown client events", () => {
     }),
     null,
   );
+  assert.equal(
+    parseClientEvent({
+      type: "file_transfer",
+      pairingId: "pairing",
+      direction: "outgoing",
+      transfer: {
+        transferId: "file",
+        fileName: "a.bin",
+        totalChunks: 1,
+        receivedChunks: 1,
+        complete: true,
+      },
+    }),
+    null,
+    "only explicitly incoming transfer events are accepted",
+  );
+  assert.deepEqual(
+    parseClientEvent({
+      type: "file_transfer",
+      pairingId: "pairing",
+      direction: "incoming",
+      transfer: {
+        transferId: "file",
+        fileName: "a.bin",
+        totalChunks: 1,
+        receivedChunks: 1,
+        complete: true,
+      },
+    }),
+    {
+      type: "file_transfer",
+      pairingId: "pairing",
+      direction: "incoming",
+      transfer: {
+        transferId: "file",
+        fileName: "a.bin",
+        totalChunks: 1,
+        receivedChunks: 1,
+        complete: true,
+      },
+    },
+  );
   assert.equal(parseClientEvent({ type: "unsupported" }), null);
   assert.equal(parseClientEvent(null), null);
 });

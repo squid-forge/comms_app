@@ -34,6 +34,9 @@
       "$ref": "#/$defs/fileTransferStatus"
     },
     {
+      "$ref": "#/$defs/fileStatusQuery"
+    },
+    {
       "$ref": "#/$defs/mediaControlPayload"
     },
     {
@@ -231,6 +234,23 @@
         },
         "complete": {
           "const": true
+        }
+      }
+    },
+    "fileStatusQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "transferId"],
+      "properties": {
+        "kind": {
+          "const": "file_status_query"
+        },
+        "transferId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Sender-recovery query for the receiver's durable transfer status"
         }
       }
     },

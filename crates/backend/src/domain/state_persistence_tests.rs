@@ -5,6 +5,7 @@
 //! to keep the domain state module under its size ceiling.
 
 use super::*;
+use zeroize::Zeroizing;
 
 fn media_control(
     session_id: &str,
@@ -139,7 +140,8 @@ fn persisted_session_restore_enforces_the_runtime_session_limit() {
     let mut inner = InnerState::new(StorageSettings::default());
     inner.create_session(Role::Client);
     let template = inner.sessions.values().next().unwrap().clone();
-    let mut persisted = PersistedAppState::from_inner(&inner, URL_SAFE_NO_PAD.encode([4u8; 32]));
+    let mut persisted =
+        PersistedAppState::from_inner(&inner, Zeroizing::new(URL_SAFE_NO_PAD.encode([4u8; 32])));
     persisted.sessions.clear();
     for index in 0..(MAX_ACTIVE_SESSIONS + 5) {
         let mut session = template.clone();
@@ -186,7 +188,8 @@ fn saturated_replay_window_restores_without_evicting_fresh_tombstones() {
     }
     assert!(!inner.record_peer_envelope_at("overflow".to_string(), recorded_at));
 
-    let persisted = PersistedAppState::from_inner(&inner, URL_SAFE_NO_PAD.encode([4u8; 32]));
+    let persisted =
+        PersistedAppState::from_inner(&inner, Zeroizing::new(URL_SAFE_NO_PAD.encode([4u8; 32])));
     let mut restored = InnerState::from_persisted(persisted).unwrap();
 
     assert_eq!(
@@ -201,6 +204,33 @@ fn saturated_replay_window_restores_without_evicting_fresh_tombstones() {
     ));
     assert!(!restored.peer_envelope_seen("replay-0"));
     assert!(restored.peer_envelope_seen("after-expiry"));
+}
+
+#[test]
+fn replay_saturation_evicts_only_tombstones_older_than_the_eviction_floor() {
+    let mut inner = InnerState::new(StorageSettings::default());
+    let recorded_at = OffsetDateTime::now_utc().unix_timestamp();
+    for index in 0..MAX_SEEN_PEER_ENVELOPES {
+        assert!(inner.record_peer_envelope_at(format!("replay-{index}"), recorded_at));
+    }
+    // A burst arriving while every tombstone is younger than the floor is
+    // still rejected: replay protection does not degrade immediately.
+    assert!(!inner.record_peer_envelope_at(
+        "burst".to_string(),
+        recorded_at + REPLAY_EVUCTION_FLOOR_SECONDS - 1,
+    ));
+    // Once the oldest tombstone ages past the floor, it is evicted so one
+    // flooding relationship cannot keep every relationship's window closed.
+    assert!(inner.record_peer_envelope_at(
+        "aged".to_string(),
+        recorded_at + REPLAY_EVUCTION_FLOOR_SECONDS,
+    ));
+    assert!(!inner.peer_envelope_seen("replay-0"));
+    assert!(inner.peer_envelope_seen("aged"));
+    assert_eq!(
+        inner.seen_peer_envelope_order.len(),
+        MAX_SEEN_PEER_ENVELOPES
+    );
 }
 
 #[test]
@@ -322,7 +352,7 @@ fn persistent_state_restores_identity_pairing_storage_key_and_history() {
 
     let encoded = serde_json::to_vec(&PersistedAppState::from_inner(
         &inner,
-        URL_SAFE_NO_PAD.encode([4u8; 32]),
+        Zeroizing::new(URL_SAFE_NO_PAD.encode([4u8; 32])),
     ))
     .unwrap();
     let persisted: PersistedAppState = serde_json::from_slice(&encoded).unwrap();
@@ -406,7 +436,7 @@ fn persistent_state_restores_multiple_relationship_keys_and_histories() {
 
     let encoded = serde_json::to_vec(&PersistedAppState::from_inner(
         &inner,
-        URL_SAFE_NO_PAD.encode([9u8; 32]),
+        Zeroizing::new(URL_SAFE_NO_PAD.encode([9u8; 32])),
     ))
     .unwrap();
     let restored = InnerState::from_persisted(serde_json::from_slice(&encoded).unwrap()).unwrap();
@@ -423,7 +453,8 @@ fn persistent_state_restores_multiple_relationship_keys_and_histories() {
 #[test]
 fn malformed_persisted_contacts_fail_explicitly_instead_of_erasing_the_roster() {
     let inner = InnerState::new(StorageSettings::default());
-    let mut persisted = PersistedAppState::from_inner(&inner, URL_SAFE_NO_PAD.encode([4u8; 32]));
+    let mut persisted =
+        PersistedAppState::from_inner(&inner, Zeroizing::new(URL_SAFE_NO_PAD.encode([4u8; 32])));
     persisted.contacts = vec![ContactSettings {
         relationship_id: "invalid relationship id".to_string(),
         pairing_id: "pairing-valid".to_string(),
@@ -445,6 +476,7 @@ fn malformed_persisted_contacts_fail_explicitly_instead_of_erasing_the_roster() 
 fn pairing_scoped_websocket_events_use_the_client_contract_field() {
     let event = WsEvent {
         event_type: "conversation_cleared".to_string(),
+        direction: None,
         pairing_id: Some("pairing-current".to_string()),
         settings: None,
         message: None,

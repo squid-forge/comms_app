@@ -86,8 +86,8 @@ impl CapsuleTransport {
         }
     }
 
-    pub(crate) fn secret_key_base64(&self) -> String {
-        URL_SAFE_NO_PAD.encode(self.secret_key.to_bytes())
+    pub(crate) fn secret_key_base64(&self) -> Zeroizing<String> {
+        Zeroizing::new(URL_SAFE_NO_PAD.encode(self.secret_key.to_bytes()))
     }
 
     pub(crate) async fn send_json(

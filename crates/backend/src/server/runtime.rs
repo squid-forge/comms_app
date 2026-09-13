@@ -112,6 +112,9 @@ where
 
     print_boot_sheet(&summary, credentials_path.as_deref());
     start_capsule_accept_loop(app_state.clone());
+    // Heal outbound transfers whose completion the receiver recorded but this
+    // sender never acknowledged, without requiring a visible browser tab.
+    crate::transport::file_recovery::spawn_outbound_transfer_recovery(app_state.clone());
 
     if let Some(diagnostics) = diagnostics.as_ref() {
         diagnostics::print_sheet(diagnostics);
@@ -271,11 +274,20 @@ pub(crate) fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/client/files/chunks/batch",
-            post(client_file_chunk_batch),
+            post(client_file_chunk_batch).layer(DefaultBodyLimit::max(
+                // Two maximum-size base64url chunks plus their bounded
+                // metadata; anything larger is rejected before parsing.
+                1_572_864,
+            )),
         )
         .route(
             "/api/client/files/transfers/deliver",
             post(client_file_transfer_deliver)
+                .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
+        )
+        .route(
+            "/api/client/files/transfers/status",
+            post(client_file_transfer_status)
                 .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
         )
         .route(
@@ -293,7 +305,11 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/client/media-state", get(client_media_state))
         .route(
             "/api/client/media-packets/batch",
-            post(client_media_packet_batch),
+            post(client_media_packet_batch).layer(DefaultBodyLimit::max(
+                // Sixteen maximum-size base64url packets plus their bounded
+                // headers; anything larger is rejected before parsing.
+                1_310_720,
+            )),
         )
         .route("/api/files/save", post(save_file_transfer))
         .route("/api/files/resume", get(file_resume))

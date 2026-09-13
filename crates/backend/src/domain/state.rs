@@ -58,6 +58,11 @@ mod types;
 pub(crate) use types::*;
 
 const MAX_SEEN_PEER_ENVELOPES: usize = 32_768;
+/// Minimum age of a tombstone before saturation may evict it. Keeps one
+/// flooding relationship from failing every relationship's envelope
+/// admissions closed while bounding how far replay protection can degrade
+/// under that attack (see `state_replay`).
+pub(crate) const REPLAY_EVUCTION_FLOOR_SECONDS: i64 = 2 * 60 * 60;
 const MAX_ACTIVE_SESSIONS: usize = 128;
 const MAX_BOOTSTRAP_GRANTS: usize = 8;
 const MAX_PENDING_WS_TICKETS_PER_SESSION: usize = 4;

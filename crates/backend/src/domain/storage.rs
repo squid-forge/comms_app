@@ -115,6 +115,7 @@ pub(crate) fn is_transient_payload(payload: &Value) -> bool {
                 | "file_chunk_batch"
                 | "file_transfer_control"
                 | "file_transfer_status"
+                | "file_status_query"
         )
     )
 }

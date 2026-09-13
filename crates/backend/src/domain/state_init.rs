@@ -85,6 +85,10 @@ impl InnerState {
         let relationships = state.take_relationships();
         let instance_id = state.instance_id;
         let session_hash_key = if state.session_hash_key.is_empty() {
+            // Token hashes from an unknown previous key can never validate
+            // again; dropping the unreachable records keeps session capacity
+            // available, matching the malformed-key branch below.
+            state.sessions.clear();
             Zeroizing::new(random_key_32())
         } else {
             decode_key_32(&state.session_hash_key, "session hash key").unwrap_or_else(|_| {

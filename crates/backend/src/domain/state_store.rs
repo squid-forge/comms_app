@@ -119,15 +119,25 @@ impl StateStore {
     where
         T: DeserializeOwned + Serialize,
     {
-        let metadata = match tokio::fs::metadata(&self.path).await {
-            Ok(metadata) => metadata,
+        // Refuse anything but a plain regular file: a symlinked or special
+        // state path could redirect the encrypted read or hang startup. The
+        // write path replaces the file by atomic rename, so legitimate state
+        // is always a regular file.
+        let attributes = match tokio::fs::symlink_metadata(&self.path).await {
+            Ok(attributes) => attributes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => {
                 return Err(error)
                     .with_context(|| format!("failed to inspect state {}", self.path.display()));
             }
         };
-        if metadata.len() > MAX_STATE_FILE_BYTES {
+        if !attributes.file_type().is_file() {
+            bail!(
+                "persistent state {} is not a regular file",
+                self.path.display()
+            );
+        }
+        if attributes.len() > MAX_STATE_FILE_BYTES {
             bail!(
                 "persistent state exceeds the {} byte limit",
                 MAX_STATE_FILE_BYTES
@@ -139,7 +149,16 @@ impl StateStore {
         match serde_json::from_slice::<EncryptedStateFile>(&bytes) {
             Ok(envelope) => {
                 let value = self.decrypt(envelope)?;
-                self.migration.record_encrypted().await?;
+                // The state itself decrypted and authenticated; a failed
+                // completion marker must not fail the whole load. It only
+                // authorizes legacy plaintext-backup cleanup, which retries
+                // on the next start.
+                if let Err(error) = self.migration.record_encrypted().await {
+                    warn!(
+                        error = %error,
+                        "state migration completion marker could not be recorded"
+                    );
+                }
                 Ok(Some(value))
             }
             Err(_envelope_error) if is_legacy_plaintext_state(&bytes) => {
@@ -180,7 +199,18 @@ impl StateStore {
             .with_context(|| {
                 format!("failed to persist encrypted state {}", self.path.display())
             })?;
-        self.migration.record_encrypted().await
+        // The encrypted state is durably written at this point. The completion
+        // marker only authorizes legacy plaintext-backup cleanup and is
+        // retried on the next start, so its failure must not report the whole
+        // save as failed and trigger caller rollbacks of already-committed
+        // state.
+        if let Err(error) = self.migration.record_encrypted().await {
+            warn!(
+                error = %error,
+                "state migration completion marker could not be recorded after a successful state write"
+            );
+        }
+        Ok(())
     }
 
     fn encrypt(&self, plaintext: &[u8]) -> Result<EncryptedStateFile> {

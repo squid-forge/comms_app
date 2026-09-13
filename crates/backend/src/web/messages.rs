@@ -116,6 +116,7 @@ pub(crate) async fn client_message(
     if persisted {
         state.broadcast(WsEvent {
             event_type: "peer_message".to_string(),
+            direction: None,
             pairing_id: Some(message_entry.pairing_id.clone()),
             settings: None,
             message: Some(message_entry.clone()),
@@ -216,6 +217,7 @@ pub(crate) async fn client_delete_message(
     if persisted {
         state.broadcast(WsEvent {
             event_type: "message_deleted".to_string(),
+            direction: None,
             pairing_id: Some(pairing_id.clone()),
             settings: None,
             message: Some(entry),
@@ -375,6 +377,7 @@ pub(crate) async fn client_delete_file(
     drop(receive_guard);
     state.broadcast(WsEvent {
         event_type: "message_deleted".to_string(),
+        direction: None,
         pairing_id: Some(pairing_id.clone()),
         settings: None,
         message: Some(entry),
@@ -557,6 +560,7 @@ pub(crate) async fn client_attach_file_note(
     if persisted {
         state.broadcast(WsEvent {
             event_type: "peer_message".to_string(),
+            direction: None,
             pairing_id: Some(pairing_id.clone()),
             settings: None,
             message: Some(entry),

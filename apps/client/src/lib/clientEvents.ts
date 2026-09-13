@@ -127,11 +127,14 @@ export function parseClientEvent(value: unknown): WebSocketEvent | null {
           }
         : null;
     case "file_transfer":
-      return typeof value.pairingId === "string" && isTransfer(value.transfer)
+      return typeof value.pairingId === "string" &&
+        isTransfer(value.transfer) &&
+        value.direction === "incoming"
         ? {
             type: "file_transfer",
             pairingId: value.pairingId,
             transfer: sanitizeTransfer(value.transfer),
+            direction: "incoming",
           }
         : null;
     case "conversation_cleared":

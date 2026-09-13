@@ -16,7 +16,12 @@
       }
     }
   ],
-  "security": [{ "sessionCookie": [], "sessionProof": [] }],
+  "security": [
+    {
+      "sessionCookie": [],
+      "sessionProof": []
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
@@ -27,7 +32,9 @@
             "description": "Process is healthy",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Health" }
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
               }
             }
           }
@@ -43,7 +50,9 @@
             "description": "Bootstrap HTML",
             "content": {
               "text/html": {
-                "schema": { "type": "string" }
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -58,11 +67,15 @@
             "description": "Authenticated application HTML",
             "content": {
               "text/html": {
-                "schema": { "type": "string" }
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/Error" }
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -74,7 +87,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/BootstrapExchange" }
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapExchange"
+              }
             }
           }
         },
@@ -83,11 +98,15 @@
             "description": "One-use grant exchanged for rotating local session credentials",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SessionCredentials" }
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCredentials"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/Error" }
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -95,8 +114,12 @@
       "get": {
         "operationId": "getClientSettings",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -108,7 +131,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ContactsUpdate" }
+              "schema": {
+                "$ref": "#/components/schemas/ContactsUpdate"
+              }
             }
           }
         },
@@ -117,12 +142,18 @@
             "description": "Normalized contact roster",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ContactsResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ContactsResponse"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -130,8 +161,12 @@
       "get": {
         "operationId": "getHandshakeLink",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -142,9 +177,15 @@
           "$ref": "#/components/requestBodies/PeerLink"
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -156,14 +197,22 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ActivePeer" }
+              "schema": {
+                "$ref": "#/components/schemas/ActivePeer"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -185,9 +234,15 @@
           }
         ],
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -198,14 +253,22 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/PeerVerification" }
+              "schema": {
+                "$ref": "#/components/schemas/PeerVerification"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -216,14 +279,22 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/IdentityUpdate" }
+              "schema": {
+                "$ref": "#/components/schemas/IdentityUpdate"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -231,8 +302,12 @@
       "get": {
         "operationId": "getMessages",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       },
       "post": {
@@ -241,14 +316,22 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ChatInput" }
+              "schema": {
+                "$ref": "#/components/schemas/ChatInput"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -270,10 +353,18 @@
           }
         ],
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" },
-          "404": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -282,10 +373,18 @@
         "operationId": "clearLocalConversationCache",
         "summary": "Clear active chat metadata and app-owned files locally while retaining pairing and browser sessions",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -294,10 +393,18 @@
         "operationId": "clearConversationForBothPeers",
         "summary": "Clear active chat data on both authenticated peers while retaining pairing and browser sessions",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "401": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -319,9 +426,15 @@
           }
         ],
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -346,14 +459,22 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/FileNoteInput" }
+              "schema": {
+                "$ref": "#/components/schemas/FileNoteInput"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -364,7 +485,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/FileTransferStart" }
+              "schema": {
+                "$ref": "#/components/schemas/FileTransferStart"
+              }
             }
           }
         },
@@ -379,8 +502,12 @@
               }
             }
           },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -391,14 +518,22 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/FileChunkBatch" }
+              "schema": {
+                "$ref": "#/components/schemas/FileChunkBatch"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -426,9 +561,51 @@
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/client/files/transfers/status": {
+      "post": {
+        "operationId": "queryFileTransferStatus",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["transferId"],
+                "properties": {
+                  "transferId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -450,16 +627,24 @@
                     "maxLength": 120,
                     "pattern": "^[A-Za-z0-9_-]+$"
                   },
-                  "paused": { "type": "boolean" }
+                  "paused": {
+                    "type": "boolean"
+                  }
                 }
               }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -470,14 +655,22 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/MediaControlInput" }
+              "schema": {
+                "$ref": "#/components/schemas/MediaControlInput"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -489,11 +682,15 @@
             "description": "One-use WebSocket ticket",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/WebSocketTicket" }
+                "schema": {
+                  "$ref": "#/components/schemas/WebSocketTicket"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/Error" }
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -505,11 +702,15 @@
             "description": "Replacement bearer cookie and request proof for the same logical session",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/SessionCredentials" }
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCredentials"
+                }
               }
             }
           },
-          "401": { "$ref": "#/components/responses/Error" }
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -517,8 +718,12 @@
       "post": {
         "operationId": "forgetClientState",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -526,8 +731,12 @@
       "post": {
         "operationId": "rotateInviteKey",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -538,13 +747,19 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/EncryptedSave" }
+              "schema": {
+                "$ref": "#/components/schemas/EncryptedSave"
+              }
             }
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -552,8 +767,12 @@
       "post": {
         "operationId": "createMediaSession",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -561,8 +780,12 @@
       "get": {
         "operationId": "getMediaState",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -592,9 +815,15 @@
           }
         },
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -605,7 +834,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/FileSave" }
+              "schema": {
+                "$ref": "#/components/schemas/FileSave"
+              }
             }
           }
         },
@@ -614,11 +845,15 @@
             "description": "Encrypted export prepared for authenticated download",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/FileSaveResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/FileSaveResponse"
+                }
               }
             }
           },
-          "400": { "$ref": "#/components/responses/Error" }
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -626,66 +861,112 @@
       "get": {
         "operationId": "getFileResumeState",
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
     "/api/files/preview/{transfer_id}": {
       "get": {
         "operationId": "previewReceivedFile",
-        "parameters": [{ "$ref": "#/components/parameters/TransferId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TransferId"
+          }
+        ],
         "responses": {
-          "200": { "description": "Bounded preview bytes" },
-          "400": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "description": "Bounded preview bytes"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
     "/api/files/download/{transfer_id}": {
       "get": {
         "operationId": "downloadReceivedFile",
-        "parameters": [{ "$ref": "#/components/parameters/TransferId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TransferId"
+          }
+        ],
         "responses": {
-          "200": { "description": "Received file as an attachment" },
-          "400": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "description": "Received file as an attachment"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
     "/api/files/encrypted/{transfer_id}": {
       "get": {
         "operationId": "downloadEncryptedFileExport",
-        "parameters": [{ "$ref": "#/components/parameters/TransferId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TransferId"
+          }
+        ],
         "responses": {
-          "200": { "description": "OpenPGP-encrypted file as an attachment" },
-          "400": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "description": "OpenPGP-encrypted file as an attachment"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
     "/api/files/{transfer_id}": {
       "delete": {
         "operationId": "removeReceivedFile",
-        "parameters": [{ "$ref": "#/components/parameters/TransferId" }],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TransferId"
+          }
+        ],
         "responses": {
-          "200": { "$ref": "#/components/responses/JsonSuccess" },
-          "400": { "$ref": "#/components/responses/Error" }
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
     "/ws/client": {
       "get": {
         "operationId": "upgradeClientWebSocket",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "parameters": [
           {
             "name": "Sec-WebSocket-Protocol",
             "in": "header",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
-          "101": { "description": "WebSocket protocol upgraded" },
-          "401": { "$ref": "#/components/responses/Error" }
+          "101": {
+            "description": "WebSocket protocol upgraded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     }
@@ -708,7 +989,9 @@
         "required": true,
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/PeerLink" }
+            "schema": {
+              "$ref": "#/components/schemas/PeerLink"
+            }
           }
         }
       }
@@ -731,7 +1014,9 @@
         "description": "Request completed",
         "content": {
           "application/json": {
-            "schema": { "type": "object" }
+            "schema": {
+              "type": "object"
+            }
           }
         }
       },
@@ -739,7 +1024,9 @@
         "description": "Request rejected",
         "content": {
           "application/json": {
-            "schema": { "$ref": "#/components/schemas/Error" }
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
           }
         }
       }
@@ -750,7 +1037,9 @@
         "additionalProperties": false,
         "required": ["ok"],
         "properties": {
-          "ok": { "const": true }
+          "ok": {
+            "const": true
+          }
         }
       },
       "Error": {
@@ -758,7 +1047,9 @@
         "additionalProperties": false,
         "required": ["error"],
         "properties": {
-          "error": { "type": "string" }
+          "error": {
+            "type": "string"
+          }
         }
       },
       "BootstrapExchange": {
@@ -766,8 +1057,16 @@
         "additionalProperties": false,
         "required": ["grant", "runtime"],
         "properties": {
-          "grant": { "type": "string", "minLength": 32, "maxLength": 512 },
-          "runtime": { "type": "string", "minLength": 1, "maxLength": 64 }
+          "grant": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 512
+          },
+          "runtime": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
         }
       },
       "SessionCredentials": {
@@ -781,15 +1080,27 @@
           "rotateAfterSeconds"
         ],
         "properties": {
-          "authenticated": { "const": true },
-          "sessionId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "authenticated": {
+            "const": true
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
           "requestProof": {
             "type": "string",
             "minLength": 32,
             "maxLength": 256
           },
-          "absoluteLifetimeSeconds": { "type": "integer", "minimum": 1 },
-          "rotateAfterSeconds": { "type": "integer", "minimum": 1 }
+          "absoluteLifetimeSeconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rotateAfterSeconds": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       },
       "WebSocketTicket": {
@@ -797,8 +1108,15 @@
         "additionalProperties": false,
         "required": ["ticket", "expiresInSeconds"],
         "properties": {
-          "ticket": { "type": "string", "minLength": 32, "maxLength": 256 },
-          "expiresInSeconds": { "type": "integer", "minimum": 1 }
+          "ticket": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 256
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       },
       "PeerLink": {
@@ -806,7 +1124,11 @@
         "additionalProperties": false,
         "required": ["link"],
         "properties": {
-          "link": { "type": "string", "minLength": 1, "maxLength": 8192 }
+          "link": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
         }
       },
       "ActivePeer": {
@@ -827,8 +1149,14 @@
         "additionalProperties": false,
         "required": ["pairingId", "verified"],
         "properties": {
-          "pairingId": { "type": "string", "minLength": 1, "maxLength": 128 },
-          "verified": { "type": "boolean" }
+          "pairingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "verified": {
+            "type": "boolean"
+          }
         }
       },
       "IdentityUpdate": {
@@ -836,7 +1164,11 @@
         "additionalProperties": false,
         "required": ["displayName"],
         "properties": {
-          "displayName": { "type": "string", "minLength": 1, "maxLength": 80 }
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
         }
       },
       "Contact": {
@@ -862,8 +1194,14 @@
             "maxLength": 160,
             "pattern": "^[A-Za-z0-9_-]+$"
           },
-          "nickname": { "type": "string", "minLength": 1, "maxLength": 80 },
-          "verified": { "type": "boolean" },
+          "nickname": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "verified": {
+            "type": "boolean"
+          },
           "lastSeenAt": {
             "type": "string",
             "format": "date-time",
@@ -879,7 +1217,9 @@
           "contacts": {
             "type": "array",
             "maxItems": 64,
-            "items": { "$ref": "#/components/schemas/Contact" }
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            }
           }
         }
       },
@@ -891,7 +1231,9 @@
           "contacts": {
             "type": "array",
             "maxItems": 64,
-            "items": { "$ref": "#/components/schemas/Contact" }
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            }
           }
         }
       },
@@ -900,7 +1242,11 @@
         "additionalProperties": false,
         "required": ["body"],
         "properties": {
-          "body": { "type": "string", "minLength": 1, "maxLength": 20000 },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
           "replyTo": {
             "type": "string",
             "maxLength": 160,
@@ -932,9 +1278,19 @@
             "maxLength": 120,
             "pattern": "^[A-Za-z0-9_-]+$"
           },
-          "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "mimeType": { "type": "string", "maxLength": 120 },
-          "caption": { "type": "string", "maxLength": 8000 },
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "mimeType": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 8000
+          },
           "contentSha256": {
             "type": "string",
             "maxLength": 64,
@@ -963,12 +1319,23 @@
             "additionalProperties": false,
             "required": ["chunkBytes", "batchChunks"],
             "properties": {
-              "chunkBytes": { "type": "integer", "minimum": 1 },
-              "batchChunks": { "type": "integer", "minimum": 1 }
+              "chunkBytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "batchChunks": {
+                "type": "integer",
+                "minimum": 1
+              }
             }
           },
-          "stagedChunks": { "type": "integer", "minimum": 0 },
-          "resumed": { "type": "boolean" }
+          "stagedChunks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "resumed": {
+            "type": "boolean"
+          }
         }
       },
       "FileNoteInput": {
@@ -976,7 +1343,11 @@
         "additionalProperties": false,
         "required": ["note"],
         "properties": {
-          "note": { "type": "string", "minLength": 1, "maxLength": 8000 }
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          }
         }
       },
       "FileChunkBatch": {
@@ -1013,8 +1384,14 @@
                   "minLength": 1,
                   "maxLength": 255
                 },
-                "mimeType": { "type": "string", "maxLength": 120 },
-                "caption": { "type": "string", "maxLength": 8000 },
+                "mimeType": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "caption": {
+                  "type": "string",
+                  "maxLength": 8000
+                },
                 "contentSha256": {
                   "type": "string",
                   "maxLength": 64,
@@ -1045,9 +1422,17 @@
         "additionalProperties": false,
         "required": ["storageMode", "gpgRecipient"],
         "properties": {
-          "pairingId": { "type": ["string", "null"], "maxLength": 128 },
-          "storageMode": { "const": "permanentGpg" },
-          "gpgRecipient": { "type": "string", "maxLength": 256 }
+          "pairingId": {
+            "type": ["string", "null"],
+            "maxLength": 128
+          },
+          "storageMode": {
+            "const": "permanentGpg"
+          },
+          "gpgRecipient": {
+            "type": "string",
+            "maxLength": 256
+          }
         }
       },
       "FileSave": {
@@ -1061,7 +1446,9 @@
             "maxLength": 120,
             "pattern": "^[A-Za-z0-9_-]+$"
           },
-          "storageMode": { "const": "permanentGpg" },
+          "storageMode": {
+            "const": "permanentGpg"
+          },
           "gpgRecipient": {
             "type": "string",
             "minLength": 40,
@@ -1083,12 +1470,26 @@
           "downloadUrl"
         ],
         "properties": {
-          "saved": { "const": true },
-          "complete": { "const": true },
-          "transferId": { "type": "string" },
-          "receivedChunks": { "type": "integer", "minimum": 1 },
-          "totalChunks": { "type": "integer", "minimum": 1 },
-          "storageMode": { "const": "permanentGpg" },
+          "saved": {
+            "const": true
+          },
+          "complete": {
+            "const": true
+          },
+          "transferId": {
+            "type": "string"
+          },
+          "receivedChunks": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "totalChunks": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "storageMode": {
+            "const": "permanentGpg"
+          },
           "downloadUrl": {
             "type": "string",
             "pattern": "^/api/files/encrypted/[A-Za-z0-9_-]+$"

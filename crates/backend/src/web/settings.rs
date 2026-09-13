@@ -17,6 +17,16 @@ pub(crate) struct HealthResponse {
     ok: bool,
 }
 
+/// Adopt live transient state the candidate snapshot could not have observed.
+/// Sessions and the active media session are mutated under their own locks by
+/// paths that do not hold `persistent_mutation_lock`; committing a candidate
+/// without these copies would silently roll such concurrent writes back.
+fn adopt_live_transient_state(state: &AppState, candidate: &mut InnerState) {
+    let inner = state.read_inner();
+    candidate.sessions = inner.sessions.clone();
+    candidate.active_media_session = inner.active_media_session.clone();
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct ForgetResponse {
     forgotten: bool,
@@ -59,6 +69,7 @@ pub(crate) async fn client_forget(
     *state.write_inner() = candidate;
     state.broadcast(WsEvent {
         event_type: "auth_revoked".to_string(),
+        direction: None,
         pairing_id: None,
         settings: None,
         message: None,
@@ -125,9 +136,8 @@ pub(crate) async fn client_peer_link(
         .persist_snapshot(&candidate)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    let sessions = state.read_inner().sessions.clone();
     let mut candidate = candidate;
-    candidate.sessions = sessions;
+    adopt_live_transient_state(&state, &mut candidate);
     *state.write_inner() = candidate;
     if peer_changed
         && let Some(usage) = receive_guard.as_deref_mut()
@@ -294,7 +304,7 @@ pub(crate) async fn client_active_peer(
         .persist_snapshot(&candidate)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    candidate.sessions = state.read_inner().sessions.clone();
+    adopt_live_transient_state(&state, &mut candidate);
     *state.write_inner() = candidate;
     if let Some(usage) = receive_guard.as_deref_mut()
         && let Err(error) = clear_receive_cache(&state, usage)
@@ -344,7 +354,7 @@ pub(crate) async fn client_remove_relationship(
         .persist_snapshot(&candidate)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    candidate.sessions = state.read_inner().sessions.clone();
+    adopt_live_transient_state(&state, &mut candidate);
     *state.write_inner() = candidate;
     if let Some(usage) = receive_guard.as_deref_mut()
         && let Err(error) = clear_receive_cache(&state, usage)
@@ -382,7 +392,7 @@ pub(crate) async fn rotate_invite_key(
         .persist_snapshot(&candidate)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    candidate.sessions = state.read_inner().sessions.clone();
+    adopt_live_transient_state(&state, &mut candidate);
     *state.write_inner() = candidate;
     if let Err(error) = clear_receive_cache(&state, &mut receive_guard) {
         warn!(error = %error.message, "rotated receive-cache generations could not be garbage-collected");

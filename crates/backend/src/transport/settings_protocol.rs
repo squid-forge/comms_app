@@ -71,6 +71,7 @@ pub(crate) fn bootstrap_response(
 pub(crate) fn settings_event(state: &AppState, inner: &InnerState) -> WsEvent {
     WsEvent {
         event_type: "settings".to_string(),
+        direction: None,
         pairing_id: None,
         settings: Some(state.settings_snapshot(inner)),
         message: None,

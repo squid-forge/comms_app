@@ -146,8 +146,11 @@ File progress counts chunks acknowledged by the receiver; preparing the local
 encrypted copy is a separate step. If a file shows “Source needed”, reselect the
 exact original source. Fully staged files can resume from encrypted staging.
 Sender and receiver pauses are separate; resuming locally does not override a
-peer pause. File state refreshes while a visible tab has unfinished work;
-restart recovery without a tab still has the limitations recorded in ISSUES.md.
+peer pause. File state refreshes while a visible tab has unfinished work.
+Restart recovery also queries the receiver directly for incomplete
+already-offered transfers, so a completion whose response was lost heals without
+a browser tab; remaining mixed-version and device-evidence gaps are recorded in
+ISSUES.md.
 
 After committing the release source and building it, run
 `node scripts/create-build-evidence.mjs` to create `source.sha256` and

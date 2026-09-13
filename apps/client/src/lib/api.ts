@@ -357,7 +357,7 @@ function emitRequestMetric(metric: ApiRequestMetric): void {
 }
 
 function isPeerDeliveryPath(path: string): boolean {
-  return /^\/api\/client\/(?:messages|conversation\/both|media-control|media-packets\/batch|files\/(?:transfers\/deliver|transfer-control|[^/]+\/(?:both|note)))/u.test(
+  return /^\/api\/client\/(?:messages|conversation\/both|media-control|media-packets\/batch|files\/(?:transfers\/(?:deliver|status)|transfer-control|[^/]+\/(?:both|note)))/u.test(
     path,
   );
 }
@@ -548,6 +548,14 @@ interface FileResumeResponse {
   outgoingResumes?: Transfer[];
 }
 
+interface FileTransferStatusResponse {
+  transferId: string;
+  queried: boolean;
+  complete: boolean;
+  receivedChunks: number;
+  totalChunks: number;
+}
+
 interface MediaSessionResponse {
   sessionId: string;
 }
@@ -672,6 +680,13 @@ export const api = {
   fileDeliver: (transferId: string) =>
     request<FileBatchResponse>(
       "/api/client/files/transfers/deliver",
+      "POST",
+      { transferId },
+      90_000,
+    ),
+  fileTransferStatus: (transferId: string) =>
+    request<FileTransferStatusResponse>(
+      "/api/client/files/transfers/status",
       "POST",
       { transferId },
       90_000,

@@ -5,13 +5,15 @@
 //! "sessions survive a backend restart" behaviour.
 
 use super::*;
+use zeroize::Zeroizing;
 
 #[test]
 fn new_profiles_require_a_name_and_legacy_profiles_keep_their_existing_name() {
     let mut inner = InnerState::new(StorageSettings::default());
     assert!(!inner.settings.identity_configured);
     inner.settings.identity_configured = true;
-    let persisted = PersistedAppState::from_inner(&inner, URL_SAFE_NO_PAD.encode([4u8; 32]));
+    let persisted =
+        PersistedAppState::from_inner(&inner, Zeroizing::new(URL_SAFE_NO_PAD.encode([4u8; 32])));
     let mut encoded = serde_json::to_value(persisted).unwrap();
     encoded
         .as_object_mut()
@@ -31,7 +33,7 @@ fn persistent_state_restores_active_sessions_and_keeps_the_cookie_valid() {
 
     let encoded = serde_json::to_vec(&PersistedAppState::from_inner(
         &inner,
-        URL_SAFE_NO_PAD.encode([5u8; 32]),
+        Zeroizing::new(URL_SAFE_NO_PAD.encode([5u8; 32])),
     ))
     .unwrap();
     let mut restored =
@@ -67,7 +69,7 @@ fn persistent_state_drops_expired_sessions_on_restore() {
     );
     let encoded = serde_json::to_vec(&PersistedAppState::from_inner(
         &inner,
-        URL_SAFE_NO_PAD.encode([6u8; 32]),
+        Zeroizing::new(URL_SAFE_NO_PAD.encode([6u8; 32])),
     ))
     .unwrap();
     let restored = InnerState::from_persisted(serde_json::from_slice(&encoded).unwrap()).unwrap();
@@ -160,7 +162,7 @@ fn persisted_replay_tombstones_are_pairing_scoped_bounded_and_validated() {
 
     let encoded = serde_json::to_vec(&PersistedAppState::from_inner(
         &inner,
-        URL_SAFE_NO_PAD.encode([7u8; 32]),
+        Zeroizing::new(URL_SAFE_NO_PAD.encode([7u8; 32])),
     ))
     .unwrap();
     let mut persisted: PersistedAppState = serde_json::from_slice(&encoded).unwrap();
@@ -178,14 +180,16 @@ fn persisted_replay_tombstones_are_pairing_scoped_bounded_and_validated() {
         MAX_SEEN_PEER_ENVELOPES
     );
 
-    let mut legacy = PersistedAppState::from_inner(&inner, URL_SAFE_NO_PAD.encode([8u8; 32]));
+    let mut legacy =
+        PersistedAppState::from_inner(&inner, Zeroizing::new(URL_SAFE_NO_PAD.encode([8u8; 32])));
     legacy.replay_pairing_ids.clear();
     let legacy_pairing_id = legacy.replay_pairing_id.clone();
     let restored_legacy = InnerState::from_persisted(legacy).unwrap();
     assert!(restored_legacy.peer_envelope_seen(&replay_tombstone_id(&legacy_pairing_id, "env-0")));
     assert!(!restored_legacy.peer_envelope_seen("env-0"));
 
-    let mut mismatched = PersistedAppState::from_inner(&inner, URL_SAFE_NO_PAD.encode([8u8; 32]));
+    let mut mismatched =
+        PersistedAppState::from_inner(&inner, Zeroizing::new(URL_SAFE_NO_PAD.encode([8u8; 32])));
     mismatched.replay_pairing_ids.clear();
     mismatched.replay_pairing_id = "pair-other".to_string();
     let restored = InnerState::from_persisted(mismatched).unwrap();

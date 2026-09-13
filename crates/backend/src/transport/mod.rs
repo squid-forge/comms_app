@@ -3,6 +3,7 @@
 pub(crate) mod capsule;
 pub(crate) mod client_socket;
 pub(crate) mod connection_policy;
+pub(crate) mod file_recovery;
 pub(crate) mod payload;
 pub(crate) mod peer;
 pub(crate) mod peer_ingress;

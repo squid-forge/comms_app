@@ -120,6 +120,60 @@ describe("MediaViewer", () => {
     expect(view.getByTitle("Reset zoom to fit").textContent).toBe("100%");
   });
 
+  it("pinches to zoom with two pointers and stops when a finger lifts", async () => {
+    const view = render(MediaViewer, {
+      transfer: previewTransfer(),
+    });
+
+    const stage = view.getByRole("region", {
+      name: "Preview media, use plus and minus keys to zoom",
+    });
+    // jsdom does not implement pointer capture; the gesture only needs the
+    // bookkeeping calls to exist and report no captured pointer.
+    stage.setPointerCapture = vi.fn();
+    stage.releasePointerCapture = vi.fn();
+    stage.hasPointerCapture = vi.fn(() => false);
+    stage.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 400, height: 300 }) as DOMRect;
+
+    await fireEvent.pointerDown(stage, {
+      pointerId: 1,
+      button: 0,
+      clientX: 100,
+      clientY: 100,
+    });
+    await fireEvent.pointerDown(stage, {
+      pointerId: 2,
+      button: 0,
+      clientX: 140,
+      clientY: 100,
+    });
+
+    await fireEvent.pointerMove(stage, {
+      pointerId: 1,
+      clientX: 80,
+      clientY: 100,
+    });
+    await fireEvent.pointerMove(stage, {
+      pointerId: 2,
+      clientX: 160,
+      clientY: 100,
+    });
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("200%");
+    expect(view.getByRole("img").style.width).toBe("200%");
+
+    // Lifting either finger ends the pinch; the remaining finger neither
+    // zooms further nor falls through into a pan.
+    await fireEvent.pointerUp(stage, { pointerId: 1 });
+    await fireEvent.pointerMove(stage, {
+      pointerId: 2,
+      clientX: 320,
+      clientY: 100,
+    });
+    expect(view.getByTitle("Reset zoom to fit").textContent).toBe("200%");
+    await fireEvent.pointerUp(stage, { pointerId: 2 });
+  });
+
   it("clamps zoom to the supported range", async () => {
     const view = render(MediaViewer, {
       transfer: previewTransfer(),

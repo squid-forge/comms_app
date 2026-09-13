@@ -107,6 +107,16 @@ pub(crate) struct LocalFileControlResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FileTransferStatusResponse {
+    pub(crate) transfer_id: String,
+    pub(crate) queried: bool,
+    pub(crate) complete: bool,
+    pub(crate) received_chunks: usize,
+    pub(crate) total_chunks: usize,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub(crate) enum FileControlResponse {
     Peer(Box<PeerDeliveryResponse>),
