@@ -9,42 +9,94 @@ and experimental screen/camera/audio presentation for desktop and Android.
 > ongoing peer-key rotation and is not suitable for production, emergency, or
 > safety-critical communication.
 
-## Run
+## Quick start
 
-The pinned baseline is Node.js 24.18.0 and Rust 1.97.1 with Clippy and rustfmt.
-The runner checks host requirements and keeps downloads/build output inside
-project-owned cache paths. Install Node.js/npm, rustup, and a C/C++ build
-toolchain first. Linux also needs a working, unlocked Secret Service credential
-store in the user's desktop session. `./run.sh setup` prepares the pinned Rust
-toolchain and locked frontend dependencies without launching the app.
-
-The Bash runner requires Bash 4.4+, GNU coreutils/findutils, and ripgrep. On
-macOS, use Homebrew Bash and put the GNU tools' `gnubin` directories on PATH.
-Verification also requires ShellCheck and shfmt; dependency audits require
-cargo-audit 0.22.2 on PATH. Use `./run.sh desktop-doctor` to inspect host
-requirements.
+One command sets up, builds, and opens the app in your default browser:
 
 ```sh
-./run.sh              # build the Rust service and open the default browser
-./run.sh two          # launch two isolated local peers
-./run.sh verify       # full local quality gate
-./run.sh audit        # locked npm and Rust advisory checks
-./run.sh help         # all setup, cache, desktop, and Android commands
+./run.sh
 ```
 
-On Windows, use `.\run.ps1` to launch, `.\run.ps1 two` for two peers, and
-`.\run.ps1 doctor` to check prerequisites. The PowerShell runner also supports
-`setup`, `cache`, and `help`; the `verify`, `audit`, and Android commands shown
-here belong to the Bash runner.
+Windows uses `.\run.ps1`. Downloads, toolchains, and build output stay inside
+project-owned cache paths; nothing is installed system-wide and no shell startup
+files are edited. Closing the process stops the service.
 
-Desktop runs a standalone Rust process, binds an ephemeral `127.0.0.1` port, and
-opens one bootstrap URL in the operating system's default browser. Closing the
-process stops the service.
+To try both sides of a conversation locally: `./run.sh two` launches two
+isolated peers.
 
-Android uses the Tauri shell and additionally needs JDK 17, Android platform 36,
-compatible Build Tools/NDK, Rust Android targets, and an authorized device.
-`./run.sh android` performs a clean install and clears the installed app's data.
-Run `./run.sh android-doctor` first when setting up a host.
+## Requirements
+
+| Need            | Version / note                                                            |
+| --------------- | ------------------------------------------------------------------------- |
+| Node.js + npm   | 24.18.0 or newer (pinned in `.node-version`)                              |
+| Rust via rustup | 1.97.1 (pinned in `rust-toolchain.toml`; `./run.sh setup` installs it)    |
+| C/C++ toolchain | GCC/Clang + make on Linux; MSVC Build Tools on Windows                    |
+| Bash 4.4+, GNU  | Preinstalled on Arch, Debian, and Ubuntu (macOS needs Homebrew GNU tools) |
+| Linux keyring   | An unlocked Secret Service store in the desktop session (see below)       |
+
+Per-OS install commands:
+
+```sh
+# Arch Linux
+sudo pacman -S --needed base-devel nodejs npm rustup
+
+# Debian / Ubuntu (Node 24 via NodeSource or nvm; distro Node is too old)
+sudo apt install build-essential curl
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - \
+  && sudo apt install nodejs
+
+# Any Linux or macOS (Rust toolchain manager)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+```powershell
+# Windows (winget)
+winget install OpenJS.NodeJS.LTS Rustlang.Rustup Microsoft.VisualStudio.2022.BuildTools
+```
+
+Linux stores its encryption keys in the desktop session's Secret Service
+credential store (GNOME Keyring or KWallet with libsecret). It must be present
+and unlocked in the session before the app starts; startup retries transient
+disconnects with bounded backoff, but a locked store remains an explicit error.
+
+`./run.sh desktop-doctor` verifies the desktop toolchain and reports anything
+missing. Extra tooling is only needed for specific tasks:
+
+- `verify`: ripgrep, ShellCheck, and shfmt (CI installs these automatically).
+- `audit`: cargo-audit 0.22.2.
+- `test:browser`: Chromium, installed into the project cache with
+  `npm run browser:install` from `apps/client`. Containers whose Chromium
+  sandbox cannot run set `COMMS_APP_BROWSER_NO_SANDBOX=1`.
+- Android: JDK 17, Android platform 36, Build Tools/NDK, Rust Android targets,
+  and an authorized device — see below.
+
+## Android
+
+```sh
+./run.sh android-doctor   # check/prepare the host toolchain
+./run.sh android-setup    # install Android requirements into local caches
+./run.sh android          # clean build, install, and launch on the device
+```
+
+The app requests only what it needs, when it needs it:
+
+- `INTERNET` for peer transport; nothing else at install time.
+- `CAMERA` / `RECORD_AUDIO` are requested by the WebView only when a capture
+  actually starts, and are removable in system settings.
+- No storage or location permissions, ever. Exports and the save directory use
+  the system folder picker (Storage Access Framework) with a user-granted,
+  revocable per-directory write permission.
+- Screenshots and screen recording of the app are blocked (`FLAG_SECURE`), and
+  cloud backup plus device transfer of app data are disabled.
+
+## Everyday commands
+
+```text
+./run.sh              set up, build, and launch the desktop app
+./run.sh two          launch two isolated local peers
+./run.sh setup        prepare toolchains and dependencies without launching
+./run.sh help         every command, including cache and release tooling
+```
 
 Routine cleanup is explicit:
 
@@ -57,30 +109,27 @@ Routine cleanup is explicit:
 
 Persistent-state authentication fails closed. Restore the matching profile and
 credential-store key; use `clear-runtime-cache [default|peer-a|peer-b]` only if
-losing that profile is acceptable. Current profiles survive project moves via a
-key-account sidecar. A legacy profile moved before gaining that sidecar must be
-opened once at its original location or removed.
+losing that profile is acceptable.
 
 ## Product boundary
 
 The app retains up to 64 contacts. Peer data is sent or accepted only after the
-relationship is verified locally. One selected conversation owns outbound files
-and live presentation at a time. The app supports text and replies, deletion
-controls, voice clips, file notes, encrypted staging, pause/resume,
-preview/export, and consent-driven media capture.
+relationship is verified locally; compare pairing verification codes over a
+separate trusted channel. One selected conversation owns outbound files and live
+presentation at a time. Supported: text and replies, deletion controls, voice
+clips, file notes, encrypted staging, pause/resume, preview/export, and
+consent-driven media capture.
 
-It does not provide hosted accounts, telemetry, analytics, advertising, cloud
-profiles, groups, iOS, or multi-device synchronization. Pairing links are
-temporary secrets; exchange them privately and compare verification codes over a
-separate trusted channel.
+Not provided: hosted accounts, telemetry, analytics, advertising, cloud
+profiles, groups, iOS, or multi-device synchronization.
 
 Partial browser uploads resume only after the exact source is reselected.
 Capture uses browser media APIs; screen sharing is available only when the
-runtime exposes a screen picker. Mixed camera/audio modes use recorder segments;
-Android has no native screen-capture fallback. Automated Chromium checks are not
-an accessibility or device conformance audit.
+runtime exposes a screen picker, and Android has no native screen-capture
+fallback. Automated Chromium checks are not an accessibility or device
+conformance audit.
 
-## Runtime
+## Trust model
 
 ```text
 Svelte UI in system browser (desktop) or restricted WebView (Android)
@@ -91,7 +140,7 @@ Svelte UI in system browser (desktop) or restricted WebView (Android)
                             │
              authenticated encrypted Iroh/QUIC envelopes
                             │
-                     verified peer
+                      verified peer
 ```
 
 The browser is a presentation client, not an authority. Rust owns identity,
@@ -105,7 +154,9 @@ Security controls include one-use runtime-bound bootstrap grants, HttpOnly
 SameSite=Strict cookies, per-session request proofs, one-use WebSocket tickets,
 strict Host/Origin/body checks, encrypted atomic state, encrypted file staging,
 bounded replay windows and quotas, verified in-memory UI assets, redacted
-bounded diagnostics, and fail-closed profile ownership.
+bounded diagnostics, and fail-closed profile ownership. The app protects data
+only between uncompromised endpoints; it cannot protect exported plaintext, a
+compromised operating system, outside screen capture, or relay traffic analysis.
 
 ## Development
 
@@ -131,39 +182,12 @@ Run the relevant gates before review:
 ./run.sh audit                          # required for dependency/release work
 ```
 
-Linux hosts may also need Chromium system libraries; CI installs them with
-`node scripts/run-playwright.mjs install --with-deps chromium` from
-`apps/client`. The browser suite is separate from `verify`. Keep the browser
-build matched to the lockfile when updating Playwright.
-
-If startup reports a transient credential-service disconnect, the backend
-retries with bounded backoff. If it still fails, restore the desktop
-session/keyring and restart the app. Locked stores, malformed keys, and state
-authentication failures remain explicit errors; deleting a profile is not a
-routine repair.
-
-File progress counts chunks acknowledged by the receiver; preparing the local
-encrypted copy is a separate step. If a file shows “Source needed”, reselect the
-exact original source. Fully staged files can resume from encrypted staging.
-Sender and receiver pauses are separate; resuming locally does not override a
-peer pause. File state refreshes while a visible tab has unfinished work.
-Restart recovery also queries the receiver directly for incomplete
-already-offered transfers, so a completion whose response was lost heals without
-a browser tab; remaining mixed-version and device-evidence gaps are recorded in
-ISSUES.md.
-
-After committing the release source and building it, run
+After committing release source and building it, run
 `node scripts/create-build-evidence.mjs` to create `source.sha256` and
-`bundle.sha256`. Source checksums cover Git-tracked files; include all new
-source files in the commit. The script requires a release desktop executable
-plus built web assets, or an Android package, and refuses to overwrite existing
-manifests. It uses `.cache/target` by default and honors the same
-`COMMS_APP_CACHE_ROOT` and `COMMS_APP_CARGO_TARGET_DIR` overrides as the runner.
-
-Release work also requires protected checks on the exact revision, signed
-artifacts, checksums/manifests, and retained platform evidence. The audit
-currently reports Rust maintenance/unsoundness warnings tracked in ISSUES.md; a
-successful command exit does not close those findings.
+`bundle.sha256`. Release work also requires protected checks on the exact
+revision, signed artifacts, checksums/manifests, and retained platform evidence;
+the audit currently retains the Rust advisories tracked in ISSUES.md, and a
+successful exit does not close those findings.
 
 ## Security reporting
 
@@ -171,11 +195,7 @@ Report vulnerabilities through the repository's private security-advisory
 feature, or privately to the owner. Include the revision, platform, impact, and
 smallest safe reproduction. Replace identities, links, keys, profiles, content,
 usernames, paths, and diagnostics with test values. Never publish live secrets
-or exploitable details.
-
-The app protects data only between uncompromised endpoints. It cannot protect
-exported plaintext, a compromised operating system, outside screen capture, or
-relay traffic analysis. Maintainers should reproduce reports with an isolated
+or exploitable details. Maintainers should reproduce reports with an isolated
 profile, coordinate disclosure, and publish affected-version evidence; this
 alpha promises no response or remediation deadline.
 

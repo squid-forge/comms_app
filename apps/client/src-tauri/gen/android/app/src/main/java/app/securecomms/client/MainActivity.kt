@@ -15,8 +15,12 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
@@ -98,10 +102,44 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    fitContentToSystemBars(webView)
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
       return
     }
     installBridge(webView, BOOTSTRAP_ORIGIN_RULES)
+  }
+
+  // Android 15+ enforces edge-to-edge for targetSdk 35+ (this app targets 36),
+  // so on modern Android the WebView must reserve the system bars itself.
+  // API 30-34 adopt the same edge-to-edge layout for consistency; below 30 the
+  // classic decorated layout is kept because edge-to-edge windows there never
+  // receive keyboard insets.
+  private fun fitContentToSystemBars(contentView: View) {
+    val controller = WindowCompat.getInsetsController(window, contentView)
+    controller.isAppearanceLightStatusBars = false
+    controller.isAppearanceLightNavigationBars = false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      WindowCompat.setDecorFitsSystemWindows(window, false)
+      ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, insets ->
+        val bars = insets.getInsets(
+          WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+        view.setPadding(
+          bars.left,
+          bars.top,
+          bars.right,
+          maxOf(bars.bottom, ime.bottom)
+        )
+        WindowInsetsCompat.CONSUMED
+      }
+    } else {
+      @Suppress("DEPRECATION")
+      run {
+        window.statusBarColor = getColor(R.color.app_background)
+        window.navigationBarColor = getColor(R.color.app_background)
+      }
+    }
   }
 
   override fun onDestroy() {

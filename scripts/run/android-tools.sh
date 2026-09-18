@@ -361,6 +361,7 @@ EOF_REPORT_CONTAINER
 }
 
 android_project_check() {
+  require_ripgrep
   local failed=0
   local android_manifest="$tauri_src_dir/gen/android/app/src/main/AndroidManifest.xml"
   local android_activity_source="$tauri_src_dir/gen/android/app/src/main/java/app/securecomms/client/MainActivity.kt"

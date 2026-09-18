@@ -5,13 +5,10 @@ import { fileURLToPath } from "node:url";
 
 const clientRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(clientRoot, "..", "..");
-const localLinuxLibraries = resolve(
-  repositoryRoot,
-  ".cache",
-  "playwright-libs",
-  "usr",
-  "lib",
-);
+const localLinuxLibraries = [
+  resolve(repositoryRoot, ".cache", "chromium-host-libs"),
+  resolve(repositoryRoot, ".cache", "playwright-libs", "usr", "lib"),
+];
 const playwrightCli = resolve(
   clientRoot,
   "node_modules",
@@ -30,22 +27,29 @@ const environment = {
   ...process.env,
   PLAYWRIGHT_BROWSERS_PATH: resolve(repositoryRoot, ".cache", "playwright"),
 };
-if (process.platform === "linux" && existsSync(localLinuxLibraries)) {
-  const localLinuxRoot = resolve(repositoryRoot, ".cache", "playwright-libs");
-  environment.LD_LIBRARY_PATH = [
-    localLinuxLibraries,
-    process.env.LD_LIBRARY_PATH,
-  ]
-    .filter(Boolean)
-    .join(delimiter);
-  environment.FONTCONFIG_FILE = resolve(
-    localLinuxRoot,
-    "etc",
-    "fonts",
-    "fonts.conf",
+if (process.platform === "linux") {
+  const availableLibraries = localLinuxLibraries.filter((path) =>
+    existsSync(path),
   );
-  environment.FONTCONFIG_PATH = resolve(localLinuxRoot, "etc", "fonts");
-  environment.FONTCONFIG_SYSROOT = localLinuxRoot;
+  if (availableLibraries.length > 0) {
+    environment.LD_LIBRARY_PATH = [
+      ...availableLibraries,
+      process.env.LD_LIBRARY_PATH,
+    ]
+      .filter(Boolean)
+      .join(delimiter);
+  }
+  const localLinuxRoot = resolve(repositoryRoot, ".cache", "playwright-libs");
+  if (existsSync(resolve(localLinuxRoot, "etc", "fonts"))) {
+    environment.FONTCONFIG_FILE = resolve(
+      localLinuxRoot,
+      "etc",
+      "fonts",
+      "fonts.conf",
+    );
+    environment.FONTCONFIG_PATH = resolve(localLinuxRoot, "etc", "fonts");
+    environment.FONTCONFIG_SYSROOT = localLinuxRoot;
+  }
   environment.XDG_CACHE_HOME = resolve(repositoryRoot, ".cache");
 }
 

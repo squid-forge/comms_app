@@ -40,15 +40,25 @@ require_gnu_runner_tools() {
   command -v sort >/dev/null 2>&1 \
     && sort -V </dev/null >/dev/null 2>&1 \
     || failed=1
-  command -v rg >/dev/null 2>&1 || failed=1
   if [[ $failed -ne 0 ]]; then
-    echo "This script requires GNU coreutils, GNU findutils, and ripgrep on PATH." >&2
-    echo "On macOS install coreutils, findutils, and ripgrep with Homebrew." >&2
+    echo "This script requires GNU coreutils and GNU findutils on PATH." >&2
+    echo "On macOS install coreutils and findutils with Homebrew." >&2
     echo "Put the GNU coreutils and findutils gnubin directories on PATH." >&2
     exit 2
   fi
 }
 require_gnu_runner_tools
+
+# Launching the desktop app never needs ripgrep; only verification and the
+# Android project checks use it, so a stock Debian/Ubuntu/Arch host can run
+# and try the app before installing extra tooling.
+require_ripgrep() {
+  if ! command -v rg >/dev/null 2>&1; then
+    echo "This command requires ripgrep on PATH." >&2
+    echo "Install it with your system package manager (ripgrep or rg)." >&2
+    exit 2
+  fi
+}
 
 android_build_tools_are_complete() {
   local build_tools_dir="$1" tool
@@ -380,9 +390,9 @@ Additional options:
   ./run.sh android-signed-apk          Validate signing credentials and build a signed release APK
   ./run.sh help | -h | --help          Show this help
 
-The runner requires Bash >= 4.4, GNU coreutils, and GNU findutils. macOS users
-need Homebrew Bash plus coreutils/findutils with their gnubin directories on
-PATH.
+The runner requires Bash >= 4.4 plus GNU coreutils and GNU findutils. ripgrep is
+only needed for verify and the Android project checks. macOS users need
+Homebrew Bash plus coreutils/findutils with their gnubin directories on PATH.
 
 Tool discovery:
 
@@ -446,6 +456,7 @@ build_web() {
 }
 
 verify_project() {
+  require_ripgrep
   check_required_toolchains
   command -v shellcheck >/dev/null 2>&1 || {
     echo "Missing ShellCheck; install it before running the full verification." >&2
