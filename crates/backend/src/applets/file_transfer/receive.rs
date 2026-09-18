@@ -502,6 +502,7 @@ fn resume_entry_from_dir(
         storage_mode: storage_mode.to_string(),
         saved_path,
         saved_storage_mode,
+        direction: None,
     })
 }
 

@@ -677,6 +677,10 @@ fn keyed_token_hash(key: &[u8; 32], domain: &str, value: &str) -> String {
 mod state_session_tests;
 
 #[cfg(test)]
+#[path = "state_compatibility_tests.rs"]
+mod compatibility_tests;
+
+#[cfg(test)]
 #[path = "state_persistence_tests.rs"]
 mod persistence_tests;
 

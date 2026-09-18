@@ -58,6 +58,7 @@ fn acknowledgement(
         storage_mode: "ephemeralEncrypted".to_string(),
         saved_path: None,
         saved_storage_mode: None,
+        direction: None,
     }
 }
 

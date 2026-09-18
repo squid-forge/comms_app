@@ -209,6 +209,8 @@ struct PersistedPeerSettings {
     local_invite_key: String,
     #[serde(default)]
     verified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    peer_capabilities: Option<Vec<String>>,
 }
 
 impl From<&PeerSettings> for PersistedPeerSettings {
@@ -221,6 +223,7 @@ impl From<&PeerSettings> for PersistedPeerSettings {
             peer_identity_fingerprint: peer.peer_identity_fingerprint.clone(),
             local_invite_key: peer.local_invite_key.clone(),
             verified: peer.verified,
+            peer_capabilities: peer.peer_capabilities.clone(),
         }
     }
 }
@@ -237,6 +240,7 @@ impl PersistedPeerSettings {
             relationship_id: String::new(),
             pairing_id: String::new(),
             verified: self.verified,
+            peer_capabilities: self.peer_capabilities,
         }
     }
 }

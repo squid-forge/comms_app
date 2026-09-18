@@ -21,6 +21,9 @@ use crate::domain::storage::{
 };
 use crate::server::boot::*;
 use crate::support::util::*;
+use crate::transport::capabilities::{self, CAPABILITY_FILE_RESUME_DIRECTION};
+use crate::transport::payload::UNSUPPORTED_KIND_MESSAGE;
+use crate::transport::relationship_store::relationship_capabilities;
 use crate::transport::settings_protocol::*;
 
 const CAPSULE_SEND_ATTEMPTS: usize = 2;
@@ -132,6 +135,28 @@ async fn send_payload_to_peer_for_pairing(
             .get("status")
             .and_then(Value::as_u64)
             .unwrap_or(StatusCode::BAD_REQUEST.as_u16().into());
+        // A rejection that reveals the peer's protocol support is durable
+        // knowledge: align this relationship once instead of failing on the
+        // same mismatch again. An advertised set (newer receiver) is
+        // authoritative; a plain unsupported-kind rejection from an older
+        // receiver only rules out the kind we just tried.
+        let learned = capabilities::parse_advertised(response.get("capabilities"));
+        let effective = match &learned {
+            Some(advertised) => Some(capabilities::negotiate(advertised)),
+            None => (message == UNSUPPORTED_KIND_MESSAGE).then(|| {
+                let inner = state.read_inner();
+                let negotiated = relationship_capabilities(&inner, &pairing_id);
+                capabilities::without(negotiated, &payload_kind)
+            }),
+        };
+        if let Some(advertised) = effective {
+            crate::transport::relationship_store::record_peer_capabilities(
+                state,
+                &pairing_id,
+                advertised,
+            )
+            .await;
+        }
         if matches!(status, 401 | 403 | 408 | 429) || status >= 500 {
             return Err(AppError::peer_unavailable(format!(
                 "peer rejected capsule envelope with status {status}: {message}"
@@ -239,9 +264,10 @@ pub(crate) async fn accept_peer_envelope(
         };
         if inner.peer_envelope_seen(&replay_id) {
             return Ok(duplicate_envelope_response(
+                &inner,
                 &pairing_id,
                 &envelope_id,
-                inner.seen_file_envelope_transfers.get(&replay_id),
+                &replay_id,
             ));
         }
         pairing.secret_owned()
@@ -373,9 +399,10 @@ pub(crate) async fn accept_peer_envelope(
         }
         if inner.peer_envelope_seen(&replay_id) {
             return Ok(duplicate_envelope_response(
+                &inner,
                 &pairing_id,
                 &envelope_id,
-                inner.seen_file_envelope_transfers.get(&replay_id),
+                &replay_id,
             ));
         }
         if !inner.replay_capacity_available() {
@@ -495,21 +522,29 @@ pub(crate) async fn accept_peer_envelope(
             .as_deref_mut()
             .ok_or_else(|| AppError::internal("file payload missing inbound file guard"))?;
         let persisted = persist_file_chunk_batch_locked(state, file_batch, guard).await?;
-        Some(FileResumeEntry {
-            transfer_id: persisted.transfer_id,
-            file_name: first.file_name,
-            mime_type: first.mime_type,
-            caption: first.caption,
-            content_sha256: first.content_sha256,
-            total_chunks: persisted.total_chunks,
-            received_chunks: persisted.received_chunks,
-            complete: persisted.complete,
-            paused: false,
-            path: persisted.path,
-            storage_mode: "ephemeralEncrypted".to_string(),
-            saved_path: None,
-            saved_storage_mode: None,
-        })
+        let negotiated = {
+            let inner = state.read_inner();
+            relationship_capabilities(&inner, &pairing_id).map(<[String]>::to_vec)
+        };
+        Some(with_wire_direction(
+            FileResumeEntry {
+                transfer_id: persisted.transfer_id,
+                file_name: first.file_name,
+                mime_type: first.mime_type,
+                caption: first.caption,
+                content_sha256: first.content_sha256,
+                total_chunks: persisted.total_chunks,
+                received_chunks: persisted.received_chunks,
+                complete: persisted.complete,
+                paused: false,
+                path: persisted.path,
+                storage_mode: "ephemeralEncrypted".to_string(),
+                saved_path: None,
+                saved_storage_mode: None,
+                direction: None,
+            },
+            negotiated.as_deref(),
+        ))
     } else {
         None
     };
@@ -599,6 +634,7 @@ pub(crate) async fn accept_peer_envelope(
             &pairing_id,
             transfer_id,
         )
+        .map(|entry| with_wire_direction(entry, relationship_capabilities(&inner, &pairing_id)))
     } else {
         None
     };
@@ -705,10 +741,17 @@ fn required_envelope_text<'a>(
 }
 
 fn duplicate_envelope_response(
+    inner: &InnerState,
     pairing_id: &str,
     envelope_id: &str,
-    transfer: Option<&FileResumeEntry>,
+    replay_id: &str,
 ) -> Value {
+    let transfer = inner
+        .seen_file_envelope_transfers
+        .get(replay_id)
+        .map(|entry| {
+            with_wire_direction(entry.clone(), relationship_capabilities(inner, pairing_id))
+        });
     json!({
         "accepted": true,
         "duplicate": true,
@@ -716,6 +759,18 @@ fn duplicate_envelope_response(
         "envelopeId": envelope_id,
         "transfer": transfer,
     })
+}
+
+/// Stamp a receiver-side resume entry with its direction before it is
+/// serialized to the peer, but only for peers that negotiated
+/// `fileResumeDirection`; older parsers reject unknown fields.
+fn with_wire_direction(
+    mut entry: FileResumeEntry,
+    negotiated: Option<&[String]>,
+) -> FileResumeEntry {
+    entry.direction = capabilities::allows(negotiated, CAPABILITY_FILE_RESUME_DIRECTION)
+        .then(|| "incoming".to_string());
+    entry
 }
 
 async fn persist_file_chunk_batch_locked(

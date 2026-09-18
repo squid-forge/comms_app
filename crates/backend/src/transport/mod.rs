@@ -1,5 +1,6 @@
 //! Peer transport: Iroh/QUIC capsule endpoint, connection policy, envelope exchange, and settings protocol.
 
+pub(crate) mod capabilities;
 pub(crate) mod capsule;
 pub(crate) mod client_socket;
 pub(crate) mod connection_policy;

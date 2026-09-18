@@ -38,7 +38,7 @@
     <div>
       <strong>{metrics.healthLabel}</strong>
       <small>Current limiter: {metrics.bottleneck}</small>
-      <small>Transport authority: native Rust service</small>
+      <small>Peer traffic carried by the local Rust service</small>
     </div>
   </div>
 

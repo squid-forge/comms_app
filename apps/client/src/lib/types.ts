@@ -76,6 +76,8 @@ interface PeerSettings {
   relationshipId: string;
   pairingId: string;
   verified: boolean;
+  /** Protocol capabilities the peer advertised; null when unknown (older app). */
+  peerCapabilities?: string[] | null;
 }
 
 interface StorageSettings {

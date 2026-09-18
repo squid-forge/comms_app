@@ -55,6 +55,7 @@ fn inbound_file_offer_progress_is_mirrored_into_received_history() {
         storage_mode: "ephemeralEncrypted".to_string(),
         saved_path: None,
         saved_storage_mode: None,
+        direction: None,
     };
 
     let partial = mark_inbound_file_offer_progress(&mut inner, "pair-a", &progress(2, false))

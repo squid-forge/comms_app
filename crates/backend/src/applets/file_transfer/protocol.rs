@@ -119,6 +119,12 @@ pub(crate) struct FileResumeEntry {
     pub storage_mode: String,
     pub saved_path: Option<String>,
     pub saved_storage_mode: Option<String>,
+    /// Which side of the transfer this entry describes ("incoming" on the
+    /// receiver). Only serialized onto the peer wire when the receiver's
+    /// negotiated capabilities include `fileResumeDirection`; older peers
+    /// reject unknown fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
 }
 
 pub(crate) fn validate_chunk(input: &FileChunkInput) -> Result<(), FileTransferError> {

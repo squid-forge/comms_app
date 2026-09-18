@@ -21,6 +21,11 @@ use crate::domain::storage::{map_file_transfer_error, payload_kind};
 use crate::server::boot::AppError;
 use crate::support::util::format_time;
 
+/// Rejection returned when this build does not recognize an inbound payload
+/// kind. The capsule layer attaches this build's supported capabilities to
+/// this specific rejection so a newer sender can align in one round trip.
+pub(crate) const UNSUPPORTED_KIND_MESSAGE: &str = "unsupported inbound payload kind";
+
 /// Decode and re-encode an inbound payload into its canonical form, returning
 /// the canonical payload and any validated file-chunk batch that persistence
 /// must consume.
@@ -182,7 +187,7 @@ pub(crate) fn canonical_inbound_payload(
             applets::iroh_media::validate_packet_batch(&input).map_err(AppError::bad_request)?;
             applets::iroh_media::packet_batch_payload(input)
         }
-        _ => return Err(AppError::bad_request("unsupported inbound payload kind")),
+        _ => return Err(AppError::bad_request(UNSUPPORTED_KIND_MESSAGE)),
     };
     Ok((payload, file_batch))
 }

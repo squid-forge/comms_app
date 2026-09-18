@@ -3,7 +3,7 @@
 use crate::applets;
 use crate::domain::config::{ContactSettings, PeerSettings, normalize_contacts, trim_limited};
 use crate::domain::identity::fingerprint_for_public_key_b64;
-use crate::domain::state::InnerState;
+use crate::domain::state::{AppState, InnerState};
 use crate::domain::storage::normalized_peer_label;
 use crate::server::boot::AppError;
 use crate::transport::connection_policy::ConnectionPolicy;
@@ -127,6 +127,14 @@ pub(crate) fn apply_peer_settings_locked(
             .filter(|saved| saved.pairing_id == pairing_id)
             .map(|saved| saved.verified)
             .unwrap_or(peer.verified);
+    // A re-pair with a refreshed advertisement replaces what was learned;
+    // re-applying the same link keeps capabilities learned since.
+    let peer_capabilities = peer.peer_capabilities.or_else(|| {
+        previous_relationship
+            .as_ref()
+            .filter(|saved| saved.pairing_id == pairing_id)
+            .and_then(|saved| saved.peer_capabilities.clone())
+    });
     let normalized_peer = PeerSettings {
         label: normalized_peer_label(&peer.label),
         capsule_addr,
@@ -137,6 +145,7 @@ pub(crate) fn apply_peer_settings_locked(
         relationship_id,
         pairing_id,
         verified,
+        peer_capabilities,
     };
     if !normalized_peer.relationship_id.is_empty() {
         let active_is_retained = !previous_peer.relationship_id.is_empty()
@@ -305,4 +314,75 @@ fn valid_handshake_token(value: &str, max_bytes: usize) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+/// Capabilities advertised for one pairing: the retained relationship's set
+/// when that pairing is active or retained. `None` means no advertisement.
+pub(crate) fn relationship_capabilities<'a>(
+    inner: &'a InnerState,
+    pairing_id: &str,
+) -> Option<&'a [String]> {
+    inner
+        .relationships
+        .values()
+        .find(|peer| peer.pairing_id == pairing_id)
+        .and_then(|peer| peer.peer_capabilities.as_deref())
+        .or_else(|| {
+            let active = &inner.settings.peer;
+            (active.pairing_id == pairing_id)
+                .then_some(active.peer_capabilities.as_deref())
+                .flatten()
+        })
+}
+
+/// Record what a rejection taught us about a peer's protocol support and
+/// persist it on the relationship. Best-effort by design: a lost update is
+/// relearned on the next rejected envelope.
+pub(crate) async fn record_peer_capabilities(
+    state: &AppState,
+    pairing_id: &str,
+    advertised: Vec<String>,
+) {
+    let negotiated = crate::transport::capabilities::negotiate(&advertised);
+    let _mutation_guard = state.persistent_mutation_lock.lock().await;
+    let mut candidate = state.read_inner().clone();
+    let mut changed = false;
+    let active_matches = candidate.settings.peer.pairing_id == pairing_id;
+    if active_matches
+        && candidate.settings.peer.peer_capabilities.as_deref() != Some(negotiated.as_slice())
+    {
+        candidate.settings.peer.peer_capabilities = Some(negotiated.clone());
+        changed = true;
+    }
+    for peer in candidate
+        .relationships
+        .values_mut()
+        .filter(|peer| peer.pairing_id == pairing_id)
+    {
+        if peer.peer_capabilities.as_deref() != Some(negotiated.as_slice()) {
+            peer.peer_capabilities = Some(negotiated.clone());
+            changed = true;
+        }
+    }
+    if !changed {
+        return;
+    }
+    match state.persist_snapshot(&candidate).await {
+        Ok(()) => {
+            candidate.sessions = state.read_inner().sessions.clone();
+            *state.write_inner() = candidate;
+            tracing::debug!(
+                pairing_id = %pairing_id,
+                capabilities = ?negotiated,
+                "recorded peer protocol capabilities from rejection feedback"
+            );
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                pairing_id = %pairing_id,
+                "peer capability feedback could not be persisted"
+            );
+        }
+    }
 }

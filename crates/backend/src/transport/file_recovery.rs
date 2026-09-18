@@ -169,17 +169,34 @@ fn resume_from_offer_history(
         storage_mode: "ephemeralEncrypted".to_string(),
         saved_path: None,
         saved_storage_mode: None,
+        direction: None,
     })
 }
 
 /// Ask the active receiver for one transfer's durable status. `Ok(None)` means
 /// the receiver answered but does not know this transfer in the active
-/// pairing; transport or compatibility failures surface as errors.
+/// pairing, or this relationship is known not to support status queries;
+/// transport failures surface as errors.
 pub(crate) async fn query_peer_transfer_status(
     state: &AppState,
     pairing_id: &str,
     transfer_id: &str,
 ) -> Result<Option<FileResumeEntry>, AppError> {
+    {
+        let inner = state.read_inner();
+        let negotiated =
+            crate::transport::relationship_store::relationship_capabilities(&inner, pairing_id);
+        if !crate::transport::capabilities::allows(
+            negotiated,
+            applets::file_transfer::FILE_STATUS_QUERY_KIND,
+        ) {
+            debug!(
+                transfer_id = %transfer_id,
+                "skipping status query for a peer that cannot answer it"
+            );
+            return Ok(None);
+        }
+    }
     let delivery = send_payload_to_expected_peer(
         state,
         applets::file_transfer::status_query_payload(&FileStatusQuery {

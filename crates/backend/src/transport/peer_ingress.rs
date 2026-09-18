@@ -155,11 +155,21 @@ async fn parse_and_accept_request(state: &AppState, bytes: &[u8]) -> Value {
     match serde_json::from_slice::<PeerEnvelopeInput>(bytes) {
         Ok(input) => match accept_peer_envelope(state, input).await {
             Ok(value) => value,
-            Err(error) => json!({
-                "accepted": false,
-                "status": error.status.as_u16(),
-                "error": error.response_message(),
-            }),
+            Err(error) => {
+                let mut response = json!({
+                    "accepted": false,
+                    "status": error.status.as_u16(),
+                    "error": error.response_message(),
+                });
+                // A kind this build does not know means the sender is newer.
+                // Answer with this build's capabilities so the sender can
+                // align once instead of failing per payload kind.
+                if error.message == crate::transport::payload::UNSUPPORTED_KIND_MESSAGE {
+                    response["capabilities"] =
+                        json!(crate::transport::capabilities::supported_set());
+                }
+                response
+            }
         },
         Err(error) => {
             debug!(error = %error, "failed to decode malformed capsule request");

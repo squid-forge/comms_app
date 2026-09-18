@@ -18,9 +18,17 @@ export function localServiceStatus(
 export function peerConnectionStatus(
   pairingId: string,
   verified: boolean,
+  peerCapabilities?: string[] | null,
 ): string {
   if (!pairingId) return "Not paired";
-  return verified ? "Peer identity verified" : "Paired · verify identity";
+  const base = verified ? "Peer identity verified" : "Paired · verify identity";
+  // A known advertisement that lacks status queries marks a peer running a
+  // protocol generation behind this app; background transfer recovery falls
+  // back to redelivery until they update.
+  const olderApp =
+    Array.isArray(peerCapabilities) &&
+    !peerCapabilities.includes("file_status_query");
+  return olderApp ? `${base} · older app version` : base;
 }
 
 export function storageStatus(mode: string | undefined): string {

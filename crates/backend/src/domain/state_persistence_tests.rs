@@ -178,6 +178,7 @@ fn saturated_replay_window_restores_without_evicting_fresh_tombstones() {
             relationship_id: String::new(),
             pairing_id: String::new(),
             verified: true,
+            peer_capabilities: None,
         },
     )
     .unwrap();
@@ -302,6 +303,7 @@ fn persistent_state_restores_identity_pairing_storage_key_and_history() {
             relationship_id: String::new(),
             pairing_id: String::new(),
             verified: false,
+            peer_capabilities: None,
         },
     )
     .expect("peer settings should be valid");
@@ -396,6 +398,7 @@ fn persistent_state_restores_multiple_relationship_keys_and_histories() {
             relationship_id: String::new(),
             pairing_id: String::new(),
             verified: true,
+            peer_capabilities: None,
         },
     )
     .unwrap();
@@ -415,6 +418,7 @@ fn persistent_state_restores_multiple_relationship_keys_and_histories() {
             relationship_id: String::new(),
             pairing_id: String::new(),
             verified: true,
+            peer_capabilities: None,
         },
     )
     .unwrap();

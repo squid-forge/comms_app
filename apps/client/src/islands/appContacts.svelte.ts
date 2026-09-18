@@ -312,7 +312,11 @@ export abstract class AppContacts extends AppState {
     return Boolean(this.pairingId && this.context?.settings?.peer?.verified);
   }
   get peerStatus() {
-    return peerConnectionStatus(this.pairingId, this.peerVerified);
+    return peerConnectionStatus(
+      this.pairingId,
+      this.peerVerified,
+      this.context?.settings?.peer?.peerCapabilities,
+    );
   }
   get peerVerificationCode() {
     return this.pairingId ? formatVerificationCode(this.pairingId) : "";

@@ -96,6 +96,26 @@ encryption. The receiver validates transport identity, envelope, replay state,
 bounds, and relationship before committing history; the sender marks delivery
 only after peer acceptance.
 
+### Protocol compatibility
+
+The wire protocol negotiates per relationship. Capability tokens are the payload
+kinds themselves plus named field additions (`fileResumeDirection`). The
+handshake profile (v6) advertises each side's supported set at pairing; the
+relationship stores the intersection. Profiles v5 and older advertise nothing:
+those relationships keep the legacy assumptions (every payload kind of the
+previous generation, no field additions) until feedback arrives. A receiver that
+rejects an unknown payload kind answers with its own supported set, and a sender
+that receives such a rejection — advertised or deduced from the kind it just
+tried — records the pruned set on the relationship. Learning is idempotent,
+persists across restart, and survives re-importing the same legacy link; a fresh
+pairing with a newer advertisement replaces what was learned. Emission is gated
+on the negotiated set: `file_status_query` is skipped for peers that cannot
+answer it (recovery falls back to redelivery, push, and visible-tab polling),
+and `FileResumeEntry.direction` is serialized only for peers that negotiated
+`fileResumeDirection`, because older parsers reject unknown fields. The
+supported-kind registry is tested against the inbound dispatch table so the two
+cannot drift.
+
 ### Files
 
 Rust reserves bounded transfer/cache capacity before staging. Chunks use strict
@@ -137,13 +157,13 @@ answers from its durable receive cache or, after cache eviction, from the
 completion mirrored into the retained inbound offer, and the sender applies a
 validated completion through the same path as a pushed `file_transfer_status`
 report. Recovery is bounded (three attempts with backoff) and fails closed:
-unknown transfers, commitment mismatches, and older peers that reject the query
-kind fall back to the existing redelivery, push, and visible-tab polling paths.
-A local status-query endpoint lets a visible tab trigger the same healing
+unknown transfers, commitment mismatches, and peers that cannot answer the query
+— known through negotiation or learned from one rejection — skip the query and
+fall back to the existing redelivery, push, and visible-tab polling paths. A
+local status-query endpoint lets a visible tab trigger the same healing
 mid-session. `file_transfer` events carry an explicit `direction` and the
 renderer reconciles by direction plus transfer id, so incoming and outgoing
-state may share one id; remaining mixed-version protocol gaps stay tracked in
-`ISSUES.md`.
+state may share one id.
 
 ### Live presentation
 
@@ -252,8 +272,10 @@ are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
   revision.
 - **Protocol lifecycle:** the peer protocol has no independently reviewed
   forward secrecy, ongoing peer-key rotation, rollback resistance, durable clear
-  epochs, or provable erasure. Exit requires a versioned design, migration, and
-  adversarial recovery tests.
+  epochs, or provable erasure. Capability negotiation exists (see Core flows)
+  but mixed-version pairings are verified by unit-level simulation only, not by
+  two-device runs of old sender/new receiver and the reverse. Exit requires a
+  versioned key-rotation design, migration, and adversarial recovery tests.
 - **Large files:** completed local staging resumes after restart, but a partial
   browser upload requires exact source reselection and file chunks still use
   JSON/base64 rather than bounded binary streaming. Exit requires native range
@@ -283,6 +305,8 @@ are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
 - Never log content, filenames, pairing links, credentials, or full identifiers.
 - Never weaken envelope, state, cache-AAD, invitation, or deletion rules without
   an explicit version and migration plan.
+- New payload kinds or wire fields ship as capability tokens; gate emission on
+  the negotiated set so an older peer never has to parse what it cannot know.
 - Keep content-free UI preferences separate from sensitive Rust-owned state.
 - Revalidate pairing scope and object identity after every asynchronous boundary
   that can outlive a contact switch.

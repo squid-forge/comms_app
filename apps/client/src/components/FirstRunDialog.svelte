@@ -44,11 +44,10 @@
   onkeydown={handleKeydown}
 >
   <span class="welcome-mark" aria-hidden="true">SC</span>
-  <p class="eyebrow">Welcome</p>
+  <p class="eyebrow">Comms App</p>
   <h1 id="welcome-title">Choose your name</h1>
   <p id="welcome-description">
-    Set the single name people will see in invitations, conversations, and
-    calls. You can change it later in Settings.
+    Pick the name your contacts will see. You can change it later in Settings.
   </p>
   <form
     onsubmit={(event) => {
@@ -63,7 +62,7 @@
       bind:value={name}
       maxlength="80"
       autocomplete="name"
-      placeholder="Enter the name others will see"
+      placeholder="The name others will see"
       disabled={busy}
     />
     {#if error}<p class="welcome-error" role="alert">{error}</p>{/if}

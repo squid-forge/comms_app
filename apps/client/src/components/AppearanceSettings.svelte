@@ -69,7 +69,7 @@
 >
   <div class="appearance-content">
     <div class="appearance-heading">
-      <h3>Make the workspace yours</h3>
+      <h3>Theme, size, and color</h3>
       <button
         type="button"
         class="ghost reset-appearance"

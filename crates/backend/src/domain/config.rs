@@ -178,6 +178,11 @@ pub(crate) struct PeerSettings {
     pub(crate) pairing_id: String,
     #[serde(default)]
     pub(crate) verified: bool,
+    /// Protocol capabilities this peer advertised at pairing or through
+    /// in-band feedback. `None` means no advertisement exists (handshake
+    /// profile v5): the legacy capability set applies until feedback arrives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) peer_capabilities: Option<Vec<String>>,
 }
 
 pub(crate) fn normalize_storage_settings(
