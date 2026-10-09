@@ -30,7 +30,7 @@ class IncrementalSha256 {
   update(bytes: Uint8Array): void {
     const maxSafeBytes = Math.floor(Number.MAX_SAFE_INTEGER / 8);
     if (this.bytesHashed > maxSafeBytes - bytes.byteLength) {
-      throw new Error("file is too large to hash safely");
+      throw new Error("This file is too large to verify safely.");
     }
     this.bytesHashed += bytes.byteLength;
     let offset = 0;

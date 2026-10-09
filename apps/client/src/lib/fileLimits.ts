@@ -9,8 +9,9 @@ export const MAX_FILE_TRANSFER_BYTES = 64 * 1024 * 1024 * 1024;
 export const MAX_FILE_TRANSFER_CHUNKS = 131_072;
 
 export function fileSizeError(size: number): string {
-  if (!Number.isFinite(size) || size <= 0) return "Files must contain data.";
+  if (!Number.isFinite(size) || size <= 0)
+    return "This file is empty. Choose a file with content.";
   if (size > MAX_FILE_TRANSFER_BYTES)
-    return "That file is larger than the 64 GiB transfer limit.";
+    return "This file exceeds the 64 GiB transfer limit.";
   return "";
 }

@@ -1,43 +1,54 @@
+.workspace-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 22px;
+  margin-right: 12px;
+  color: var(--text);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.065em;
+}
+
+.workspace-brand > span {
+  color: var(--line-strong);
+  font-size: 1.6rem;
+  font-weight: 300;
+}
+
+@media (max-width: 900px) {
+  .workspace-brand {
+    display: none;
+  }
+}
+
 .app-shell .communications-page {
   grid-row: 1 / -1;
-  width: min(1580px, calc(100% - 28px));
-  height: calc(100% - 24px);
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  margin: 12px auto;
+  margin: 0;
   overflow: hidden;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-xl);
+  border: 0;
+  border-radius: 0;
   background: var(--workspace);
-  box-shadow: var(--shadow-app);
+  box-shadow: none;
 }
 
 .app-shell .conversation-head {
   position: relative;
   z-index: 10;
   min-width: 0;
-  min-height: 66px;
+  min-height: 76px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: clamp(10px, 1.5vw, 22px);
-  padding: 10px clamp(12px, 1.5vw, 20px);
+  padding: 12px clamp(16px, 2vw, 28px);
   border-bottom: 1px solid var(--line-subtle);
-  background: color-mix(in srgb, var(--panel) 94%, transparent);
-  backdrop-filter: blur(20px) saturate(120%);
-}
-
-.app-shell .conversation-head::after {
-  content: "";
-  position: absolute;
-  right: 18px;
-  bottom: -1px;
-  left: 18px;
-  height: 1px;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--line) 82%, transparent);
+  background: var(--panel);
 }
 
 .app-shell .titlebar-identity {
@@ -54,12 +65,11 @@
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  border-radius: 13px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 13%, var(--surface-2));
+  border-radius: 50%;
+  color: var(--text);
+  background: var(--surface-3);
   font-size: 0.86rem;
-  font-weight: 830;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  font-weight: 600;
 }
 
 .app-shell .conversation-title {
@@ -75,8 +85,8 @@
 }
 
 .app-shell .conversation-title h1 {
-  font-size: 1rem;
-  font-weight: 760;
+  font-size: 1.05rem;
+  font-weight: 650;
   letter-spacing: -0.025em;
 }
 
@@ -85,7 +95,7 @@
   align-items: center;
   gap: 6px;
   margin-top: 3px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .app-shell .trust-state-dot {
@@ -94,12 +104,10 @@
   flex: 0 0 auto;
   border-radius: 50%;
   background: var(--warning);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 12%, transparent);
 }
 
 .app-shell .trust-state-dot.verified {
   background: var(--ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 12%, transparent);
 }
 
 .peer-status-copy {
@@ -115,11 +123,11 @@
   gap: 4px;
   padding: 2px 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 9%, transparent);
   font-size: 0.61rem;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .app-shell .trust-pill.verified {
@@ -141,8 +149,8 @@
   border: 0;
   color: var(--muted);
   background: transparent;
-  font-size: 0.73rem;
-  font-weight: 700;
+  font-size: 0.8rem;
+  font-weight: 550;
 }
 
 .app-shell .toolbar-button:hover:not(:disabled) {
@@ -152,16 +160,16 @@
 
 .app-shell .workspace-toggle.active {
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  background: var(--surface-3);
 }
 
 .app-shell .presentation-launch {
   min-height: 44px;
   padding-inline: 13px;
-  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+  border-color: var(--line);
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
-  font-size: 0.76rem;
+  background: var(--surface-2);
+  font-size: 0.8rem;
 }
 
 .app-shell .presentation-launch:hover:not(:disabled) {
@@ -251,16 +259,16 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 18px clamp(12px, 2.5vw, 38px) 0;
+  padding: 28px clamp(12px, 3vw, 48px) 0;
 }
 
 .app-shell .messages {
-  width: min(100%, 980px);
+  width: min(100%, 920px);
   min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 18px;
   margin: 0 auto;
   padding: 4px 10px 28px;
   overflow: auto;
@@ -276,10 +284,10 @@
   gap: 8px;
   margin: auto;
   padding: 30px 24px;
-  border: 1px solid var(--line-subtle);
-  border-radius: 18px;
+  border: 0;
+  border-radius: 0;
   color: var(--muted);
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  background: transparent;
   box-shadow: var(--shadow-soft);
   text-align: center;
 }
@@ -291,9 +299,21 @@
   place-items: center;
   margin-bottom: 3px;
   border: 0;
-  border-radius: 15px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 11%, var(--surface-2));
+  border-radius: 0;
+  color: var(--muted);
+  background: transparent;
+}
+
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.empty-state-actions button {
+  min-height: 44px;
 }
 
 .app-shell .empty-state strong {
@@ -383,49 +403,18 @@
 }
 
 .app-shell .settings-scroll {
-  gap: 8px;
-  padding: 9px;
-  background: var(--workspace);
+  gap: 0;
+  padding: 0 16px;
+  background: var(--panel);
 }
 
 .app-shell .settings-section {
-  padding: 13px;
-  border: 1px solid
-    color-mix(in srgb, var(--settings-tone, var(--accent)) 13%, var(--line));
-  border-radius: 13px;
-  background: var(--panel);
+  padding: 16px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-.app-shell .settings-section:hover {
-  border-color: color-mix(
-    in srgb,
-    var(--settings-tone, var(--accent)) 32%,
-    var(--line)
-  );
-}
-
-.app-shell .settings-section[open] {
-  border-color: color-mix(
-    in srgb,
-    var(--settings-tone, var(--accent)) 40%,
-    var(--line)
-  );
-  background: color-mix(
-    in srgb,
-    var(--settings-tone, var(--accent)) 4%,
-    var(--panel)
-  );
-  box-shadow: inset 3px 0 0
-    color-mix(in srgb, var(--settings-tone, var(--accent)) 78%, transparent);
-}
-
-.app-shell .settings-section:last-child {
-  border-bottom: 1px solid
-    color-mix(in srgb, var(--settings-tone, var(--accent)) 13%, var(--line));
 }
 
 @media (max-width: 1100px) {
@@ -465,7 +454,6 @@
     border: 0;
     border-radius: 0;
     background: var(--drawer-backdrop);
-    backdrop-filter: blur(3px);
   }
 
   .app-shell .conversation-drawer-backdrop:hover:not(:disabled) {
@@ -493,16 +481,16 @@
   .app-shell .presentation-launch {
     border: 0;
     color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 11%, transparent);
+    background: var(--surface-3);
   }
 }
 
 @media (max-width: 760px) {
   .app-shell .communications-page {
-    width: calc(100% - 12px);
-    height: calc(100% - 12px);
-    margin: 6px;
-    border-radius: 18px;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
   }
 
   .app-shell .conversation-head {

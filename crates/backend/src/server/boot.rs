@@ -13,28 +13,16 @@ const INTERNAL_ERROR_RESPONSE: &str = "internal service error";
 const PEER_UNAVAILABLE_RESPONSE: &str = "peer unavailable";
 
 pub(crate) fn print_boot_sheet(summary: &BootSummary, credentials_path: Option<&FsPath>) {
-    let displayed_client_url = if credentials_path.is_none() {
-        summary
-            .bootstrap_url
-            .as_deref()
-            .unwrap_or(&summary.client_url)
-    } else {
-        &summary.client_url
-    };
-    println!("Comms App Alpha Rust backend");
-    println!("  Client UI: {displayed_client_url}");
-    println!("  Instance:  {}", summary.instance_id);
-    println!("  Client name: {}", summary.client.display_name);
+    println!("Secure Comms Alpha Rust backend");
+    // A bootstrap URL contains a bearer grant. Never put it or profile
+    // identifiers in stdout, which launchers and terminals may retain.
+    println!("  Client UI: {}", summary.client_url);
     match credentials_path {
-        Some(path) => println!(
-            "  Boot credentials: {} (owner-only local file; any bootstrap grant expires and is retired after exchange)",
-            path.display()
-        ),
+        Some(_) => println!("  Boot credentials: owner-only local file"),
         None => println!(
-            "  Boot credentials: not written; set COMMS_APP_SECURE_STATE_DIR to create the local bootstrap file"
+            "  Boot credentials: not written; use --launch-browser or set COMMS_APP_SECURE_STATE_DIR"
         ),
     }
-    println!("  Capsule endpoint: {}", summary.capsule.endpoint_id);
     println!(
         "  Capsule addresses: {} direct, {} relay",
         summary.capsule.direct_addr_count,
@@ -50,9 +38,6 @@ pub(crate) fn print_boot_sheet(summary: &BootSummary, credentials_path: Option<&
     );
     println!("  Storage mode: {}", summary.storage.mode);
     println!("  Media: custom Iroh muxed WebM packets");
-    if let Some(file_dir) = summary.file_dir.as_ref() {
-        println!("  File folder: {file_dir}");
-    }
 }
 
 #[derive(Debug)]

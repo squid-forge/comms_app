@@ -21,6 +21,7 @@ coverage/
 .stylelintcache
 .vite/
 .svelte-kit/
+.svelte-check/
 .turbo/
 .pnpm-store/
 apps/client/playwright-report/

@@ -57,9 +57,11 @@ describe("MediaViewer", () => {
     await fireEvent.error(view.getByRole("img"));
 
     expect(view.getByRole("alert").textContent).toContain(
-      "Preview could not be displayed",
+      "Preview unavailable",
     );
-    expect(view.getByRole("alert").textContent).toContain("message actions");
+    expect(view.getByRole("alert").textContent).toContain(
+      "file’s menu to save it",
+    );
   });
 
   it("locks background scrolling, focuses close, and restores both on unmount", async () => {

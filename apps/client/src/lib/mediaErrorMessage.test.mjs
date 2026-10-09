@@ -30,7 +30,7 @@ test("media errors become actionable messages without exposing raw details", () 
       "screen capture request failed: NotAllowedError: permission denied",
       "android",
     ),
-    /Android screen sharing was not authorized/u,
+    /Screen sharing was not authorized on Android/u,
   );
   assert.match(
     mediaErrorMessage(
@@ -41,10 +41,10 @@ test("media errors become actionable messages without exposing raw details", () 
   );
   assert.match(
     mediaErrorMessage("receiver could not display a screen frame"),
-    /Restart the stream.*receiving browser or OS WebView/u,
+    /Restart sharing.*Android System WebView.*their device/u,
   );
-  assert.match(mediaErrorMessage("peer unavailable"), /peer is unavailable/u);
-  assert.match(mediaErrorMessage("route congested"), /restarting/u);
+  assert.match(mediaErrorMessage("peer unavailable"), /contact is unavailable/u);
+  assert.match(mediaErrorMessage("route congested"), /Restarting/u);
   assert.match(
     mediaErrorMessage("Unable to open PipeWire portal"),
     /browser.*permissions.*desktop screen picker/u,
@@ -58,19 +58,19 @@ test("media errors become actionable messages without exposing raw details", () 
       "screen capture was authorized, but the embedded WebView produced no video frames",
       "linux",
     ),
-    /Screen capture produced no frames.*browser or OS WebView/u,
+    /Screen sharing has no video.*browser or Android System WebView/u,
   );
   assert.match(
     mediaErrorMessage("receiver could not decode shared media", "linux"),
-    /Screen-only sharing uses JPEG frames/u,
+    /sharing only the screen, without camera or audio/u,
   );
   assert.match(
     mediaErrorMessage("VP8/Opus WebM recording is unavailable", "linux"),
-    /browser or OS WebView.*VP8\/Opus WebM/u,
+    /cannot record.*video format.*browser or Android System WebView/u,
   );
   assert.match(
     mediaErrorMessage("VP8/Opus WebM recording is unavailable", "macos"),
-    /OS WebView.*VP8\/Opus WebM/u,
+    /cannot record.*video format.*Android System WebView/u,
   );
   assert.match(
     mediaErrorMessage("secret internal failure"),

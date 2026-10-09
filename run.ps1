@@ -1,5 +1,5 @@
 param(
-  [ValidateSet("two", "setup", "doctor", "cache", "help")]
+  [ValidateSet("two", "setup", "doctor", "android-apk", "cache", "help")]
   [string]$Command
 )
 
@@ -9,6 +9,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path))
 $ClientRoot = Join-Path $RepoRoot "apps/client"
 . (Join-Path $RepoRoot "scripts/run/windows-desktop.ps1")
+. (Join-Path $RepoRoot "scripts/run/windows-android.ps1")
 
 function Read-NodeVersionRequirement {
   $path = Join-Path $RepoRoot ".node-version"
@@ -40,6 +41,14 @@ $OriginalEnvironment = @{
   RUSTUP_HOME = [Environment]::GetEnvironmentVariable("RUSTUP_HOME", "Process")
   npm_config_cache = [Environment]::GetEnvironmentVariable("npm_config_cache", "Process")
   Path = [Environment]::GetEnvironmentVariable("Path", "Process")
+}
+
+foreach ($androidEnvironmentName in @(
+    "ANDROID_HOME", "ANDROID_SDK_ROOT", "NDK_HOME", "ANDROID_NDK_HOME",
+    "GRADLE_USER_HOME", "ANDROID_USER_HOME", "CARGO_PROFILE_DEV_DEBUG",
+    "CARGO_PROFILE_DEV_STRIP", "COMMS_APP_ANDROID_BUILD_TOOLS_VERSION"
+  )) {
+  $OriginalEnvironment[$androidEnvironmentName] = [Environment]::GetEnvironmentVariable($androidEnvironmentName, "Process")
 }
 
 function Resolve-RunnerPath {
@@ -619,6 +628,8 @@ Usage:
 Additional options:
   .\run.ps1 setup              Prepare this computer for Comms App
   .\run.ps1 doctor             Check Windows build prerequisites without setup
+  .\run.ps1 android-apk [--target aarch64|armv7|i686|x86_64]
+                                Build and verify an Android debug APK
   .\run.ps1 cache [status|clean|prune] [DAYS]
                                 Inspect or remove rebuildable output
   .\run.ps1 help               Show this help
@@ -671,6 +682,7 @@ try {
         }
         Invoke-RunnerDoctor
       }
+      "android-apk" { Build-CommsAndroidApk $remainingArguments }
       "cache" { Invoke-CacheCommand $remainingArguments }
       "help" {
         if ($remainingArguments.Count -ne 0) {

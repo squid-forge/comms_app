@@ -53,8 +53,8 @@ export function shareSourcesChanged(
 
 export function callMediaSummary(state: CallMediaSummaryState): string {
   if (state.callState === "inviting")
-    return "The peer must accept before streaming begins";
-  if (state.callState === "reconnecting") return "Reconnecting to the peer";
+    return "Waiting for your contact to accept";
+  if (state.callState === "reconnecting") return "Reconnecting to your contact";
   const summaries: string[] = [];
   if (state.localStream) {
     summaries.push(
@@ -81,7 +81,7 @@ export function callMediaSummary(state: CallMediaSummaryState): string {
   }
   if (summaries.length) return summaries.join(" · ");
   if (state.callState === "streaming") return "Live media is connecting";
-  return "Choose sources to start streaming";
+  return "Choose what to share to start streaming";
 }
 
 function sourceSummary({

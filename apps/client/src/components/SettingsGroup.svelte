@@ -15,13 +15,13 @@
     | "privacy"
     | "diagnostics"
     | "about" = "accent";
-  export let open = false;
+  let open = false;
   export let badge = "";
   export let badgeLabel = "";
   export let children: Snippet | undefined = undefined;
 </script>
 
-<details class={`settings-section settings-tone-${tone}`} {open}>
+<details class={`settings-section settings-tone-${tone}`} bind:open>
   <summary>
     <span class="settings-group-icon" aria-hidden="true">
       <Icon name={icon} size={17} />
@@ -69,10 +69,10 @@
     height: 36px;
     display: grid;
     place-items: center;
-    border: 1px solid color-mix(in srgb, var(--settings-tone) 26%, var(--line));
-    border-radius: 9px;
-    color: var(--settings-tone);
-    background: color-mix(in srgb, var(--settings-tone) 13%, var(--raised));
+    border: 0;
+    border-radius: 0;
+    color: var(--muted);
+    background: transparent;
   }
 
   .settings-tone-profile {
@@ -147,8 +147,7 @@
 
   .settings-group-content {
     padding-top: 14px;
-    border-top: 1px solid
-      color-mix(in srgb, var(--settings-tone) 20%, var(--line));
+    border-top: 1px solid var(--line-subtle);
   }
 
   details[open] summary {

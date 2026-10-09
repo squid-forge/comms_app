@@ -45,6 +45,24 @@ function setScrollableMetrics(element: HTMLElement, height: () => number) {
 }
 
 describe("ConversationPage timeline", () => {
+  it("offers contact actions in the body without a disabled message input", async () => {
+    const add = vi.fn();
+    const contacts = vi.fn();
+    const view = render(ConversationPage, {
+      props: {
+        ...pageProps([]),
+        pairingId: "",
+        onaddcontact: add,
+        ontogglecontacts: contacts,
+      },
+    });
+    expect(view.getByText("Choose a contact")).toBeTruthy();
+    expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
+    await fireEvent.click(view.getByRole("button", { name: "Add contact" }));
+    await fireEvent.click(view.getByRole("button", { name: "View contacts" }));
+    expect(add).toHaveBeenCalledOnce();
+    expect(contacts).toHaveBeenCalledOnce();
+  });
   beforeEach(() => {
     localStorage.clear();
     Object.defineProperty(window, "matchMedia", {
@@ -135,8 +153,9 @@ describe("ConversationPage timeline", () => {
     });
 
     expect(
-      view.getByRole("button", { name: "Start a private stream" }).textContent,
-    ).toContain("Start stream");
+      view.getByRole("button", { name: "Send presentation request" })
+        .textContent,
+    ).toContain("Invite to present");
   });
 
   it("keeps workspace navigation and peer trust state discoverable", async () => {
@@ -151,7 +170,7 @@ describe("ConversationPage timeline", () => {
     ).toBeInstanceOf(HTMLButtonElement);
     expect(
       view.getByRole("button", { name: "Save conversation" }).textContent,
-    ).toContain("Export");
+    ).toContain("Save chat");
     expect(
       header?.querySelector('[aria-label="Open settings"]'),
     ).toBeInstanceOf(HTMLButtonElement);
@@ -209,7 +228,7 @@ describe("ConversationPage timeline", () => {
     });
 
     expect(view.getByLabelText("Presentation controls").hidden).toBe(false);
-    expect(view.getByRole("button", { name: "Start stream" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Start sharing" })).toBeTruthy();
   });
 
   it("provides visible controls for closing either sidebar", async () => {
@@ -271,7 +290,7 @@ describe("ConversationPage timeline", () => {
     await fireEvent.click(view.getByRole("button", { name: "Copy my link" }));
     expect(copy).toHaveBeenCalledWith(
       "securecomms://connect?profile=mine",
-      "Pairing link copied; clear your clipboard after sharing",
+      "Pairing link copied. Clear your clipboard after sharing.",
     );
   });
 

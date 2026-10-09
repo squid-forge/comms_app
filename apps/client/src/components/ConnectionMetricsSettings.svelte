@@ -31,14 +31,13 @@
   description={metrics.healthLabel}
   icon="activity"
   tone="infrastructure"
-  open={true}
 >
   <div class="metrics-health health-{metrics.health}" role="status">
     <span aria-hidden="true"></span>
     <div>
       <strong>{metrics.healthLabel}</strong>
-      <small>Current limiter: {metrics.bottleneck}</small>
-      <small>Peer traffic carried by the local Rust service</small>
+      <small>Slowest component: {metrics.bottleneck}</small>
+      <small>Traffic between this device and your contact</small>
     </div>
   </div>
 
@@ -47,7 +46,7 @@
       <div>
         <strong>Measured bandwidth</strong>
         <small>Last {metrics.history.length || 0} seconds</small>
-        <small>Observed payload traffic, not link capacity</small>
+        <small>Message and file traffic, not total network speed</small>
       </div>
       <span>Peak {formatBitrate(chart.peakBps)}</span>
     </header>
@@ -55,7 +54,7 @@
       viewBox="0 0 280 74"
       preserveAspectRatio="none"
       role="img"
-      aria-label="Peer upload and download bandwidth over the last minute"
+      aria-label="Upload and download traffic over the last minute"
     >
       <path d="M0 72H280M0 37H280M0 2H280" class="chart-grid" />
       {#if chart.download}
@@ -75,29 +74,29 @@
 
   <dl class="metrics-grid">
     <div>
-      <dt>Peer round trip</dt>
+      <dt>Contact response time</dt>
       <dd>{formatMetricDuration(metrics.peerRttMs)}</dd>
-      <small>Rust encrypted transport + acknowledgement</small>
+      <small>Encrypted delivery and confirmation</small>
     </div>
     <div>
       <dt>Local service</dt>
       <dd>{formatMetricDuration(metrics.localRttMs)}</dd>
-      <small>Rust local API response time</small>
+      <small>App service response time</small>
     </div>
     <div>
-      <dt>Main thread lag</dt>
+      <dt>UI delay</dt>
       <dd>{formatMetricDuration(metrics.eventLoopLagMs)}</dd>
-      <small>Frontend scheduling delay</small>
+      <small>Delay updating the interface</small>
     </div>
     <div>
-      <dt>Encoder work</dt>
+      <dt>Encoding time</dt>
       <dd>{formatMetricDuration(metrics.encoderMs)}</dd>
-      <small>Frontend progressive JPEG processing</small>
+      <small>Time preparing screen frames</small>
     </div>
     <div>
       <dt>Last encoder target</dt>
       <dd>{formatBitrate(metrics.targetVideoBps)}</dd>
-      <small>Adaptive WebM video target</small>
+      <small>Target video bitrate</small>
     </div>
     <div>
       <dt>Compression pressure</dt>
@@ -105,9 +104,9 @@
       <small>Bitrate reduction from congestion</small>
     </div>
     <div>
-      <dt>Raw reduction</dt>
+      <dt>Compression ratio</dt>
       <dd>{compression}</dd>
-      <small>Raw frames ÷ encoded bytes</small>
+      <small>Original frame size ÷ encoded size</small>
     </div>
     <div>
       <dt>Media queue</dt>
@@ -117,20 +116,18 @@
     <div>
       <dt>Dropped work</dt>
       <dd>{metrics.droppedMediaItems}</dd>
-      <small>Frames/chunks superseded locally</small>
+      <small>Frames or chunks replaced before sending</small>
     </div>
     <div>
-      <dt>Peer failures</dt>
+      <dt>Delivery failures</dt>
       <dd>{metrics.failedPeerRequests}</dd>
-      <small>Rust delivery requests rejected or timed out</small>
+      <small>Delivery requests rejected or timed out</small>
     </div>
   </dl>
 
   <p class="settings-help">
-    Live history is retained in memory for up to 60 seconds. Measurements
-    contain timing and byte counts only and never leave this device unless you
-    copy the redacted diagnostics report. Peer networking, encryption, and
-    storage remain in the native Rust service.
+    History stays in memory for up to 60 seconds. Measurements contain timing
+    and byte counts. They stay on this device unless you copy the logs.
   </p>
 </SettingsGroup>
 

@@ -11,13 +11,14 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import {
+  androidBackgroundMessaging,
   androidStorageDirectory,
   copySensitiveText,
   tauriPlatformInfo,
 } from "./tauri.js";
 
 interface TestBridge {
-  postMessage: ReturnType<typeof vi.fn>;
+  postMessage: ReturnType<typeof vi.fn<(body: string) => void>>;
   onmessage: ((event: MessageEvent<string>) => void) | null;
 }
 
@@ -41,6 +42,20 @@ function installBridge(reply: Record<string, unknown>): TestBridge {
 }
 
 describe("native platform adapter", () => {
+  it("uses typed background control and propagates permission denial", async () => {
+    const bridge = installBridge({ enabled: true });
+    await expect(androidBackgroundMessaging(true)).resolves.toMatchObject({
+      enabled: true,
+    });
+    expect(JSON.parse(bridge.postMessage.mock.calls[0]![0])).toMatchObject({
+      action: "setBackgroundMessaging",
+      enabled: true,
+    });
+    installBridge({ error: "Notifications denied" });
+    await expect(androidBackgroundMessaging(true)).rejects.toThrow(
+      "Notifications denied",
+    );
+  });
   beforeEach(() => {
     core.active = false;
     core.invoke.mockReset();
@@ -114,6 +129,25 @@ describe("native platform adapter", () => {
     expect(JSON.parse(posted)).toMatchObject({
       action: "storageDirectory",
     });
+  });
+
+  it("rejects stale permission requests when the native bridge changes", async () => {
+    const oldBridge = installBridge({});
+    oldBridge.postMessage.mockImplementation(() => {});
+    const pending = androidBackgroundMessaging(true);
+    const rejected = expect(pending).rejects.toThrow("services changed");
+    const oldListener = oldBridge.onmessage;
+    const newBridge = installBridge({ enabled: false });
+    const fresh = androidBackgroundMessaging(false);
+    const request = JSON.parse(newBridge.postMessage.mock.calls[0]![0]) as {
+      requestId: string;
+    };
+    oldListener?.({
+      data: JSON.stringify({ requestId: request.requestId, enabled: true }),
+    } as MessageEvent<string>);
+    await rejected;
+    await expect(fresh).resolves.toMatchObject({ enabled: false });
+    expect(oldBridge.onmessage).toBeNull();
   });
 
   it("rejects an explicit native bridge error", async () => {

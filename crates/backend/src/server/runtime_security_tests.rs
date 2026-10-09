@@ -1,5 +1,5 @@
 use super::{
-    host_is_loopback, origin_matches_host, request_has_unsafe_method, request_needs_browser_guard,
+    host_is_loopback, origin_matches_host, request_has_unsafe_method,
     request_requires_strict_origin, trusted_origin_header, trusted_origin_header_required,
     trusted_request_marker, with_security_headers, with_security_headers_for_authority,
 };
@@ -72,20 +72,6 @@ fn app_csp_allows_only_the_validated_same_host_websocket() {
     assert!(policy.contains("connect-src 'self' ws://127.0.0.1:9311"));
     assert!(!policy.contains(" ws: "));
     assert!(!policy.contains(" wss: "));
-}
-
-#[test]
-fn app_bootstrap_uses_the_browser_guard() {
-    let app = Request::builder()
-        .uri("/app")
-        .body(Body::empty())
-        .expect("request should build");
-    let asset = Request::builder()
-        .uri("/assets/app.js")
-        .body(Body::empty())
-        .expect("request should build");
-    assert!(request_needs_browser_guard(&app));
-    assert!(!request_needs_browser_guard(&asset));
 }
 
 #[test]

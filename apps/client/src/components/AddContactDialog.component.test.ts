@@ -25,10 +25,9 @@ describe("AddContactDialog", () => {
     await fireEvent.input(view.getByLabelText("Contact name"), {
       target: { value: "Casey" },
     });
-    await fireEvent.input(
-      view.getByLabelText("Contact’s secret pairing link"),
-      { target: { value: "securecomms://connect?profile=theirs" } },
-    );
+    await fireEvent.input(view.getByLabelText("Contact’s pairing link"), {
+      target: { value: "securecomms://connect?profile=theirs" },
+    });
     await fireEvent.click(view.getByRole("button", { name: "Pair contact" }));
 
     await waitFor(() =>
@@ -46,14 +45,13 @@ describe("AddContactDialog", () => {
     await fireEvent.input(view.getByLabelText("Contact name"), {
       target: { value: "Casey" },
     });
-    await fireEvent.input(
-      view.getByLabelText("Contact’s secret pairing link"),
-      { target: { value: "securecomms://connect?profile=mine" } },
-    );
+    await fireEvent.input(view.getByLabelText("Contact’s pairing link"), {
+      target: { value: "securecomms://connect?profile=mine" },
+    });
     await fireEvent.click(view.getByRole("button", { name: "Pair contact" }));
 
     expect(onpair).not.toHaveBeenCalled();
-    expect(view.getByText(/this app’s own pairing link/i)).toBeTruthy();
+    expect(view.getByText(/pairing link belongs to your app/i)).toBeTruthy();
   });
 
   it("shares the current one-use link through the operating system", async () => {
@@ -64,7 +62,7 @@ describe("AddContactDialog", () => {
     await fireEvent.click(view.getByRole("button", { name: "Share link" }));
 
     expect(share).toHaveBeenCalledWith({
-      title: "Comms App contact link",
+      title: "Secure Comms contact link",
       text: "securecomms://connect?profile=mine",
     });
   });

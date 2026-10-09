@@ -99,7 +99,8 @@ function streamTarget(
   return {
     destination,
     save: async (downloadUrl) => {
-      if (!active) throw new Error("The selected file destination is closed");
+      if (!active)
+        throw new Error("The save destination is no longer available.");
       try {
         await streamFileDownload(downloadUrl, (chunk) => sink.write(chunk));
         await sink.finish();
@@ -109,7 +110,7 @@ function streamTarget(
           await abort();
         } catch (abortError) {
           throw new ClientRequestError(
-            "The file save failed and its partial destination could not be cleaned up.",
+            "The file could not be saved, and the incomplete copy could not be removed. Check the save folder.",
             `${error instanceof Error ? error.message : String(error)}; cleanup: ${abortError instanceof Error ? abortError.message : String(abortError)}`,
           );
         }

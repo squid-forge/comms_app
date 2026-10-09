@@ -29,14 +29,14 @@ void start().catch((error) => {
   message.textContent =
     error instanceof Error
       ? error.message
-      : "The local session could not be started.";
+      : "Your session could not start. Retry the connection.";
   const retry = document.createElement("button");
   retry.className = "primary";
   retry.type = "button";
-  retry.textContent = "Retry secure local service";
+  retry.textContent = "Retry connection";
   retry.onclick = async () => {
     retry.disabled = true;
-    retry.textContent = "Requesting a fresh local session…";
+    retry.textContent = "Renewing your session…";
     const recovery = await settleWithin(
       recoverNativeSession(tauriIssueBootstrap, (url) =>
         window.location.replace(url),
@@ -45,9 +45,9 @@ void start().catch((error) => {
     );
     if ("value" in recovery && recovery.value) return;
     message.textContent =
-      "A fresh local session could not be requested. Restart Comms App and try again.";
+      "Your session could not be renewed. Restart Secure Comms and try again.";
     retry.disabled = false;
-    retry.textContent = "Retry secure local service";
+    retry.textContent = "Retry connection";
   };
   panel.append(message, retry);
   target.replaceChildren(panel);

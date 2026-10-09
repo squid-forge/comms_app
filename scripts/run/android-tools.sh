@@ -437,14 +437,14 @@ android_project_check() {
 
   if [[ -f "$android_wrapper" ]] \
     && [[ -f "$android_wrapper_jar" ]] \
-    && rg -q 'gradle-8\.11\.1-bin\.zip' "$android_wrapper" \
-    && rg -q '^distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6$' \
+    && rg -q 'gradle-8\.13-bin\.zip' "$android_wrapper" \
+    && rg -q '^distributionSha256Sum=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78$' \
       "$android_wrapper" \
     && sha256sum "$android_wrapper_jar" \
     | rg -q '^497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  ' \
-    && rg -q 'com\.android\.tools\.build:gradle:8\.9\.3' "$android_root_build" \
-    && rg -q 'com\.android\.tools\.build:gradle:8\.9\.3' "$android_build_src_build"; then
-    echo "Android Gradle toolchain: Gradle 8.11.1 / AGP 8.9.3 with wrapper checksum"
+    && rg -q 'com\.android\.tools\.build:gradle:8\.13\.2' "$android_root_build" \
+    && rg -q 'com\.android\.tools\.build:gradle:8\.13\.2' "$android_build_src_build"; then
+    echo "Android Gradle toolchain: Gradle 8.13 / AGP 8.13.2 with wrapper checksum"
   else
     echo "Incompatible: Gradle or AGP pins are inconsistent" >&2
     failed=1
@@ -454,8 +454,8 @@ android_project_check() {
     && ! rg -q '^android\.(builtInKotlin|newDsl)=' "$android_gradle_properties" \
     && rg -q 'org\.jetbrains\.kotlin\.android' \
       "$tauri_src_dir/gen/android/app/build.gradle.kts" \
-    && rg -q 'org\.jetbrains\.kotlin:kotlin-gradle-plugin' "$android_root_build"; then
-    echo "Android Kotlin compiler: standalone Kotlin Gradle plugin"
+    && rg -q 'org\.jetbrains\.kotlin:kotlin-gradle-plugin:2\.3\.21' "$android_root_build"; then
+    echo "Android Kotlin compiler: standalone Kotlin 2.3.21 Gradle plugin"
   else
     echo "Incompatible: Android Kotlin wiring does not match AGP 8" >&2
     failed=1
@@ -467,16 +467,17 @@ android_project_check() {
     && rg -q 'androidx\.activity:activity-ktx:1\.13\.0' "$tauri_src_dir/gen/android/app/build.gradle.kts" \
     && rg -q 'com\.google\.android\.material:material:1\.14\.0' "$tauri_src_dir/gen/android/app/build.gradle.kts" \
     && rg -q 'androidx\.lifecycle:lifecycle-process:2\.11\.0' "$tauri_src_dir/gen/android/app/build.gradle.kts"; then
-    echo "Android libraries: current stable pins"
+    echo "Android libraries: configured pins (native compatibility requires a build)"
   else
-    echo "Incompatible: Android library pins are stale or inconsistent" >&2
+    echo "Incompatible: Android library pins differ from the configured baseline" >&2
     failed=1
   fi
 
   if [[ -f "$tauri_src_dir/gen/android/app/build.gradle.kts" ]] \
+    && rg -q 'ndkVersion = "28\.2\.13676358"' "$tauri_src_dir/gen/android/app/build.gradle.kts" \
     && ! rg -q 'keepDebugSymbols|isJniDebuggable\s*=\s*true' \
       "$tauri_src_dir/gen/android/app/build.gradle.kts"; then
-    echo "Android native packaging: debug symbols excluded from APKs"
+    echo "Android native packaging: NDK 28.2 pinned; debug symbols excluded from APKs"
   else
     echo "Bloated: Android APK configuration retains native debug symbols" >&2
     failed=1
@@ -595,7 +596,7 @@ android_doctor() {
     if [[ -n "$java_major" ]] && android_jdk_is_supported "$java_major"; then
       echo "Java specification version: $java_major"
     else
-      echo "Java ${java_major:-unknown} is unsupported; Gradle 8.11.1 requires JDK $minimum_android_jdk through $maximum_android_jdk." >&2
+      echo "Java ${java_major:-unknown} is unsupported; Gradle 8.13 requires JDK $minimum_android_jdk through $maximum_android_jdk." >&2
       echo "Set COMMS_APP_JAVA_HOME to JDK 17 (on Arch: /usr/lib/jvm/java-17-openjdk)." >&2
       failed=1
     fi

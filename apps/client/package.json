@@ -5,12 +5,12 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
-    "node": ">=24.18.0"
+    "node": ">=24.21.0"
   },
   "scripts": {
     "build:web": "vite build",
     "browser:install": "node scripts/run-playwright.mjs install chromium",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check --tsgo",
     "check:contracts": "node scripts/check-contracts.mjs",
     "check:css-vars": "node ../../scripts/check-css-variables.mjs",
     "check:themes": "node ../../scripts/check-theme-contrast.mjs",
@@ -28,28 +28,29 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.63.0",
-    "@sveltejs/vite-plugin-svelte": "7.3.0",
-    "@tauri-apps/cli": "2.11.4",
+    "@playwright/test": "^1.64.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tauri-apps/cli": "2.12.1",
     "@testing-library/svelte": "5.4.2",
-    "@vitest/coverage-v8": "4.1.11",
-    "eslint": "10.10.0",
-    "eslint-plugin-svelte": "^3.23.0",
-    "globals": "17.12.0",
-    "jsdom": "30.0.1",
-    "json-schema-to-typescript": "15.0.4",
-    "knip": "6.35.1",
-    "prettier": "^3.9.6",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "@vitest/coverage-v8": "5.0.3",
+    "eslint": "10.12.0",
+    "eslint-plugin-svelte": "3.23.1",
+    "globals": "17.13.0",
+    "jsdom": "30.1.2",
+    "json-schema-to-typescript": "16.0.0",
+    "knip": "6.41.0",
+    "prettier": "3.9.9",
     "prettier-plugin-svelte": "^4.1.1",
-    "svelte": "^5.57.0",
+    "svelte": "5.57.2",
     "svelte-check": "^4.7.6",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.70.0",
-    "vite": "8.3.0",
-    "vitest": "4.1.11"
+    "typescript-eslint": "8.71.1",
+    "vite": "8.3.4",
+    "vitest": "5.0.3"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.11.1"
+    "@tauri-apps/api": "2.12.2"
   },
   "prettier": {
     "plugins": [
@@ -58,11 +59,11 @@
   },
   "knip": {
     "entry": [
-      "src/main.ts",
       "visual/ui-preview.ts"
     ],
     "ignoreDependencies": [
-      "@tauri-apps/cli"
+      "@tauri-apps/cli",
+      "@typescript/native"
     ]
   }
 }

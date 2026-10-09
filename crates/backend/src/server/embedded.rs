@@ -395,14 +395,14 @@ pub(crate) fn spawn_backend_thread(options: CliOptions) -> Result<EmbeddedBacken
             ));
             if let Err(error) = result {
                 let _ = ready_error_tx.send(Err(error.to_string()));
-                error!(error = %error, "embedded Comms App backend stopped with error");
+                error!(error = %error, "embedded Secure Comms backend stopped with error");
             }
         })
-        .context("failed to spawn embedded Comms App backend thread")?;
+        .context("failed to spawn embedded Secure Comms backend thread")?;
 
     let info = ready_rx
         .recv_timeout(STARTUP_TIMEOUT)
-        .context("embedded Comms App backend did not become ready")?
+        .context("embedded Secure Comms backend did not become ready")?
         .map_err(anyhow::Error::msg)?;
 
     Ok(EmbeddedBackend {

@@ -4,7 +4,7 @@ version = "0.1.0-alpha"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Rust local API, storage, identity, and peer transport runtime for Comms App Alpha."
+description = "Rust local API, storage, identity, and peer transport runtime for Secure Comms."
 default-run = "secure-comms-backend"
 
 [lints]
@@ -52,4 +52,4 @@ apple-native-keyring-store = { version = "1.0.1", default-features = false, feat
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 
 [dev-dependencies]
-jsonschema = { version = "0.49.9", default-features = false }
+jsonschema = { version = "0.58.6", default-features = false }

@@ -2,6 +2,45 @@
 
 set -euo pipefail
 
+# macOS ships Bash 3.2 and BSD utilities. Discover standard Homebrew
+# installations without changing shell profiles or installing system packages.
+if [[ "$(uname -s)" == Darwin ]]; then
+  assert_macos_tool_path() {
+    runner_inspected="$1"
+    while :; do
+      runner_mode="$(/usr/bin/stat -L -f '%Lp' "$runner_inspected")"
+      runner_owner="$(/usr/bin/stat -L -f '%u' "$runner_inspected")"
+      if [[ "$runner_owner" != 0 && "$runner_owner" != "$(id -u)" ]] \
+        || ((8#$runner_mode & 0022)); then
+        echo "Refusing untrusted Homebrew tools: $runner_inspected" >&2
+        exit 2
+      fi
+      [[ "$runner_inspected" == / ]] && break
+      runner_inspected="${runner_inspected%/*}"
+      runner_inspected="${runner_inspected:-/}"
+    done
+  }
+  for runner_brew_prefix in /opt/homebrew /usr/local; do
+    for runner_tool_dir in \
+      "$runner_brew_prefix/opt/coreutils/libexec/gnubin" \
+      "$runner_brew_prefix/opt/findutils/libexec/gnubin"; do
+      [[ -d "$runner_tool_dir" ]] || continue
+      assert_macos_tool_path "$runner_tool_dir"
+      export PATH="$runner_tool_dir:$PATH"
+    done
+  done
+  if ((BASH_VERSINFO[0] < 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4)); then
+    for runner_bash in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+      [[ -x "$runner_bash" ]] || continue
+      assert_macos_tool_path "$runner_bash"
+      if "$runner_bash" -c \
+        '((BASH_VERSINFO[0] > 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4))'; then
+        exec "$runner_bash" "$0" "$@"
+      fi
+    done
+  fi
+fi
+
 version_at_least() {
   local actual="$1" required="$2"
   [[ "$(printf '%s\n%s\n' "$required" "$actual" | sort -V | head -n 1)" == "$required" ]]
@@ -20,7 +59,7 @@ require_bash_version() {
   minor="${BASH_VERSINFO[1]}"
   if ((major < 4 || major == 4 && minor < 4)); then
     echo "This script requires bash >= $required (running ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]})." >&2
-    echo "On macOS install Bash with Homebrew and invoke the Homebrew bash binary explicitly." >&2
+    echo "On macOS run: brew install bash coreutils findutils" >&2
     exit 2
   fi
 }
@@ -43,7 +82,7 @@ require_gnu_runner_tools() {
   if [[ $failed -ne 0 ]]; then
     echo "This script requires GNU coreutils and GNU findutils on PATH." >&2
     echo "On macOS install coreutils and findutils with Homebrew." >&2
-    echo "Put the GNU coreutils and findutils gnubin directories on PATH." >&2
+    echo "Standard /opt/homebrew and /usr/local installations are detected automatically." >&2
     exit 2
   fi
 }
@@ -362,7 +401,7 @@ Comms App runner
 Usage:
   ./run.sh                            Set up, build, and launch the desktop app
   ./run.sh two                        Launch two isolated browser peers
-  ./run.sh android [options]          Clean, build, install, clear data, and launch Android
+  ./run.sh android [options]          Build, update, and launch Android (preserves data)
 
 Additional options:
   ./run.sh setup                      Prepare desktop dependencies without launching
@@ -475,6 +514,7 @@ verify_project() {
   node scripts/check-runtime-network-policy.mjs
   node scripts/check-release-policy.mjs
   node --test scripts/create-build-evidence.test.mjs
+  node --test scripts/check-android-credential-context.test.mjs
   bash scripts/run/node-dependencies.test.sh
   bash scripts/run/cache.test.sh
   bash scripts/run/desktop.test.sh
@@ -515,7 +555,7 @@ case "$cmd" in
     ;;
 
   android)
-    run_clean_android_project "$@"
+    run_android_project "$@"
     ;;
 
   setup)

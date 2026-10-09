@@ -33,7 +33,7 @@ jobs:
           cache-dependency-path: apps/client/package-lock.json
 
       - name: Select Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+        run: rustup toolchain install 1.99.0 --profile minimal --component clippy,rustfmt
 
       - name: Install verification tools
         run: |
@@ -70,7 +70,26 @@ jobs:
           persist-credentials: false
 
       - name: Select Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+        run: rustup toolchain install 1.99.0 --profile minimal --component clippy,rustfmt
 
       - name: Compile native Rust backend
         run: cargo check --locked -p secure-comms-backend --all-targets
+
+      - name: Test native Rust backend
+        run: cargo test --locked -p secure-comms-backend
+
+      - name: Test Windows runner
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/run/windows-runner.test.ps1
+
+      - name: Install macOS runner tools
+        if: runner.os == 'macOS'
+        run: brew install bash coreutils findutils ripgrep
+
+      - name: Test Unix runners
+        if: runner.os != 'Windows'
+        run: |
+          bash scripts/run/workflow.test.sh
+          ./run.sh help
+          bash scripts/run/entrypoints.test.sh

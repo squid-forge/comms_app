@@ -1,4 +1,4 @@
-// Local Rust runtime for Comms App Alpha.
+// Local Rust runtime for Secure Comms Alpha.
 //
 // This binary owns the trusted state boundary: browser sessions terminate at the
 // loopback HTTP/WebSocket API, while peer data leaves only as encrypted capsule

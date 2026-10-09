@@ -125,7 +125,25 @@ impl StateStore {
         // is always a regular file.
         let attributes = match tokio::fs::symlink_metadata(&self.path).await {
             Ok(attributes) => attributes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Older Windows writers moved state to this backup before
+                // replacement. An interrupted write is not a new profile.
+                let file_name = self
+                    .path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("secure-state");
+                let backup = self.path.with_file_name(format!(".{file_name}.backup"));
+                match tokio::fs::symlink_metadata(&backup).await {
+                    Ok(_) => bail!(
+                        "persistent state replacement was interrupted; restore the existing backup with its matching credential-store key before restarting"
+                    ),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(error) => {
+                        return Err(error).context("failed to inspect interrupted state backup");
+                    }
+                }
+            }
             Err(error) => {
                 return Err(error)
                     .with_context(|| format!("failed to inspect state {}", self.path.display()));

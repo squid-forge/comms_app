@@ -160,12 +160,12 @@ export class InfrastructureMetricsController {
       this.assignHealth(
         "poor",
         "Peer route failing",
-        "Encrypted peer delivery",
+        "Encrypted message delivery",
       );
     } else if (queueRatio >= 0.75 || droppedRecently) {
       this.assignHealth("poor", "Congested", "Media send queue");
     } else if (this.view.peerRttMs >= 600) {
-      this.assignHealth("poor", "High latency", "Encrypted peer path latency");
+      this.assignHealth("poor", "High latency", "Delay reaching your contact");
     } else if (this.view.localRttMs >= 500) {
       this.assignHealth(
         "poor",
@@ -186,7 +186,7 @@ export class InfrastructureMetricsController {
         queueRatio >= 0.35
           ? "Media send queue"
           : this.view.peerRttMs >= 250
-            ? "Encrypted peer path latency"
+            ? "Delay reaching your contact"
             : this.view.encoderMs >= 100
               ? "Frame compression time"
               : "Main thread scheduling";

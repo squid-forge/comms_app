@@ -1,5 +1,4 @@
 import { api, ClientRequestError } from "../lib/api.js";
-import { bytesToBase64Url } from "../lib/base64.js";
 import { sha256Hex } from "../lib/fileIntegrity.js";
 import { fileSizeError } from "../lib/fileLimits.js";
 import { positiveNumber } from "../lib/validation.js";
@@ -30,8 +29,8 @@ class FileSendCancelledError extends Error {
 }
 
 /**
- * Stages a single file in the backend's encrypted spool, then delivers it to
- * the paired peer in resumable, base64-encoded chunks.
+ * Stages bounded binary slices in the backend's encrypted spool, then delivers
+ * the existing resumable peer protocol from Rust.
  *
  * The sender validates the size, starts a transfer (`POST /files/transfers`),
  * then uploads all batches to durable local storage. Only after the backend has
@@ -172,13 +171,13 @@ export class FileBatchSender {
           !Number.isInteger(receiver.receivedChunks) ||
           receiver.receivedChunks <= sent
         ) {
-          throw new Error("peer did not return advancing file progress");
+          throw new Error("The contact did not confirm file progress.");
         }
         if (
           receiver.receivedChunks >= totalChunks &&
           receiver.complete !== true
         ) {
-          throw new Error("peer did not confirm the completed file");
+          throw new Error("The contact did not confirm the completed file.");
         }
         if (result.message) offerMessage = result.message;
         if (result.persistenceWarning)
@@ -236,7 +235,7 @@ export class FileBatchSender {
       FALLBACK_CHUNK_BYTES,
     );
     // Small batches keep progress responsive without requiring one HTTP request per chunk.
-    const batchChunks = Math.min(4, positiveNumber(protocol.batchChunks, 1));
+    const batchChunks = Math.min(2, positiveNumber(protocol.batchChunks, 1));
     const transferId = started.transferId;
     const totalChunks = Math.ceil(file.size / chunkBytes);
     const durablePrefix = Number(started.stagedChunks ?? 0);
@@ -245,7 +244,9 @@ export class FileBatchSender {
       durablePrefix < 0 ||
       durablePrefix > totalChunks
     ) {
-      throw new Error("backend returned invalid durable file staging progress");
+      throw new Error(
+        "The app returned invalid file progress. The transfer was stopped.",
+      );
     }
     let sent = 0;
     let stagedIndex = durablePrefix;
@@ -300,35 +301,18 @@ export class FileBatchSender {
       // second time.
       while (stagedIndex < totalChunks) {
         await this.waitWhilePaused(active);
-        const chunks = [];
         const batchEnd = Math.min(stagedIndex + batchChunks, totalChunks);
-        for (
-          let chunkIndex = stagedIndex;
-          chunkIndex < batchEnd;
-          chunkIndex += 1
-        ) {
-          const start = chunkIndex * chunkBytes;
-          const bytes = new Uint8Array(
-            await file.slice(start, start + chunkBytes).arrayBuffer(),
-          );
-          chunks.push({
-            transferId,
-            fileName: file.name,
-            mimeType: file.type || "application/octet-stream",
-            caption,
-            contentSha256,
-            totalChunks,
-            index: chunkIndex,
-            dataBase64: bytesToBase64Url(bytes),
-          });
-        }
+        const bytes = file.slice(
+          stagedIndex * chunkBytes,
+          batchEnd * chunkBytes,
+        );
         // Publish local staging progress without claiming peer acknowledgement.
         report({ inFlightEnd: batchEnd });
         await new Promise((resolve) => window.setTimeout(resolve, 0));
         this.requireActive(active);
         let stagedResult;
         try {
-          stagedResult = await api.fileBatch(chunks);
+          stagedResult = await api.fileUpload(transferId, stagedIndex, bytes);
         } catch (error) {
           this.requireActive(active);
           const errorText =
@@ -351,7 +335,9 @@ export class FileBatchSender {
           !Number.isInteger(staged.stagedChunks) ||
           (staged.stagedChunks || 0) < batchEnd
         ) {
-          throw new Error("backend did not confirm durable file staging");
+          throw new Error(
+            "The app did not confirm the prepared file. Try again.",
+          );
         }
         stagedIndex = batchEnd;
         report();
@@ -391,7 +377,7 @@ export class FileBatchSender {
           !Number.isInteger(receiver.receivedChunks) ||
           receiver.receivedChunks <= sent
         ) {
-          throw new Error("peer did not return advancing file progress");
+          throw new Error("The contact did not confirm file progress.");
         }
         sent = Math.min(totalChunks, receiver.receivedChunks);
         receiverComplete = Boolean(receiver.complete);
@@ -417,7 +403,7 @@ export class FileBatchSender {
 
     if (sent !== totalChunks || !receiverComplete) {
       throw new Error(
-        `peer did not confirm the completed file (${sent} of ${totalChunks} chunks)`,
+        `The contact did not confirm the completed file. (${sent} of ${totalChunks} chunks)`,
       );
     }
     report({

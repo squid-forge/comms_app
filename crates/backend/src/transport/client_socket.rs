@@ -68,108 +68,110 @@ pub(crate) async fn websocket_loop(
     auth_epoch: u64,
     _connection_lease: WsConnectionLease,
 ) {
+    websocket_loop_with_interval(
+        socket,
+        state,
+        session_id,
+        auth_epoch,
+        _connection_lease,
+        StdDuration::from_secs(30),
+    )
+    .await;
+}
+
+async fn websocket_loop_with_interval(
+    socket: WebSocket,
+    state: AppState,
+    session_id: String,
+    auth_epoch: u64,
+    _connection_lease: WsConnectionLease,
+    heartbeat_interval: StdDuration,
+) {
     let socket_id = random_id("ws");
     debug!(socket_id = %socket_id, "client WebSocket opened");
     let (mut sender, mut receiver) = socket.split();
     let mut events = state.events.subscribe();
 
-    let write_socket_id = socket_id.clone();
-    let write_state = state.clone();
-    let mut write_task = tokio::spawn(async move {
-        let mut auth_check = tokio::time::interval(StdDuration::from_secs(30));
-        auth_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            let received = tokio::select! {
-                _ = auth_check.tick() => {
-                    if !write_state.refresh_ws_session(&session_id, auth_epoch).await {
-                        warn!(socket_id = %write_socket_id, "closing WebSocket after session expiry or revocation");
-                        break;
-                    }
-                    continue;
+    let mut heartbeat = tokio::time::interval(heartbeat_interval);
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut pending_ping: Option<Vec<u8>> = None;
+
+    loop {
+        let outgoing = tokio::select! {
+            _ = heartbeat.tick() => {
+                // An unanswered challenge must close the socket before its
+                // idle session can be extended again by a server-side timer.
+                if pending_ping.is_some() {
+                    debug!(socket_id = %socket_id, "client WebSocket heartbeat expired");
+                    break;
                 }
-                received = events.recv() => received,
-            };
-            if !write_state
-                .write_inner()
-                .refresh_session_by_id(&session_id, auth_epoch)
-            {
-                warn!(socket_id = %write_socket_id, "dropping WebSocket event after session expiry or revocation");
-                break;
+                if !state.refresh_ws_session(&session_id, auth_epoch).await {
+                    debug!(socket_id = %socket_id, "client WebSocket session expired or revoked");
+                    break;
+                }
+                let challenge = random_id("ping").into_bytes();
+                pending_ping = Some(challenge.clone());
+                Message::Ping(challenge.into())
             }
-            let event = match received {
-                Ok(event) => event,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    warn!(socket_id = %write_socket_id, skipped, "client WebSocket lagged; continuing with current events");
-                    WsEvent {
+            received = events.recv() => {
+                if !state.write_inner().refresh_session_by_id(&session_id, auth_epoch) {
+                    break;
+                }
+                let event = match received {
+                    Ok(event) => event,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => WsEvent {
                         event_type: "resync_required".to_string(),
                         direction: None,
                         pairing_id: None,
                         settings: None,
                         message: None,
                         transfer: None,
+                    },
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                let Ok(text) = serde_json::to_string(&event) else {
+                    warn!(socket_id = %socket_id, "failed to serialize WebSocket event");
+                    continue;
+                };
+                Message::Text(text.into())
+            }
+            received = receiver.next() => {
+                match received {
+                    Some(Ok(Message::Pong(payload))) => {
+                        if pending_ping.as_deref() == Some(payload.as_ref()) {
+                            pending_ping = None;
+                        }
+                        continue;
                     }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            };
-            let Ok(text) = serde_json::to_string(&event) else {
-                warn!(socket_id = %write_socket_id, "failed to serialize WebSocket event");
-                continue;
-            };
-            match tokio::time::timeout(
-                StdDuration::from_secs(5),
-                sender.send(Message::Text(text.into())),
-            )
-            .await
-            {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    warn!(socket_id = %write_socket_id, error = %error, "failed to send WebSocket event");
-                    break;
-                }
-                Err(_) => {
-                    warn!(socket_id = %write_socket_id, "timed out sending WebSocket event");
-                    break;
-                }
-            }
-        }
-    });
-
-    // The read half must end with the write half: when the writer exits
-    // (session expiry or revocation, send failure, or send timeout) the
-    // socket, task, and connection lease are torn down immediately instead of
-    // lingering until a silent client eventually closes.
-    loop {
-        tokio::select! {
-            _ = &mut write_task => {
-                debug!(
-                    socket_id = %socket_id,
-                    "client WebSocket write half ended; closing socket"
-                );
-                break;
-            }
-            result = receiver.next() => {
-                let Some(result) = result else { break };
-                match result {
-                    Ok(Message::Close(frame)) => {
-                        debug!(
-                            socket_id = %socket_id,
-                            code = ?frame.as_ref().map(|frame| frame.code),
-                            reason = ?frame.as_ref().map(|frame| frame.reason.to_string()),
-                            "client WebSocket close frame received"
-                        );
+                    Some(Ok(Message::Ping(_))) => {
+                        // Axum queues the protocol Pong on receipt. Flush it
+                        // now even when there are no application events.
+                        if !matches!(
+                            tokio::time::timeout(StdDuration::from_secs(5), sender.flush()).await,
+                            Ok(Ok(()))
+                        ) {
+                            break;
+                        }
+                        continue;
+                    }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Err(_)) => {
+                        debug!(socket_id = %socket_id, "client WebSocket receive failed");
                         break;
                     }
-                    Err(error) => {
-                        warn!(socket_id = %socket_id, error = %error, "client WebSocket receive failed");
-                        break;
-                    }
-                    _ => {}
+                    _ => continue,
                 }
             }
+        };
+        if !matches!(
+            tokio::time::timeout(StdDuration::from_secs(5), sender.send(outgoing)).await,
+            Ok(Ok(()))
+        ) {
+            debug!(socket_id = %socket_id, "client WebSocket send failed or timed out");
+            break;
         }
     }
 
-    write_task.abort();
     debug!(socket_id = %socket_id, "client WebSocket closed");
 }
 

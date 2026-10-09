@@ -365,7 +365,9 @@
   >
     <header class="message-head">
       <div>
-        <strong>{visibleAuthor || (transfer.outgoing ? "You" : "Peer")}</strong>
+        <strong
+          >{visibleAuthor || (transfer.outgoing ? "You" : "Contact")}</strong
+        >
         <span>
           {transfer.removed
             ? "Removed file"
@@ -409,7 +411,7 @@
             disabled={Boolean(busyAction)}
             onclick={() =>
               fileAction("copy", () =>
-                copy(transfer?.fileName || "", "Filename copied"),
+                copy(transfer?.fileName || "", "File name copied."),
               )}><Icon name="copy" />Copy filename</button
           >
           {#if transfer.complete && transfer.downloadUrl && !transfer.outgoing && !transfer.removed}
@@ -563,7 +565,7 @@
               >{transfer.complete
                 ? "Complete"
                 : transfer.outgoing
-                  ? `${progress}% acknowledged by peer`
+                  ? `${progress}% confirmed by contact`
                   : `${progress}% received`}</span
             >
             <span
@@ -625,55 +627,6 @@
 {/if}
 
 <style>
-  article.message-card {
-    max-width: min(72ch, 78%);
-    padding: 10px 13px 11px;
-    border-color: color-mix(in srgb, var(--line) 72%, transparent);
-    border-radius: 6px 18px 18px 18px;
-    background: var(--bubble);
-    box-shadow:
-      0 8px 24px rgba(0, 0, 0, 0.1),
-      inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
-    transition:
-      border-color 140ms ease,
-      box-shadow 140ms ease;
-  }
-
-  article.message-card:hover {
-    border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
-    box-shadow:
-      0 12px 30px rgba(0, 0, 0, 0.14),
-      inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
-  }
-
-  article.message-card.out {
-    border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
-    border-radius: 18px 6px 18px 18px;
-    background: var(--bubble-out);
-  }
-
-  .message-head {
-    gap: 14px;
-    margin-bottom: 6px;
-  }
-
-  .message-head strong {
-    font-size: 0.69rem;
-    font-weight: 780;
-    letter-spacing: 0.045em;
-    text-transform: uppercase;
-  }
-
-  .message-head span {
-    margin-top: 3px;
-    font-size: 0.67rem;
-  }
-
-  .message-body p {
-    font-size: 0.94rem;
-    line-height: 1.52;
-  }
-
   .message-menu summary {
     width: 28px;
     height: 28px;
@@ -681,7 +634,7 @@
     place-items: center;
     margin: -3px -4px 0 0;
     padding: 0;
-    border-radius: 9px;
+    border-radius: 5px;
     opacity: 0.46;
     transition:
       opacity 140ms ease,
@@ -703,19 +656,18 @@
     gap: 3px;
     padding: 6px;
     border-color: color-mix(in srgb, var(--line) 76%, transparent);
-    border-radius: 13px;
-    background: color-mix(in srgb, var(--panel) 96%, transparent);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(16px);
+    border-radius: 6px;
+    background: var(--panel);
+    box-shadow: var(--shadow-popover);
   }
 
   .menu-popover button {
     min-height: 36px;
-    border-radius: 9px;
+    border-radius: 5px;
   }
 
   .reply-quote {
-    border-radius: 9px;
+    border-radius: 5px;
   }
 
   .file-preview {
@@ -728,7 +680,7 @@
   .file-preview-hitbox {
     width: 64px;
     height: 58px;
-    border-radius: 12px;
+    border-radius: 6px;
   }
 
   .file-preview i {
@@ -749,7 +701,7 @@
   }
 
   .file-note-editor {
-    border-radius: 12px;
+    border-radius: 6px;
   }
 
   @media (max-width: 620px) {
@@ -781,7 +733,7 @@
       width: 44px;
       height: 44px;
       margin: -6px -8px -6px 0;
-      border-radius: 12px;
+      border-radius: 6px;
       opacity: 0.72;
     }
 

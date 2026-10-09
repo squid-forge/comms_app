@@ -20,7 +20,7 @@ printf '%s\n' '{"name":"fixture","lockfileVersion":3}' >"$tauri_app_dir/package-
 
 cat >"$fake_bin/node" <<'EOF_NODE'
 #!/usr/bin/env bash
-printf '%s\n' v24.18.0
+printf '%s\n' v24.21.0
 EOF_NODE
 cat >"$fake_bin/npm" <<'EOF_NPM'
 #!/usr/bin/env bash

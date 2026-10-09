@@ -1,4 +1,8 @@
 import { readFile } from "node:fs/promises";
+import {
+  ACCENT_OPTIONS,
+  THEME_OPTIONS,
+} from "../apps/client/src/lib/appearance.ts";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,17 +11,11 @@ const stylesheet = await readFile(
   join(repositoryRoot, "apps/client/src/appearance.css"),
   "utf8",
 );
-const themeNames = [
-  "dark",
-  "light",
-  "midnight",
-  "forest",
-  "aurora",
-  "sand",
-  "sunrise",
-];
-const darkThemes = new Set(["dark", "midnight", "forest", "aurora"]);
-const accentNames = ["blue", "purple", "teal", "amber", "red", "grey"];
+const themeNames = THEME_OPTIONS.map((option) => option.value).filter(
+  (theme) => theme !== "system",
+);
+const darkThemes = new Set(["dark", "midnight", "forest", "aurora", "ocean"]);
+const accentNames = ACCENT_OPTIONS.map((option) => option.value);
 const violations = [];
 let minimumRatio = Number.POSITIVE_INFINITY;
 

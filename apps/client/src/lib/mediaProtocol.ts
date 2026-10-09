@@ -20,15 +20,19 @@ const MEDIA_CONTROL_EVENTS = new Set([
   "caption",
 ]);
 
-interface MediaControl extends Omit<
+interface MediaControl extends Pick<
   ProtocolMediaControl,
-  "caption" | "error" | "state"
+  "event" | "sessionId"
 > {
   caption: LiveCaption | null;
   error: string | null;
-  event: string;
-  sessionId: string;
   state: Record<string, unknown> | null;
+}
+
+function isMediaControlEvent(
+  value: string,
+): value is ProtocolMediaControl["event"] {
+  return MEDIA_CONTROL_EVENTS.has(value);
 }
 
 export interface ValidMediaPacket {
@@ -54,7 +58,7 @@ export function parseMediaControl(value: unknown): MediaControl | null {
     typeof value.event !== "string" ||
     value.event.length === 0 ||
     value.event.length > 40 ||
-    !MEDIA_CONTROL_EVENTS.has(value.event)
+    !isMediaControlEvent(value.event)
   ) {
     return null;
   }

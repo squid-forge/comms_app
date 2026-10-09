@@ -389,8 +389,8 @@
     >
       {#if previewFailed}
         <div class="viewer-error" role="alert">
-          <strong>Preview could not be displayed</strong>
-          <span>The file is still available through its message actions.</span>
+          <strong>Preview unavailable</strong>
+          <span>Use the file’s menu to save it.</span>
         </div>
       {:else if mediaKind === "video"}
         <!-- svelte-ignore a11y_media_has_caption -->
@@ -422,7 +422,7 @@
       {:else}
         <div class="viewer-error" role="status">
           <strong>Preview unavailable for this format</strong>
-          <span>The file is still available through its message actions.</span>
+          <span>Use the file’s menu to save it.</span>
         </div>
       {/if}
     </div>

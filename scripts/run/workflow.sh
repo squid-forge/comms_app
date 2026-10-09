@@ -71,10 +71,10 @@ run_native_desktop_project() {
   launch_desktop_browser_instances "$instance_count"
 }
 
-run_clean_android_project() {
-  echo "Preparing a clean Android app. Build output and installed app data will be reset."
+run_android_project() {
+  echo "Preparing the Android app. Existing app data is preserved unless explicitly reset."
   echo "Missing Android setup steps will run automatically."
-  android_run --clean --clear-app-data "$@"
+  android_run "$@"
 }
 
 manage_cache() {

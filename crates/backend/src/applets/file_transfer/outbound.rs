@@ -147,7 +147,7 @@ pub(crate) async fn stage_outbound_batch(
         .first()
         .ok_or_else(|| FileTransferError::BadRequest("file chunk batch is empty".to_string()))?;
     let directory = transfer_dir(file_dir, cache, &first.transfer_id);
-    let mut entry = read_entry_async(&directory, cache, &first.transfer_id).await?;
+    let entry = read_entry_async(&directory, cache, &first.transfer_id).await?;
     require_input_matches(&entry, first, cache)?;
 
     let mut decoded = Vec::with_capacity(input.chunks.len());
@@ -164,16 +164,79 @@ pub(crate) async fn stage_outbound_batch(
         decoded.push((chunk.index, bytes));
     }
 
+    stage_decoded_chunks(
+        &directory,
+        cache,
+        entry,
+        decoded
+            .iter()
+            .map(|(index, bytes)| (*index, bytes.as_slice())),
+    )
+    .await
+}
+
+/// The local binary path shares encrypted chunk writes and commitment checking
+/// with the legacy JSON path, without encoding plaintext into base64 first.
+pub(crate) async fn stage_outbound_binary_batch(
+    file_dir: Option<&Path>,
+    cache: &ReceiveCacheContext,
+    first: &FileChunkInput,
+    bytes: &[u8],
+) -> Result<OutboundSpoolEntry, FileTransferError> {
+    if bytes.is_empty() || bytes.len() > MAX_FILE_BATCH_CHUNKS * MAX_FILE_CHUNK_BYTES {
+        return Err(FileTransferError::BadRequest(
+            "invalid binary file batch size".to_string(),
+        ));
+    }
+    let file_dir = file_dir.ok_or_else(|| {
+        FileTransferError::BadRequest("file staging folder is not configured".to_string())
+    })?;
+    let directory = transfer_dir(file_dir, cache, &first.transfer_id);
+    let entry = read_entry_async(&directory, cache, &first.transfer_id).await?;
+    require_input_matches(&entry, first, cache)?;
+    stage_decoded_chunks(
+        &directory,
+        cache,
+        entry,
+        bytes
+            .chunks(MAX_FILE_CHUNK_BYTES)
+            .enumerate()
+            .map(|(offset, bytes)| (first.index.saturating_add(offset), bytes)),
+    )
+    .await
+}
+
+async fn stage_decoded_chunks<'a>(
+    directory: &Path,
+    cache: &ReceiveCacheContext,
+    mut entry: OutboundSpoolEntry,
+    chunks: impl Iterator<Item = (usize, &'a [u8])>,
+) -> Result<OutboundSpoolEntry, FileTransferError> {
+    let chunks: Vec<_> = chunks.collect();
+    for (index, bytes) in &chunks {
+        let start = (*index as u64).checked_mul(MAX_FILE_CHUNK_BYTES as u64);
+        let expected = start
+            .and_then(|start| entry.metadata.size.checked_sub(start))
+            .map(|remaining| remaining.min(MAX_FILE_CHUNK_BYTES as u64) as usize);
+        if *index >= entry.metadata.total_chunks
+            || expected != Some(bytes.len())
+            || bytes.is_empty()
+        {
+            return Err(FileTransferError::BadRequest(
+                "file chunk length does not match its allocation".to_string(),
+            ));
+        }
+    }
     let chunks_dir = directory.join("chunks");
     fs::create_dir_all(&chunks_dir).await.map_err(|error| {
         FileTransferError::StorageUnavailable(format!(
             "failed to create outbound chunk folder: {error}"
         ))
     })?;
-    let object_id = spool_object_id(&first.transfer_id);
-    for (index, bytes) in decoded {
+    let object_id = spool_object_id(&entry.metadata.transfer_id);
+    for (index, bytes) in chunks {
         let aad = cache_object_aad(cache, &object_id, CacheObject::Chunk(index));
-        let encrypted = encrypt_bytes(&cache.key, &bytes, &aad)?;
+        let encrypted = encrypt_bytes(&cache.key, bytes, &aad)?;
         write_secure_atomic(
             chunks_dir.join(format!("{index:08}.part")),
             encrypted,
@@ -198,7 +261,7 @@ pub(crate) async fn stage_outbound_batch(
         entry.content_verified = true;
     }
     let manifest = manifest_from_entry(&entry, cache);
-    write_spool_manifest(&directory, &manifest, cache, &first.transfer_id).await?;
+    write_spool_manifest(directory, &manifest, cache, &entry.metadata.transfer_id).await?;
     Ok(entry)
 }
 
@@ -545,6 +608,10 @@ async fn write_spool_manifest(
     let object_id = spool_object_id(transfer_id);
     write_encrypted_manifest(directory, manifest, cache, &object_id).await
 }
+
+#[cfg(test)]
+#[path = "outbound_binary_tests.rs"]
+mod binary_tests;
 
 #[cfg(test)]
 mod tests {

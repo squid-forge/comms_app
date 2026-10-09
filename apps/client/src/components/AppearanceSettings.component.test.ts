@@ -8,16 +8,16 @@ describe("AppearanceSettings", () => {
     const view = render(AppearanceSettings, { onappearancechange });
     await fireEvent.click(view.getByText("System theme · 100%"));
 
-    const midnight = view.getByRole("button", { name: /Midnight/ });
-    const large = view.getByRole("button", { name: /^Large/ });
+    const midnight = view.getByRole("button", { name: /^Ink/ });
+    const scale = view.getByRole("slider", { name: "Interface size" });
     await fireEvent.click(midnight);
-    await fireEvent.click(large);
+    await fireEvent.input(scale, { target: { value: "3" } });
 
     expect(midnight.getAttribute("aria-pressed")).toBe("true");
-    expect(large.getAttribute("aria-pressed")).toBe("true");
+    expect(scale.getAttribute("aria-valuetext")).toBe("Large, 125%");
     expect(onappearancechange).toHaveBeenCalledTimes(2);
-    expect(view.getByRole("button", { name: /Aurora/ })).toBeTruthy();
-    expect(view.getByRole("button", { name: /Sunrise/ })).toBeTruthy();
+    expect(view.getByRole("button", { name: /Plum/ })).toBeTruthy();
+    expect(view.getByRole("button", { name: /Clay/ })).toBeTruthy();
   });
 
   it("resets every appearance control to the documented defaults", async () => {
@@ -29,7 +29,7 @@ describe("AppearanceSettings", () => {
       uiScale: "compact",
       onappearancechange,
     });
-    await fireEvent.click(view.getByText("Forest theme · 90%"));
+    await fireEvent.click(view.getByText("Pine theme · 90%"));
 
     await fireEvent.click(view.getByRole("button", { name: "Reset" }));
 
@@ -38,9 +38,9 @@ describe("AppearanceSettings", () => {
     ).toBe("true");
     expect(
       view
-        .getByRole("button", { name: /^Default/ })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
+        .getByRole("slider", { name: "Interface size" })
+        .getAttribute("aria-valuetext"),
+    ).toBe("Default, 100%");
     expect(
       view
         .getByRole("button", { name: "Blue highlights" })

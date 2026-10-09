@@ -7,8 +7,7 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --font-display:
-    Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --font-display: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --bg: #07090d;
   --panel: #101318;
   --raised: #181c22;
@@ -115,7 +114,7 @@ textarea {
 
 .primary:hover:not(:disabled),
 .attach-button:hover:not(.disabled) {
-  box-shadow: 0 3px 14px color-mix(in srgb, var(--accent) 20%, transparent);
+  filter: brightness(0.94);
 }
 
 .ghost {
@@ -138,7 +137,7 @@ textarea {
 
 .eyebrow {
   margin: 0 0 6px;
-  color: var(--accent);
+  color: var(--muted);
   font-size: 0.65rem;
   font-weight: 650;
   letter-spacing: 0.09em;
@@ -146,6 +145,8 @@ textarea {
 }
 
 .icon-button {
+  display: inline-grid;
+  place-items: center;
   width: 40px;
   padding: 0;
   border: 0;
@@ -159,6 +160,7 @@ textarea {
 }
 
 .ui-icon {
+  display: block;
   flex: 0 0 auto;
   pointer-events: none;
 }
@@ -194,7 +196,7 @@ textarea {
   font-family: var(--font-display);
   font-size: 0.8rem;
   font-weight: 700;
-  font-style: italic;
+  font-style: normal;
   letter-spacing: 0;
 }
 
@@ -360,7 +362,7 @@ textarea {
   color: var(--muted);
   font-family: var(--font-display);
   font-size: 0.92rem;
-  font-style: italic;
+  font-style: normal;
   line-height: 1.55;
 }
 

@@ -37,7 +37,8 @@
         mode,
         gpgFingerprint: mode === "gpg" ? normalizedFingerprint : "",
       });
-      if (!saved) error = "The file was not saved. Review the error and retry.";
+      if (!saved)
+        error = "The file was not saved. Check the error and try again.";
     } finally {
       busy = false;
     }
@@ -99,7 +100,7 @@
       }}
     >
       <p>
-        Choose protection for this save. The destination is
+        Choose how to protect this copy. Save location:
         <strong>{targetLabel}</strong>.
       </p>
 
@@ -120,14 +121,13 @@
         <label class:active={mode === "plaintext"}>
           <input bind:group={mode} type="radio" value="plaintext" />
           <Icon name="download" />
-          <span><strong>Plaintext</strong><small>No app protection</small></span
-          >
+          <span><strong>Plaintext</strong><small>Not encrypted</small></span>
         </label>
       </fieldset>
 
       {#if mode === "gpg"}
         <label>
-          <span>Full GPG/OpenPGP recipient fingerprint</span>
+          <span>Recipient’s full OpenPGP fingerprint</span>
           <input
             bind:value={fingerprint}
             maxlength="80"
@@ -138,8 +138,8 @@
           />
         </label>
         <p class="save-file-guidance">
-          Compare the complete fingerprint through a trusted channel. This
-          one-time value is not added to Settings.
+          Verify the full fingerprint through a trusted channel. It is used for
+          this save and is not stored in Settings.
         </p>
         {#if fingerprint && !normalizedFingerprint}
           <p class="save-file-warning" role="alert">
@@ -149,8 +149,8 @@
         {/if}
       {:else}
         <p class="save-file-warning">
-          Plaintext leaves the app’s encrypted storage. Other apps, backups, and
-          anyone with access to the destination may read it.
+          This copy will not be encrypted by Secure Comms. Other apps, backups,
+          and anyone with access to the save folder may read it.
         </p>
       {/if}
 

@@ -18,5 +18,5 @@ repositories {
 
 dependencies {
     compileOnly(gradleApi())
-    implementation("com.android.tools.build:gradle:8.9.3")
+    implementation("com.android.tools.build:gradle:8.13.2")
 }

@@ -76,7 +76,7 @@ export function applyFileSendProgress(
     ? progress.pausedBy === "receiver"
       ? "Paused by receiver"
       : progress.pausedBy === "error"
-        ? "Paused after connection error · Resume to retry"
+        ? "Connection interrupted · Resume to retry"
         : "Paused by sender"
     : progress.phase === "staging"
       ? "Preparing file…"
@@ -108,15 +108,15 @@ export function applyTransferPauseReasons(
     transfer.status = transfer.outgoing ? "Sending…" : "Receiving…";
   } else if (reasons.has(localReason) && reasons.has(remoteReason)) {
     transfer.pausedBy = localReason;
-    transfer.status = "Paused by you and peer";
+    transfer.status = "Paused by you and your contact";
   } else if (reasons.has(localReason)) {
     transfer.pausedBy = localReason;
     transfer.status = "Paused by you";
   } else if (reasons.has(remoteReason)) {
     transfer.pausedBy = remoteReason;
-    transfer.status = "Paused by peer";
+    transfer.status = "Paused by your contact";
   } else {
     transfer.pausedBy = "error";
-    transfer.status = "Paused after connection error · Resume to retry";
+    transfer.status = "Connection interrupted · Resume to retry";
   }
 }

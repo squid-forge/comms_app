@@ -11,11 +11,10 @@ events=()
 setup_common_project() { events+=(setup-common); }
 desktop_doctor() { events+=(desktop-doctor); }
 android_run() {
-  [[ "$1" == "--clean" ]]
-  [[ "$2" == "--clear-app-data" ]]
-  [[ "$3" == "--target" ]]
-  [[ "$4" == "aarch64" ]]
-  events+=(android-clean)
+  [[ "$#" == 2 ]]
+  [[ "$1" == "--target" ]]
+  [[ "$2" == "aarch64" ]]
+  events+=(android-preserve)
 }
 launch_desktop_browser_instances() {
   events+=("browser-$1")
@@ -29,8 +28,8 @@ run_native_desktop_project 2
 [[ "${events[*]}" == "setup-common desktop-doctor browser-2" ]]
 
 events=()
-run_clean_android_project --target aarch64
-[[ "${events[*]}" == "android-clean" ]]
+run_android_project --target aarch64
+[[ "${events[*]}" == "android-preserve" ]]
 
 if setup_desktop_project unexpected >/dev/null 2>&1; then
   echo "Desktop setup unexpectedly accepted a target selector." >&2

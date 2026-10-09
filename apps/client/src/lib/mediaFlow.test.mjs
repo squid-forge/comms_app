@@ -28,7 +28,7 @@ test("presentation summary reports both sending and receiving state", () => {
   );
   assert.equal(
     callMediaSummary({ callState: "connected" }),
-    "Choose sources to start streaming",
+    "Choose what to share to start streaming",
   );
 });
 

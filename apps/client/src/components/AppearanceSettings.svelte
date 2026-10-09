@@ -44,8 +44,9 @@
     onappearancechange();
   }
 
-  function selectScale(scale: UiScale) {
-    uiScale = scale;
+  function selectScale(event: Event) {
+    const index = Number((event.currentTarget as HTMLInputElement).value);
+    uiScale = UI_SCALE_OPTIONS[index]?.value ?? DEFAULT_APPEARANCE.scale;
     onappearancechange();
   }
 
@@ -105,18 +106,26 @@
 
     <fieldset>
       <legend>Interface size</legend>
-      <div class="scale-options">
-        {#each UI_SCALE_OPTIONS as option (option.value)}
-          <button
-            type="button"
-            class:active={uiScale === option.value}
-            aria-pressed={uiScale === option.value}
-            onclick={() => selectScale(option.value)}
-          >
-            <span class="scale-label">{option.label}</span>
-            <span class="scale-value">{option.description}</span>
-          </button>
-        {/each}
+      <div class="scale-control">
+        <label for="interface-scale"
+          >{scaleOption.label} · {scaleOption.description}</label
+        >
+        <input
+          id="interface-scale"
+          type="range"
+          min="0"
+          max={UI_SCALE_OPTIONS.length - 1}
+          step="1"
+          value={UI_SCALE_OPTIONS.findIndex(
+            (option) => option.value === uiScale,
+          )}
+          aria-label="Interface size"
+          aria-valuetext={`${scaleOption.label}, ${scaleOption.description}`}
+          oninput={selectScale}
+        />
+        <div class="scale-endpoints" aria-hidden="true">
+          <span>75%</span><span>200%</span>
+        </div>
       </div>
     </fieldset>
 
@@ -211,40 +220,47 @@
     width: 34px;
     height: 34px;
     border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
-    border-radius: 9px;
-    box-shadow: inset 0 0 0 5px color-mix(in srgb, white 8%, transparent);
+    border-radius: 4px;
+    box-shadow: inset 0 -10px 0 rgba(127, 127, 127, 0.18);
   }
 
   .theme-preview-system {
-    background: linear-gradient(135deg, #101822 0 50%, #eef2f7 50%);
+    background: linear-gradient(90deg, #202220 0 50%, #fafbf7 50%);
   }
 
   .theme-preview-dark {
-    background: linear-gradient(135deg, #080d14, #223047);
+    background: #202220;
   }
 
   .theme-preview-light {
-    background: linear-gradient(135deg, #ffffff, #dce5ef);
+    background: #fafbf7;
   }
 
   .theme-preview-midnight {
-    background: linear-gradient(135deg, #05091a, #172b52);
+    background: #1d242c;
   }
 
   .theme-preview-forest {
-    background: linear-gradient(135deg, #07120f, #244237);
+    background: #222b23;
   }
 
   .theme-preview-aurora {
-    background: linear-gradient(135deg, #0a0718 5%, #713fb0 55%, #1599b9);
+    background: #2b2530;
   }
 
   .theme-preview-sand {
-    background: linear-gradient(135deg, #fffaf0, #dfcda9);
+    background: #f9f5e9;
   }
 
   .theme-preview-sunrise {
-    background: linear-gradient(135deg, #fff8f6 5%, #f29a83 58%, #c68ab9);
+    background: #faf5f0;
+  }
+
+  .theme-preview-ocean {
+    background: #183039;
+  }
+  .theme-preview-rose {
+    background: #fff5f8;
   }
 
   .option-copy,
@@ -273,37 +289,33 @@
     gap: 7px;
   }
 
-  .scale-options {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
-    gap: 7px;
+  .scale-control label {
+    display: block;
+    color: var(--text);
+    font-size: 0.74rem;
   }
 
-  .scale-options button {
-    min-height: 46px;
-    display: grid;
-    align-content: center;
-    gap: 2px;
-    padding: 7px 6px;
+  .scale-control input {
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--accent);
   }
 
-  .scale-label {
-    font-size: 0.7rem;
-    font-weight: 700;
-  }
-
-  .scale-value {
+  .scale-endpoints {
+    display: flex;
+    justify-content: space-between;
     color: var(--muted);
-    font-size: 0.64rem;
+    font-size: 0.66rem;
   }
 
   .theme-option.active,
   .segmented-options button.active,
-  .scale-options button.active,
   .accent-options button.active {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 9%, var(--raised));
-    box-shadow: 0 0 0 1px var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 
   .accent-options {
@@ -352,6 +364,16 @@
 
   .accent-grey {
     --swatch: #8996a8;
+  }
+
+  .accent-pink {
+    --swatch: #edb6d4;
+  }
+  .accent-orange {
+    --swatch: #edbc98;
+  }
+  .accent-green {
+    --swatch: #b2d59a;
   }
 
   @media (max-width: 360px) {

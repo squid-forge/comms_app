@@ -26,10 +26,10 @@ const REPORT_MESSAGES = new Set([
   "Appearance preferences could not be saved",
   "File privacy preferences could not be saved",
   "File metadata removal preference changed",
-  "Attachment privacy preparation completed",
+  "Attachment privacy check complete",
   "Sidebar state could not be saved",
   "Contacts could not be saved",
-  "Presentation state could not be fully cleared after the peer changed",
+  "Presentation state could not be fully cleared after switching contacts",
   "Presentation-state reconciliation failed",
   "Queued transfer refresh failed",
   "Local client resynchronization failed",
@@ -56,7 +56,7 @@ const REPORT_MESSAGES = new Set([
   "Unhandled asynchronous error",
 ]);
 const REPORT_DETAIL_MESSAGES = new Set([
-  "Attachment privacy preparation completed",
+  "Attachment privacy check complete",
   "File metadata removal preference changed",
 ]);
 

@@ -71,17 +71,17 @@ export function userMessageForRequestFailure({
   const normalized = serverMessage.toLowerCase();
   if (timedOut) {
     return peerAction
-      ? "The peer did not respond in time. Check the conversation before retrying to avoid a duplicate action."
-      : "The local service did not respond in time. Retry the connection.";
+      ? "The contact did not respond in time. Check the conversation before retrying to avoid a duplicate action."
+      : "The app did not respond in time. Retry the connection.";
   }
   if (networkFailure) {
-    return "The local service is unavailable. Retry, or restart Comms App if the problem continues.";
+    return "The app connection is unavailable. Retry the connection or restart Secure Comms.";
   }
   if (status === 401) {
-    return "Your local session expired. Retry the connection to request a fresh session; restart Comms App if it continues.";
+    return "Your session is no longer valid. Retry the connection to start a fresh session.";
   }
   if (normalized.includes("verify the active peer")) {
-    return "Open Contacts, select the active contact, and verify the identity first.";
+    return "Open Contacts and verify this contact's identity before continuing.";
   }
   if (
     status === 503 ||
@@ -89,16 +89,16 @@ export function userMessageForRequestFailure({
     normalized.includes("peer rejected") ||
     normalized.includes("peer capsule")
   ) {
-    return "The paired peer is unavailable: it may be offline, unreachable, or not yet verified on the other device.";
+    return "The contact is unavailable. Check that both devices are online and the contact is verified.";
   }
   if (status === 403) {
-    return "This page is no longer authorized. Retry the connection; restart Comms App if it continues.";
+    return "Your connection is no longer authorized. Retry the connection or restart Secure Comms.";
   }
   if (
     normalized.includes("unsupported") ||
     normalized.includes("incompatible")
   ) {
-    return "This action is not compatible with the paired peer's version.";
+    return "The contact's app version does not support this action.";
   }
   if (
     normalized.includes("configure a peer") ||
@@ -116,35 +116,35 @@ export function userMessageForRequestFailure({
     normalized.includes("another client window") ||
     normalized.includes("another client")
   ) {
-    return "Another Comms App window currently controls this presentation or transfer.";
+    return "This presentation or transfer is active in another Secure Comms window.";
   }
   if (
     status === 400 &&
     path.includes("peer-link") &&
     normalized.includes("own handshake link")
   ) {
-    return "This is this app’s own pairing link. Copy the link from the other app.";
+    return "This pairing link belongs to your app. Use the link from your contact's app.";
   }
   if (status === 400 && path.includes("peer-link")) {
-    return "The pairing link is invalid, expired, or incomplete. Ask the peer for a new link.";
+    return "The pairing link is invalid or expired. Ask your contact for a new link.";
   }
   if (status === 400 && path.includes("identity")) {
-    return "Enter a valid contact name and try again.";
+    return "Enter a valid display name and try again.";
   }
   if (status === 400 && path.includes("media")) {
-    return "The selected streaming action is not available in the current presentation state.";
+    return "This action is unavailable at this stage of the presentation.";
   }
   if (status === 400 && path.includes("files")) {
     return "The file action could not be completed. Check the file and try again.";
   }
   if (status === 507) {
-    return "This device could not stage the file. Free storage space, verify the selected storage location, then resume.";
+    return "The file could not be prepared. Free storage space, check the save folder, then resume.";
   }
   if (status !== undefined && status >= 500) {
-    return "The local service could not complete the request. Retry once; restart the app if it continues.";
+    return "The app could not complete the request. Try again or restart Secure Comms.";
   }
   if (status === 400) {
-    return "The local service rejected this action. Refresh the current state and try again.";
+    return "This action could not be completed. Refresh the app and try again.";
   }
   return status
     ? `The request could not be completed (${status}).`
@@ -279,8 +279,18 @@ async function request<T = unknown>(
   try {
     const instanceId = await clientInstanceId();
     const proof = sessionProof();
-    const encodedBody = body === undefined ? undefined : JSON.stringify(body);
-    uploadBytes = encodedBody ? utf8Bytes(encodedBody) : 0;
+    const binary = body instanceof Blob;
+    const encodedBody = binary
+      ? body
+      : body === undefined
+        ? undefined
+        : JSON.stringify(body);
+    uploadBytes =
+      encodedBody instanceof Blob
+        ? encodedBody.size
+        : encodedBody
+          ? utf8Bytes(encodedBody)
+          : 0;
     const requestInit: RequestInit = {
       method,
       credentials: "same-origin",
@@ -290,7 +300,13 @@ async function request<T = unknown>(
       headers: {
         "x-secure-comms-client-instance": instanceId,
         ...(proof ? { "x-secure-comms-session-proof": proof } : {}),
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
+        ...(body === undefined
+          ? {}
+          : {
+              "content-type": binary
+                ? "application/octet-stream"
+                : "application/json",
+            }),
       },
       ...(encodedBody === undefined ? {} : { body: encodedBody }),
     };
@@ -475,7 +491,8 @@ export async function streamFileDownload(
       );
     }
     const reader = response.body?.getReader();
-    if (!reader) throw new Error("The file download did not provide a stream");
+    if (!reader)
+      throw new Error("The file download could not start. Try again.");
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -670,11 +687,11 @@ export const api = {
       "POST",
       file,
     ),
-  fileBatch: (chunks: unknown) =>
+  fileUpload: (transferId: string, index: number, bytes: Blob) =>
     request<FileBatchResponse>(
-      "/api/client/files/chunks/batch",
-      "POST",
-      { chunks },
+      `/api/client/files/transfers/${encodeURIComponent(transferId)}/chunks/${index}`,
+      "PUT",
+      bytes,
       90_000,
     ),
   fileDeliver: (transferId: string) =>

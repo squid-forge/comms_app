@@ -222,3 +222,24 @@ fn credential_retry_is_bounded_and_stops_on_definitive_failure() {
         assert_eq!(result.unwrap_err().to_string(), message);
     }
 }
+
+#[tokio::test]
+async fn interrupted_legacy_windows_replacement_does_not_create_a_new_profile() {
+    let root = std::env::temp_dir().join(crate::support::util::random_id("state-backup-test"));
+    tokio::fs::create_dir_all(&root).await.unwrap();
+    let path = root.join("app-state.json");
+    let backup = root.join(".app-state.json.backup");
+    let store = StateStore::with_key(path.clone(), [9u8; 32]);
+    assert!(store.load::<Value>().await.unwrap().is_none());
+    let expected = json!({ "identity": "retained-identity" });
+    store.save(&expected).await.unwrap();
+    tokio::fs::rename(&path, &backup).await.unwrap();
+    let retained = tokio::fs::read(&backup).await.unwrap();
+    let error = store.load::<Value>().await.unwrap_err().to_string();
+    assert!(error.contains("replacement was interrupted"));
+    assert!(!path.exists());
+    assert_eq!(tokio::fs::read(&backup).await.unwrap(), retained);
+    tokio::fs::rename(&backup, &path).await.unwrap();
+    assert_eq!(store.load::<Value>().await.unwrap(), Some(expected));
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}

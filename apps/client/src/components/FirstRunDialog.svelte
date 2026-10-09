@@ -44,10 +44,10 @@
   onkeydown={handleKeydown}
 >
   <span class="welcome-mark" aria-hidden="true">SC</span>
-  <p class="eyebrow">Comms App</p>
-  <h1 id="welcome-title">Choose your name</h1>
+  <p class="eyebrow">Secure Comms</p>
+  <h1 id="welcome-title">Set your display name</h1>
   <p id="welcome-description">
-    Pick the name your contacts will see. You can change it later in Settings.
+    Enter the name your contacts will see. You can change it in Settings.
   </p>
   <form
     onsubmit={(event) => {
@@ -62,7 +62,7 @@
       bind:value={name}
       maxlength="80"
       autocomplete="name"
-      placeholder="The name others will see"
+      placeholder="Your display name"
       disabled={busy}
     />
     {#if error}<p class="welcome-error" role="alert">{error}</p>{/if}
@@ -70,7 +70,7 @@
       <Icon name="save" />{busy ? "Saving…" : "Continue"}
     </button>
   </form>
-  <small>Your name stays in your encrypted local profile.</small>
+  <small>Your name is saved in your encrypted profile on this device.</small>
 </div>
 
 <style>

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ACCENT_OPTIONS,
+  THEME_OPTIONS,
   DEFAULT_APPEARANCE,
   readAppearance,
   resolveTheme,
@@ -96,4 +98,19 @@ test("legacy appearance preferences receive the default UI scale", () => {
     contrast: "standard",
     scale: "comfortable",
   });
+});
+
+test("every offered theme and accent survives saved preference round trips", () => {
+  for (const theme of THEME_OPTIONS) {
+    for (const accent of ACCENT_OPTIONS) {
+      const store = memoryStore();
+      const expected = {
+        ...DEFAULT_APPEARANCE,
+        theme: theme.value,
+        accent: accent.value,
+      };
+      writeAppearance(store, expected);
+      assert.deepEqual(readAppearance(store), expected);
+    }
+  }
 });

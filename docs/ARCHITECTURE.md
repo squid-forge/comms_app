@@ -1,7 +1,7 @@
 # Architecture
 
-This is the canonical design, ownership, invariant, and risk reference for Comms
-App Alpha.
+This is the canonical design, ownership, invariant, and risk reference for
+Secure Comms (nickname: Comms App).
 
 ## Product requirements
 
@@ -43,16 +43,49 @@ without a shell and exposes no native IPC. Android's Tauri commands are limited
 to `platform_info` and `issue_bootstrap` for the main window on literal
 embedded-loopback origins. A separate main-frame WebView message bridge binds to
 the validated backend origin and allowlists directory selection, file export,
-app settings, and sensitive clipboard operations.
+app settings, sensitive clipboard operations, and explicit background-messaging
+controls. Background changes require a visible activity and on-demand
+notification consent. WebView permission policy denies unrelated and unknown
+capabilities; only the bound main backend page retains OS capture consent. CSP
+blocks child frames. Permission requests expire after 60 seconds and deferred
+results recheck the trusted backend origin. Disabling background messaging or
+clearing a directory cancels pending consent; launcher failures clear request
+state. A cancelled OS dialog is consumed before another request can start.
+Directory selection requires a visible activity. The private foreground service
+has an ongoing notification with an immutable Close action, never starts at
+boot, and never enables camera or microphone capture. It uses a documented
+`specialUse` subtype for continuous peer connectivity; distribution policy
+approval and device lifecycle evidence remain pending.
+
+The Android service retains the existing Rust process backend when the activity
+is hidden or destroyed. Its narrow JNI exports toggle background ownership and
+invoke the controller's bounded shutdown. A full notification close waits for
+successful shutdown before finishing the task; unresolved ownership stays
+visible for retry. Rust unsafe operations remain denied, with exceptions limited
+to the JNI symbol export declarations. Android native and visibility events
+release capture, including microphone grants that arrive after cancellation. The
+native content container reserves system bars, cutouts, and IME insets so the
+WebView receives the measured usable viewport. An unpaired conversation centers
+contact guidance/actions in its body instead of displaying a disabled composer
+with long clipped guidance.
 
 A one-use bootstrap grant is bound to its browser or Android runtime. Exchange
 creates an HttpOnly SameSite=Strict cookie and a per-session request proof.
 Credentials rotate every six hours without extending the fixed 30-day absolute
-session lifetime. WebSockets use short-lived one-use tickets.
+session lifetime. WebSockets use short-lived one-use tickets. The server sends a
+fresh Ping every 30 seconds, closes sockets whose matching Pong is absent at the
+next tick, and flushes client Ping replies without waiting for UI events.
 
 The Svelte/browser process may render state and submit user gestures. It is not
 trusted for identity, authorization, peer admission, durable truth, quotas,
 cryptographic acceptance, or deletion semantics; those remain Rust decisions.
+
+Attachment selection prepares a cleaned copy and records removed metadata
+categories and byte counts in the user-visible Software events log. Original
+metadata values and filenames are excluded from that entry. Preparation is
+cached per file and privacy preference; sending rechecks the preference after
+any asynchronous confirmation. Unsupported embedded formats still require the
+existing send-time warning. All settings sections start collapsed on each open.
 
 ## Design boundaries
 
@@ -78,9 +111,14 @@ App.svelte → AppRuntime → composed workflow controllers
 - Failures are explicit, resources are bounded, and their allocating layer owns
   cleanup.
 
-The remaining `AppState` → `AppContacts` → `AppInteractions` → `AppSync`
-inheritance chain is a migration boundary. Add composed controllers, not another
-layer; split touched near-limit modules by ownership before extending them.
+`AppRuntime` directly owns reactive state and context transitions. Composed
+contacts, messages, transfers, presentation, platform, media-actions and
+state-sync controllers use that one owner; no runtime inheritance chain remains.
+The sync controller owns socket/event reconciliation and mount/destroy cleanup.
+Transfers own bounded upload, preview/export and recovery scheduling. Contact
+changes and teardown cancel browser sender work, invalidate outstanding
+snapshots, and discard late message/preview responses. Rust remains the durable
+authority.
 
 ## Core flows
 
@@ -118,12 +156,22 @@ cannot drift.
 
 ### Files
 
-Rust reserves bounded transfer/cache capacity before staging. Chunks use strict
-identifiers, pairing-scoped authenticated encryption, atomic manifests, and a
-final SHA-256 commitment. Receiver acknowledgement updates spool and history
-under the durable-mutation/cache lock order. When a batch completes a transfer
-the receiver additionally attempts a `file_transfer_status` push so the sender
-can record completion even if its own delivery response was lost. Resending an
+Rust reserves bounded transfer/cache capacity before staging. The browser sends
+sequential `File.slice()` bodies through authenticated
+`PUT /api/client/files/transfers/{transfer_id}/chunks/{index}` requests. Each
+octet-stream body contains at most two 512 KiB protocol chunks (1 MiB), with
+backpressure from awaiting staging and delivery before the next upload. Rust
+derives metadata from the allocation, validates session/relationship ownership,
+exact chunk lengths, verified peer state, and the existing in-flight lease.
+Binary and legacy JSON local uploads share encrypted staging and commitment
+checks. The binary handler buffers one bounded body; this is not an unbounded
+HTTP stream or a peer wire-format migration. Peer chunks remain negotiated
+JSON/base64 payloads. Chunks use strict identifiers, pairing-scoped
+authenticated encryption, atomic manifests, and a final SHA-256 commitment.
+Receiver acknowledgement updates spool and history under the
+durable-mutation/cache lock order. When a batch completes a transfer the
+receiver additionally attempts a `file_transfer_status` push so the sender can
+record completion even if its own delivery response was lost. Resending an
 already-complete batch in a new envelope attempts another push; duplicate
 envelopes return their cached acknowledgement. These best-effort reports must
 assert completion and acknowledge the bounded full chunk count before
@@ -202,10 +250,13 @@ confirmed remote stop preserves any local publisher.
 
 Persistent state is AES-256-GCM authenticated/encrypted with a key protected by
 the platform credential store, written privately, synchronized, and atomically
-replaced. Secret buffers are zeroized and profile ownership fails closed.
-Transient credential-store disconnects retry with bounded backoff and rebuild
-the connection. Locked stores, malformed keys, and authentication failures
-remain errors; credential recovery must not replace an existing profile's key.
+replaced with a direct platform rename. A missing state file accompanied by a
+legacy Windows replacement backup fails closed, preserving that backup until the
+matching profile/key is restored. Secret buffers are zeroized and profile
+ownership fails closed. Transient credential-store disconnects retry with
+bounded backoff and rebuild the connection. Locked stores, malformed keys, and
+authentication failures remain errors; credential recovery must not replace an
+existing profile's key.
 
 All durable mutations share `persistent_mutation_lock`. Whole-state settings
 commits re-adopt live session and media-session state so concurrent writes under
@@ -254,15 +305,31 @@ has no manual live caption control.
 | `scripts/`                      | setup, policy, recovery, evidence, and runner helpers                            |
 
 Generated declarations come from the contract script and are not hand-edited.
-The source-policy gate rejects extra prose documents, editor residue, and source
+
+On Android, Tao 0.37.1 initializes and retains the process application context
+before starting Rust. The keyring and Iroh consume that shared context;
+MainActivity delegates startup without calling a second NDK context initializer.
+The credential-context gate requires an ownership review when the locked runtime
+changes, because duplicate initialization aborts the native process.
+
+The shared conversation UI fills the viewport with a single header, message
+timeline, and composer. Settings use flat, separated rows; accents identify
+actions, selection, and state rather than decorating every section. Themes share
+the same layout and use restrained graphite, stone, ink, pine, plum, ivory, and
+clay palettes, with Ocean and Rose additions and nine accent choices. Stored
+theme identifiers remain unchanged, even where display names changed. Native
+HTML focus, drawers, reduced motion, touch targets, high contrast, and a
+keyboard/touch accessible 75–200% size slider remain supported. The
+source-policy gate rejects extra prose documents, editor residue, and source
 files above 800 lines. Maintained prose is explicitly limited to `README.md`,
-this file, and `ISSUES.md` (open follow-ups and current verification). All three
-are formatted by the client gate. Modules must be split along ownership
+this file, and `ISSUES.md` (open follow-ups and current verification). User
+instruction inputs named `AGENT.md` or `AGENTS.md` are allowed separately. All
+three are formatted by the client gate. Modules must be split along ownership
 boundaries before they can merge.
 
 ## Unresolved risks
 
-Reviewed 2026-09-07. Actionable `REVIEW:<id>` markers and current verification
+Reviewed 2026-10-09. Actionable `REVIEW:<id>` markers and current verification
 are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
 
 - **Release and platform evidence:** there is no protected exact-tag run,
@@ -277,13 +344,14 @@ are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
   two-device runs of old sender/new receiver and the reverse. Exit requires a
   versioned key-rotation design, migration, and adversarial recovery tests.
 - **Large files:** completed local staging resumes after restart, but a partial
-  browser upload requires exact source reselection and file chunks still use
-  JSON/base64 rather than bounded binary streaming. Exit requires native range
-  streaming plus restart, outage, disk-full, corruption, pause, and cancel
-  tests.
-- **Maintainability:** the client still has a four-level shared-state
-  inheritance chain; Rust fuzz/coverage gates, TypeScript 7 support, and
-  resolution or formal acceptance of GTK/glib advisory constraints remain.
+  browser upload requires exact source reselection. Local uploads now use
+  bounded binary bodies; peer chunks retain JSON/base64 compatibility and
+  downloads lack HTTP ranges. Multi-gigabyte, concurrent-transfer memory, actual
+  disk-full, cross-process interruption, and device throughput evidence remain
+  unavailable.
+- **Maintainability:** runtime inheritance has been replaced by composition;
+  Rust fuzz/coverage gates and resolution or formal acceptance of GTK/glib
+  advisory constraints remain.
 - **Runtime and accessibility:** Chromium automation covers common layouts,
   focus, themes, motion, and touch bounds, not default desktop browsers, Android
   WebView hardware, screen readers, real zoom, decoders, or cross-process

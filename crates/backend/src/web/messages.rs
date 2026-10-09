@@ -19,7 +19,7 @@ use crate::domain::state::*;
 use crate::domain::storage::*;
 use crate::server::boot::AppError;
 use crate::support::util::*;
-use crate::transport::peer::send_payload_to_peer;
+use crate::transport::peer::{send_payload_to_expected_peer, send_payload_to_peer};
 use crate::transport::settings_protocol::push_peer_message_locked;
 use crate::web::responses::*;
 
@@ -69,7 +69,7 @@ pub(crate) async fn client_message(
         let Some(pairing) = inner.pairings.get(&delivered_pairing_id) else {
             warn!(pairing_id = %delivered_pairing_id, "peer accepted chat message after the relationship was removed; skipping local history entry");
             response.persistence_warning =
-                Some("message delivered just before that relationship was removed".to_string());
+                Some("The message was delivered before the contact was removed.".to_string());
             return Ok(Json(response));
         };
         // Use the envelope id the peer assigned as the local message id so a
@@ -108,8 +108,10 @@ pub(crate) async fn client_message(
         Ok(()) => true,
         Err(error) => {
             warn!(error = %error, message_id = %message_entry.message_id, "peer accepted chat message but local history persistence failed");
-            response.persistence_warning =
-                Some("message delivered but local history could not be written".to_string());
+            response.persistence_warning = Some(
+                "The message was delivered, but it could not be saved in this device’s history."
+                    .to_string(),
+            );
             false
         }
     };
@@ -167,8 +169,12 @@ pub(crate) async fn client_delete_message(
     // Notify the peer first. On failure the local copy is left intact so the
     // user can retry; the peer removes its matching copy by the shared id and
     // the inbound handler is idempotent if the message is already gone.
-    let _delivered =
-        send_payload_to_peer(&state, applets::chat::delete_payload(message_id.clone())).await?;
+    let _delivered = send_payload_to_expected_peer(
+        &state,
+        applets::chat::delete_payload(message_id.clone()),
+        &pairing_id,
+    )
+    .await?;
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
     let (candidate, removed) = {
         let mut candidate = state.read_inner().clone();
@@ -189,7 +195,7 @@ pub(crate) async fn client_delete_message(
         return Ok(Json(DeleteForBothResponse {
             deleted: false,
             peer_deleted: true,
-            persistence_warning: Some("the peer deleted the message, but the active local conversation changed; the local copy was retained".to_string()),
+            persistence_warning: Some("The contact deleted the message, but you switched conversations. The local copy was kept.".to_string()),
         }));
     };
     let persisted = match persist_before_commit(state.persist_snapshot(&candidate), || {
@@ -227,7 +233,7 @@ pub(crate) async fn client_delete_message(
     Ok(Json(DeleteForBothResponse {
         deleted: persisted,
         peer_deleted: true,
-        persistence_warning: (!persisted).then(|| "the peer deleted the message, but this device could not save the deletion; the local copy was retained for retry".to_string()),
+        persistence_warning: (!persisted).then(|| "The contact deleted the message, but this device could not save the deletion. The local copy was kept for retry.".to_string()),
     }))
 }
 
@@ -273,9 +279,10 @@ pub(crate) async fn client_delete_file(
         pairing.pairing_id.clone()
     };
     debug!(transfer_id = %transfer_id, "client file delete requested");
-    let _delivered = send_payload_to_peer(
+    let _delivered = send_payload_to_expected_peer(
         &state,
         applets::chat::file_delete_payload(transfer_id.clone()),
+        &pairing_id,
     )
     .await?;
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
@@ -314,7 +321,7 @@ pub(crate) async fn client_delete_file(
         return Ok(Json(DeleteForBothResponse {
             deleted: false,
             peer_deleted: true,
-            persistence_warning: Some("the peer deleted the file, but the active local conversation changed; the local copy was retained".to_string()),
+            persistence_warning: Some("The contact deleted the file, but you switched conversations. The local copy was kept.".to_string()),
         }));
     };
     let mut receive_guard = state.inbound_file_lock.lock().await;
@@ -344,7 +351,7 @@ pub(crate) async fn client_delete_file(
         return Ok(Json(DeleteForBothResponse {
             deleted: false,
             peer_deleted: true,
-            persistence_warning: Some("the peer deleted the file, but this device could not save the deletion; the encrypted local copy was retained for retry".to_string()),
+            persistence_warning: Some("The contact deleted the file, but this device could not save the deletion. The encrypted local copy was kept for retry.".to_string()),
         }));
     }
 
@@ -386,7 +393,7 @@ pub(crate) async fn client_delete_file(
     Ok(Json(DeleteForBothResponse {
         deleted: true,
         peer_deleted: true,
-        persistence_warning: cache_cleanup_failed.then(|| "file history was deleted for both peers, but encrypted local cache cleanup needs attention".to_string()),
+        persistence_warning: cache_cleanup_failed.then(|| "File history was deleted on both devices, but this device could not remove its encrypted cached copy.".to_string()),
     }))
 }
 
@@ -432,8 +439,12 @@ pub(crate) async fn client_clear_conversation_both(
         }
         pairing.pairing_id.clone()
     };
-    let _delivered =
-        send_payload_to_peer(&state, applets::chat::conversation_clear_payload()).await?;
+    let _delivered = send_payload_to_expected_peer(
+        &state,
+        applets::chat::conversation_clear_payload(),
+        &pairing_id,
+    )
+    .await?;
     let persistence_warning = match crate::transport::payload::clear_active_conversation(
         &state,
         &pairing_id,
@@ -445,7 +456,9 @@ pub(crate) async fn client_clear_conversation_both(
         Ok(_) => None,
         Err(error) => {
             warn!(error = %error.message, "peer cleared conversation but local durable clear failed");
-            Some("peer cleared the conversation, but this device could not save the local clear")
+            Some(
+                "The contact cleared the conversation, but this device could not save the deletion.",
+            )
         }
     };
     Ok(Json(ConversationClearResponse {
@@ -503,9 +516,10 @@ pub(crate) async fn client_attach_file_note(
         pairing.pairing_id.clone()
     };
     debug!(transfer_id = %transfer_id, note_bytes = note.len(), "client file note requested");
-    let _delivered = send_payload_to_peer(
+    let _delivered = send_payload_to_expected_peer(
         &state,
         applets::chat::file_note_payload(transfer_id.clone(), note.clone()),
+        &pairing_id,
     )
     .await?;
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
@@ -532,7 +546,7 @@ pub(crate) async fn client_attach_file_note(
         return Ok(Json(FileNoteResponse {
             attached: false,
             peer_attached: true,
-            persistence_warning: Some("the peer updated the note, but the active local conversation changed; the local copy was retained".to_string()),
+            persistence_warning: Some("The contact updated the note, but you switched conversations. The local note was kept.".to_string()),
         }));
     };
     let persisted = match persist_before_commit(state.persist_snapshot(&candidate), || {
@@ -570,7 +584,7 @@ pub(crate) async fn client_attach_file_note(
     Ok(Json(FileNoteResponse {
         attached: persisted,
         peer_attached: true,
-        persistence_warning: (!persisted).then(|| "the peer updated the file note, but this device could not save it; the local note was retained for retry".to_string()),
+        persistence_warning: (!persisted).then(|| "The contact updated the file note, but this device could not save it. The local note was kept for retry.".to_string()),
     }))
 }
 

@@ -59,7 +59,7 @@ async function start() {
     if (!("value" in platformResult)) {
       if (status)
         status.textContent =
-          "The local service did not start in time. Restart Comms App; if this continues, collect a diagnostics report.";
+          "Secure Comms did not start in time. Restart the app. If it continues, copy the logs from Settings.";
       if (retry) retry.hidden = false;
       return;
     }
@@ -67,7 +67,7 @@ async function start() {
     if (performance.now() >= deadline) {
       if (status)
         status.textContent =
-          "The local service did not start in time. Restart Comms App; if this continues, collect a diagnostics report.";
+          "Secure Comms did not start in time. Restart the app. If it continues, copy the logs from Settings.";
       if (retry) retry.hidden = false;
       return;
     }
@@ -89,18 +89,18 @@ async function start() {
       if (!bootstrapUrl || !isLoopbackBackendUrl(bootstrapUrl)) {
         if (status)
           status.textContent =
-            "The local service reported an unexpected address. Restart Comms App.";
+            "The app connection could not be verified. Restart Secure Comms.";
         revealDetail(
           issued?.error ||
             (bootstrapUrl
               ? `Reported origin: ${backendOrigin(bootstrapUrl)}`
-              : "The bootstrap request timed out."),
+              : "The startup request timed out."),
         );
         if (retry) retry.hidden = false;
         return;
       }
 
-      if (status) status.textContent = "Preparing local app services…";
+      if (status) status.textContent = "Preparing Secure Comms…";
       const bridgeResult = await settleWithin(
         bindAndroidBackendOrigin(bootstrapUrl)
           .then((accepted) => ({ accepted, error: "" }))
@@ -129,7 +129,7 @@ async function start() {
       const showNavigationFailure = (detailText: string) => {
         if (status)
           status.textContent =
-            "The local service started, but the app could not open it. Restart Comms App and try again.";
+            "Secure Comms started, but the connection failed. Restart the app and try again.";
         revealDetail(
           [
             detailText,
@@ -160,7 +160,7 @@ async function start() {
     if (platform?.backendError) {
       if (status)
         status.textContent =
-          "The local service could not start. Restart Comms App; if this continues, collect a diagnostics report.";
+          "Secure Comms could not start. Restart the app. If it continues, copy the logs from Settings.";
       revealDetail(platform.backendError);
       if (retry) retry.hidden = false;
       return;
@@ -169,10 +169,10 @@ async function start() {
     if (elapsed > 15_000) {
       if (status)
         status.textContent =
-          "The local service is taking longer than expected to start.";
+          "Secure Comms is taking longer than expected to start.";
       if (retry) retry.hidden = false;
     } else if (status) {
-      status.textContent = "Starting secure local service…";
+      status.textContent = "Starting Secure Comms…";
     }
     const remaining = Math.max(0, deadline - performance.now());
     await new Promise((resolve) =>
@@ -192,7 +192,7 @@ void start().catch((error) => {
   const detail = document.getElementById("bootstrapDetail");
   if (status)
     status.textContent =
-      "Comms App could not finish startup. Restart the app and try again.";
+      "Secure Comms could not finish startup. Restart the app and try again.";
   if (detail) {
     detail.textContent = errorDetail(
       error,

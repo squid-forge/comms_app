@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { fileSizeError } from "../lib/fileLimits";
   import {
     createOutgoingPreview,
@@ -16,6 +16,7 @@
     file: File | null,
     replyTo: string,
   ) => Promise<void>;
+  export let onattach: (file: File) => Promise<void> = async () => {};
   export let replyingTo: Message | null = null;
   export let oncancelreply: () => void = () => {};
   export let disabled = false;
@@ -46,13 +47,24 @@
     recordError ||
     fileError ||
     (replyFileConflict
-      ? "Remove the attachment or cancel the reply. They are sent separately."
+      ? "Replies and attachments must be sent separately. Remove the attachment or cancel the reply."
       : "");
   $: updateAttachmentPreview(file);
 
+  onMount(() => {
+    const stopHiddenRecording = () => {
+      if (document.hidden) cancelRecording();
+    };
+    document.addEventListener("visibilitychange", stopHiddenRecording);
+    window.addEventListener("secure-comms-background", cancelRecording);
+    return () => {
+      document.removeEventListener("visibilitychange", stopHiddenRecording);
+      window.removeEventListener("secure-comms-background", cancelRecording);
+    };
+  });
+
   onDestroy(() => {
-    recorder?.cancel();
-    if (recordTimer) clearInterval(recordTimer);
+    cancelRecording();
     releaseAttachmentPreview();
   });
 
@@ -122,6 +134,13 @@
       return;
     }
     file = selected;
+    void onattach(selected).catch((error: unknown) => {
+      if (file === selected)
+        fileError =
+          error instanceof Error
+            ? error.message
+            : "The attachment could not be prepared. Try attaching it again.";
+    });
   }
 
   function handleDrop(event: DragEvent) {
@@ -132,7 +151,7 @@
   }
 
   function handlePaste(event: ClipboardEvent) {
-    if (busy || disabled || recording || file) return;
+    if (busy || disabled || recording || recorder || file) return;
     const pastedFile = [...(event.clipboardData?.files || [])][0];
     if (!pastedFile) return;
     event.preventDefault();
@@ -146,20 +165,33 @@
   }
 
   async function startRecording() {
-    if (busy || disabled || recording || file) return;
+    if (busy || disabled || recording || recorder || file) return;
     recordError = "";
     const next = new VoiceRecorder();
+    recorder = next;
     try {
       await next.start();
     } catch (error) {
+      if (recorder !== next) return;
+      recorder = null;
       recordError =
-        error instanceof Error ? error.message : "Could not start recording.";
+        error instanceof Error
+          ? error.message
+          : "Voice recording could not start. Try again.";
       return;
     }
-    recorder = next;
+    if (recorder !== next) {
+      next.cancel();
+      return;
+    }
     recording = true;
     recordingMs = 0;
     recordTimer = window.setInterval(() => {
+      if (!next.active) {
+        cancelRecording();
+        recordError = "Microphone access ended. Start a new recording.";
+        return;
+      }
       recordingMs = recorder?.elapsedMs ?? 0;
     }, 250);
   }
@@ -175,6 +207,7 @@
       return;
     }
     const clip = await active.stop();
+    if (recorder !== active) return;
     recorder = null;
     recording = false;
     recordingMs = 0;
@@ -196,7 +229,7 @@
     if (busy || disabled || (!body.trim() && !file)) return;
     if (replyFileConflict) {
       fileError =
-        "Remove the attachment or cancel the reply before sending. Replies and files are sent separately.";
+        "Replies and attachments must be sent separately. Remove the attachment or cancel the reply.";
       return;
     }
     const submittedBody = body.trim();
@@ -378,7 +411,7 @@
         bind:value={body}
         disabled={busy || disabled}
         placeholder={disabled
-          ? disabledReason
+          ? "Messaging unavailable"
           : file
             ? "Add a note…"
             : replyingTo
@@ -436,28 +469,25 @@
     padding: 12px clamp(12px, 2.4vw, 34px)
       max(14px, env(safe-area-inset-bottom));
     border-color: color-mix(in srgb, var(--line) 66%, transparent);
-    background: color-mix(in srgb, var(--panel) 94%, transparent);
-    box-shadow: 0 -12px 34px rgba(0, 0, 0, 0.08);
-    backdrop-filter: blur(18px) saturate(125%);
+    background: var(--panel);
+    box-shadow: none;
   }
 
   section.composer > * {
-    width: min(100%, 1080px);
+    width: min(100%, 920px);
     margin-inline: auto;
   }
 
   section.composer form {
     display: grid;
     grid-template-columns: 40px 40px minmax(0, 1fr) 40px;
-    align-items: end;
+    align-items: center;
     gap: 4px;
     padding: 5px;
     border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-    border-radius: 19px;
-    background: color-mix(in srgb, var(--soft) 84%, transparent);
-    box-shadow:
-      var(--shadow-soft),
-      inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+    border-radius: 6px;
+    background: var(--soft);
+    box-shadow: none;
     transition:
       border-color 140ms ease,
       box-shadow 140ms ease;
@@ -476,7 +506,7 @@
     height: 40px;
     min-height: 40px;
     border: 0;
-    border-radius: 13px;
+    border-radius: 5px;
     color: var(--muted);
     background: transparent !important;
   }
@@ -495,7 +525,7 @@
     min-height: max(40px, calc(1.45em + 18px));
     padding: 9px 10px;
     border: 0;
-    border-radius: 12px;
+    border-radius: 5px;
     background: transparent;
     box-shadow: none;
     line-height: 1.45;
@@ -506,18 +536,20 @@
   }
 
   section.composer form > .primary {
+    display: grid;
+    place-items: center;
     width: 40px;
     min-height: 40px;
     padding: 0;
-    border-radius: 13px;
-    box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 18%, transparent);
+    border-radius: 5px;
+    box-shadow: none;
   }
 
   .attachment-chip,
   .composer-reply-banner {
-    border-radius: 14px;
+    border-radius: 6px;
     background: color-mix(in srgb, var(--soft) 88%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
+    box-shadow: none;
   }
 
   .attachment-chip {
@@ -565,7 +597,7 @@
 
     section.composer form {
       grid-template-columns: 40px 40px minmax(0, 1fr) 40px;
-      border-radius: 17px;
+      border-radius: 6px;
     }
   }
 
@@ -582,7 +614,7 @@
     }
 
     section.composer textarea {
-      min-height: 44px;
+      min-height: max(44px, calc(1.45em + 18px));
     }
 
     section.composer form > .primary {

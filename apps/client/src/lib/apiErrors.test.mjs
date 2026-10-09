@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { api, isLocalApiPath, userMessageForRequestFailure } from "./api.ts";
+import {
+  api,
+  isLocalApiPath,
+  observeApiRequests,
+  userMessageForRequestFailure,
+} from "./api.ts";
 import { storeSessionProof } from "./sessionProof.ts";
 
 test("API requests are restricted to root-relative local routes", () => {
@@ -41,7 +46,7 @@ test("peer timeouts warn that blind retry can duplicate an action", () => {
     path: "/api/client/messages",
     timedOut: true,
   });
-  assert.match(message, /peer did not respond/i);
+  assert.match(message, /contact did not respond/i);
   assert.match(message, /avoid a duplicate/i);
 });
 
@@ -52,7 +57,7 @@ test("transport internals are replaced with a useful peer state", () => {
       status: 503,
       serverMessage: "peer unavailable",
     }),
-    "The paired peer is unavailable: it may be offline, unreachable, or not yet verified on the other device.",
+    "The contact is unavailable. Check that both devices are online and the contact is verified.",
   );
 });
 
@@ -94,7 +99,7 @@ test("pairing an instance to itself explains how to exchange links", () => {
       status: 400,
       serverMessage: "cannot pair this instance with its own handshake link",
     }),
-    "This is this app’s own pairing link. Copy the link from the other app.",
+    "This pairing link belongs to your app. Use the link from your contact's app.",
   );
 });
 
@@ -138,6 +143,42 @@ test("received previews use an authenticated fetch before becoming media URLs", 
     globalThis.window = originalWindow;
     globalThis.sessionStorage = originalStorage;
     globalThis.BroadcastChannel = originalBroadcastChannel;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("binary uploads retain session proofs and report actual byte counts", async () => {
+  const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  globalThis.window = globalThis;
+  let captured;
+  let metric;
+  const stop = observeApiRequests((value) => (metric = value));
+  globalThis.fetch = async (path, init) => {
+    captured = { path, init };
+    return Response.json({ staged: true });
+  };
+  try {
+    const bytes = new Blob([new Uint8Array([0, 128, 255])]);
+    const proof = `proof_${"b".repeat(54)}`;
+    storeSessionProof(proof);
+    await api.fileUpload("file-binary", 2, bytes);
+    assert.equal(
+      captured.path,
+      "/api/client/files/transfers/file-binary/chunks/2",
+    );
+    assert.equal(captured.init.method, "PUT");
+    assert.equal(captured.init.body, bytes);
+    assert.equal(
+      captured.init.headers["content-type"],
+      "application/octet-stream",
+    );
+    assert.equal(captured.init.headers["x-secure-comms-session-proof"], proof);
+    assert.equal(captured.init.credentials, "same-origin");
+    assert.equal(metric.uploadBytes, 3);
+  } finally {
+    stop();
+    globalThis.window = originalWindow;
     globalThis.fetch = originalFetch;
   }
 });

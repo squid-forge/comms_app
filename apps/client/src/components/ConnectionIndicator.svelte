@@ -11,7 +11,7 @@
   export let metrics: InfrastructureMetricsView = emptyInfrastructureMetrics();
 
   $: chart = bandwidthChart(metrics.history.slice(-24), 64, 20);
-  $: statusLabel = `${metrics.healthLabel}. Upload ${formatBitrate(metrics.uploadBps)}. Download ${formatBitrate(metrics.downloadBps)}. Peer round trip ${formatMetricDuration(metrics.peerRttMs)}.`;
+  $: statusLabel = `${metrics.healthLabel}. Upload ${formatBitrate(metrics.uploadBps)}. Download ${formatBitrate(metrics.downloadBps)}. Contact response time ${formatMetricDuration(metrics.peerRttMs)}.`;
 </script>
 
 <div

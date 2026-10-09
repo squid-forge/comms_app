@@ -105,7 +105,7 @@ test("WebP cleaning removes EXIF, XMP, and ICC chunks and clears their flags", (
     "XMP",
     "color profile",
   ]);
-  assert.equal(sentMetadataStatus("scrubbed"), "Delivered · metadata scrubbed");
+  assert.equal(sentMetadataStatus("scrubbed"), "Delivered · metadata removed");
 });
 
 test("malformed recognized images fail closed", () => {
@@ -162,7 +162,8 @@ test("preparation scrubs content before creating the outbound file", async () =>
     "local modified time",
   ]);
   assert.match(metadataReportSummary(prepared), /Tool: Built-in JPEG/u);
-  assert.match(metadataReportSummary(prepared), /removed 1 embedded item/u);
+  assert.match(metadataReportSummary(prepared), /Removed metadata: EXIF\./u);
+  assert.match(metadataReportSummary(prepared), /Removed: 1 item \(/u);
   assert.equal(
     new TextDecoder("latin1").decode(output).includes("EXIF"),
     false,
@@ -245,7 +246,7 @@ test("the explicit privacy preference can preserve embedded bytes while normaliz
 
   assert.equal(prepared.coverage, "preserved");
   assert.equal(prepared.removedBytes, 0);
-  assert.equal(prepared.metadata.cleaner, "Embedded metadata cleaner disabled");
+  assert.equal(prepared.metadata.cleaner, "Metadata removal disabled");
   assert.deepEqual(prepared.metadata.normalizedTransportFields, [
     "local modified time",
   ]);
@@ -273,14 +274,14 @@ test("preparation rejects declared image types that do not match bytes", async (
         type: "image/png",
       }),
     ),
-    /declared image type/u,
+    /do not match its image type/u,
   );
 });
 
 test("preparation rejects empty files and streams large images without a whole-file rewrite", async () => {
   await assert.rejects(
     prepareFileForSend(new File([], "empty.jpg", { type: "image/jpeg" })),
-    /contain data/u,
+    /file is empty/u,
   );
   class LargeImage extends File {
     get size() {

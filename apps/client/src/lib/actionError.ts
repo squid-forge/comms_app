@@ -20,12 +20,12 @@ export function formatUnexpectedActionMessage(
     raw.includes("capture is unavailable") ||
     raw.includes("storage is unavailable")
   ) {
-    return "This action is not available in the current runtime.";
+    return "This action is not supported on this device.";
   }
   if (raw.includes("timed out")) {
-    return "The action timed out. Check the current state before retrying.";
+    return "The action timed out. Check whether it completed before trying again.";
   }
-  return "The action could not be completed. Try again; use diagnostics if the problem continues.";
+  return "The action could not be completed. Try again. If it continues, check Software events in Settings.";
 }
 
 export function isUnavailableRetainedRelationship(error: unknown) {

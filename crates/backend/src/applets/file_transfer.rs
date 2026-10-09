@@ -39,7 +39,7 @@ use integrity::{
 pub(crate) use outbound::{
     OutboundSpoolEntry, OutboundSpoolMetadata, clear_outbound_cache, create_outbound_spool,
     full_chunk_sizes, list_outbound_spools, mark_outbound_acknowledged, mark_outbound_peer_paused,
-    outbound_spool_batch, remove_outbound_spool, stage_outbound_batch,
+    outbound_spool_batch, remove_outbound_spool, stage_outbound_batch, stage_outbound_binary_batch,
 };
 pub(crate) use protocol::{
     FileChunkBatchInput, FileChunkInput, FileChunkResponse, FileResumeEntry, ValidatedChunkBatch,

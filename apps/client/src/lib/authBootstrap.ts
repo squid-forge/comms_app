@@ -22,7 +22,9 @@ export async function exchangeBootstrapSession(): Promise<void> {
   if (window.location.pathname !== "/bootstrap") return;
   const bootstrap = parseBootstrapFragment(window.location.hash);
   if (!bootstrap)
-    throw new Error("This bootstrap link is missing, expired, or malformed.");
+    throw new Error(
+      "This startup link is missing or invalid. Restart Secure Comms.",
+    );
 
   // Remove the grant from visible history before making the exchange. URL
   // fragments are not sent to the server or in Referer headers.
@@ -39,7 +41,9 @@ export async function exchangeBootstrapSession(): Promise<void> {
     body: JSON.stringify(bootstrap),
   });
   if (!response.ok) {
-    throw new Error("This bootstrap link has expired or was already used.");
+    throw new Error(
+      "This startup link has expired or was already used. Restart Secure Comms.",
+    );
   }
   const payload: unknown = await response.json().catch(() => null);
   if (
@@ -48,7 +52,9 @@ export async function exchangeBootstrapSession(): Promise<void> {
     !("requestProof" in payload) ||
     !storeSessionProof(payload.requestProof)
   ) {
-    throw new Error("The local service returned an invalid session proof.");
+    throw new Error(
+      "Your session could not be verified. Restart Secure Comms.",
+    );
   }
   window.history.replaceState(null, "", "/app");
 }

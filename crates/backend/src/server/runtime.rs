@@ -158,7 +158,7 @@ where
 
     let capsule = app_state.capsule.clone();
     let app = build_router(app_state);
-    info!("Comms App Alpha listening on http://{}", bind_addr);
+    info!("Secure Comms Alpha listening on http://{}", bind_addr);
 
     let result = axum::serve(
         listener,
@@ -175,7 +175,7 @@ where
 pub(crate) fn port_bind_error(bind_addr: SocketAddr) -> String {
     format!(
         "failed to bind HTTP listener on {bind_addr}: port {} is already in use. \
-Stop the other Comms App process or choose a free port before starting another instance.",
+Stop the other Secure Comms process or choose a free port before starting another instance.",
         bind_addr.port()
     )
 }
@@ -273,6 +273,13 @@ pub(crate) fn build_router(state: AppState) -> Router {
             post(client_file_transfer_start).layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
         )
         .route(
+            "/api/client/files/transfers/{transfer_id}/chunks/{index}",
+            put(crate::web::binary_files::upload).layer(DefaultBodyLimit::max(
+                crate::applets::file_transfer::MAX_FILE_BATCH_CHUNKS
+                    * crate::applets::file_transfer::MAX_FILE_CHUNK_BYTES,
+            )),
+        )
+        .route(
             "/api/client/files/chunks/batch",
             post(client_file_chunk_batch).layer(DefaultBodyLimit::max(
                 // Two maximum-size base64url chunks plus their bounded
@@ -353,17 +360,15 @@ pub(crate) async fn local_host_only(
         );
     }
 
-    if request_needs_browser_guard(&request) {
-        if !trusted_host_header(request.headers()) {
-            return with_security_headers(
-                (StatusCode::FORBIDDEN, "untrusted local Host header").into_response(),
-            );
-        }
-        if !trusted_origin_header(request.headers()) {
-            return with_security_headers(
-                (StatusCode::FORBIDDEN, "untrusted browser Origin").into_response(),
-            );
-        }
+    if !trusted_host_header(request.headers()) {
+        return with_security_headers(
+            (StatusCode::FORBIDDEN, "untrusted local Host header").into_response(),
+        );
+    }
+    if !trusted_origin_header(request.headers()) {
+        return with_security_headers(
+            (StatusCode::FORBIDDEN, "untrusted browser Origin").into_response(),
+        );
     }
 
     if request.method() == Method::OPTIONS
@@ -439,14 +444,6 @@ pub(crate) fn remote_addr_is_loopback(remote_addr: &SocketAddr) -> bool {
 pub(crate) fn request_is_api_or_ws(request: &Request) -> bool {
     let path = request.uri().path();
     path.starts_with("/api/") || path == "/ws/client"
-}
-
-pub(crate) fn request_needs_browser_guard(request: &Request) -> bool {
-    request_is_api_or_ws(request)
-        || matches!(
-            request.uri().path(),
-            "/app" | "/bootstrap" | "/auth/exchange"
-        )
 }
 
 pub(crate) fn request_has_unsafe_method(request: &Request) -> bool {
@@ -614,20 +611,20 @@ fn with_security_headers_for_authority(
             .map(|authority| {
                 format!(
                     "default-src 'self'; base-uri 'none'; connect-src 'self' ws://{authority}; \
-                     form-action 'self'; frame-ancestors 'none'; img-src 'self' blob: data:; \
+                     form-action 'self'; frame-ancestors 'none'; frame-src 'none'; img-src 'self' blob: data:; \
                      media-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self'"
                 )
             })
             .unwrap_or_else(|| {
                 "default-src 'self'; base-uri 'none'; connect-src 'none'; \
-                 form-action 'self'; frame-ancestors 'none'; img-src 'self' blob: data:; \
+                 form-action 'self'; frame-ancestors 'none'; frame-src 'none'; img-src 'self' blob: data:; \
                  media-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self'"
                     .to_string()
             });
         let policy = HeaderValue::from_str(&policy).unwrap_or_else(|_| {
             HeaderValue::from_static(
                 "default-src 'self'; base-uri 'none'; connect-src 'none'; \
-                 form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+                 form-action 'self'; frame-ancestors 'none'; frame-src 'none'; object-src 'none'",
             )
         });
         headers.insert(header::CONTENT_SECURITY_POLICY, policy);

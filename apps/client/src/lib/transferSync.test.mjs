@@ -25,7 +25,7 @@ test("a completed resume clears obsolete pause state", () => {
     paused: true,
     pausedBy: "error",
     pauseReasons: ["error"],
-    status: "Paused after connection error · Resume to retry",
+    status: "Connection interrupted · Resume to retry",
   };
   const result = reconcileResumedTransfers(
     [live],
@@ -264,7 +264,7 @@ test("a durable receiver pause renders as paused by peer and blocks auto-resume"
 
   const result = reconcileResumedTransfers([], [], [snapshot], 1_000);
 
-  assert.equal(result.items[0].status, "Paused by peer");
+  assert.equal(result.items[0].status, "Paused by your contact");
   assert.equal(result.items[0].pausedBy, "receiver");
   assert.deepEqual(result.items[0].pauseReasons, ["receiver"]);
   assert.deepEqual(result.outgoingToResume, []);
@@ -281,7 +281,7 @@ test("a live error pause unions with durable pause reasons instead of being disc
     paused: true,
     pausedBy: "error",
     pauseReasons: ["error"],
-    status: "Paused after connection error · Resume to retry",
+    status: "Connection interrupted · Resume to retry",
   };
   const snapshot = {
     transferId: "out-errored",
@@ -298,7 +298,7 @@ test("a live error pause unions with durable pause reasons instead of being disc
 
   assert.equal(result.items[0], live);
   assert.equal(live.paused, true);
-  assert.equal(live.status, "Paused by peer");
+  assert.equal(live.status, "Paused by your contact");
   assert.equal(live.pausedBy, "receiver");
   assert.deepEqual(new Set(live.pauseReasons), new Set(["error", "receiver"]));
   assert.deepEqual(result.outgoingToResume, []);
@@ -381,7 +381,7 @@ test("receiver pause survives authoritative transfer reconciliation", () => {
     new Set(paused.pauseReasons),
     new Set(["sender", "receiver"]),
   );
-  assert.equal(paused.status, "Paused by you and peer");
+  assert.equal(paused.status, "Paused by you and your contact");
 
   const [locallyResumed] = hydrateIncomingTransfers(
     [{ ...paused, paused: false, pauseReasons: undefined }],
@@ -389,7 +389,7 @@ test("receiver pause survives authoritative transfer reconciliation", () => {
     3_000,
   );
   assert.deepEqual(locallyResumed.pauseReasons, ["sender"]);
-  assert.equal(locallyResumed.status, "Paused by peer");
+  assert.equal(locallyResumed.status, "Paused by your contact");
 });
 
 test("incoming hydration preserves authenticated object-URL previews", () => {

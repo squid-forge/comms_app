@@ -284,7 +284,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     this.emptyRecorderSlices = 0;
     const recorder = this.recorder;
     this.recorder = null;
-    if (recorder && recorder.state !== "inactive") recorder.stop();
+    this.stopRecorder(recorder);
     window.clearTimeout(this.recorderTimer);
     this.recorderTimer = 0;
     this.attentionFrames.stop();
@@ -311,6 +311,16 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     this.reportMediaQueue();
     for (const track of tracksToStop) track.stop();
     this.outputStream = null;
+  }
+
+  private stopRecorder(recorder: MediaRecorder | null) {
+    if (!recorder || recorder.state === "inactive") return;
+    try {
+      recorder.stop();
+    } catch {
+      // Source loss can race with stopping. Always continue releasing tracks,
+      // timers and previews so permission access cannot outlive capture.
+    }
   }
 
   protected hasLocalPublishing() {
@@ -635,7 +645,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     this.recorder = null;
     window.clearTimeout(this.recorderTimer);
     this.recorderTimer = 0;
-    if (recorder && recorder.state !== "inactive") recorder.stop();
+    this.stopRecorder(recorder);
     await this.sendControl("start", this.mediaState(share));
     if (this.epoch !== restartEpoch || !this.outputStream) return;
     this.startRecorder(share.profile);

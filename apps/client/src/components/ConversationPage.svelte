@@ -45,7 +45,6 @@
     ShareOptions,
     Transfer,
   } from "../lib/types";
-
   export let peerLabel = "Not paired";
   export let relationshipId = "";
   export let pairingId = "";
@@ -155,6 +154,7 @@
   ) => void | Promise<unknown> = () => {};
   export let onreply: (message: Message) => void = () => {};
   export let onjumptoreply: (messageId: string) => void = () => {};
+  export let onattach: (file: File) => Promise<void> = async () => {};
   export let onsend: (
     body: string,
     file: File | null,
@@ -260,8 +260,7 @@
     } else {
       messagesElement.scrollTop = boundedTop;
     }
-    refreshScrollControls();
-    scheduleScrollPositionSave();
+    handleMessagesScroll();
   }
 
   function jumpToLatest() {
@@ -502,7 +501,7 @@
                 </strong>
                 <span>
                   {pairingSetupStep === 2
-                    ? "Compare identities before sending; pairing is already complete."
+                    ? "Pairing is complete. Verify the contact’s identity before sending."
                     : "The contact name and pasted link are retained while this app stays open."}
                 </span>
               </div>
@@ -513,7 +512,7 @@
                   onclick={() =>
                     oncopy(
                       pairingSetupHandshake,
-                      "Pairing link copied; clear your clipboard after sharing",
+                      "Pairing link copied. Clear your clipboard after sharing.",
                     )}><Icon name="copy" />Copy my link</button
                 >
                 <button class="primary icon-label" onclick={onresumepairing}
@@ -534,7 +533,7 @@
               <span class="call-live-dot" aria-hidden="true"></span>
               <div class="conversation-notification__copy">
                 <strong>Presentation request</strong>
-                <span>Accept to view or share a private media stream.</span>
+                <span>Accept to view or share screen, camera, or audio.</span>
               </div>
               <div class="conversation-notification__actions">
                 <button
@@ -638,13 +637,27 @@
                   size={24}
                 /></span
               >
-              <strong>{pairingId ? "No messages yet" : "No peer paired"}</strong
+              <strong
+                >{pairingId ? "No messages yet" : "Choose a contact"}</strong
               >
               <span>
                 {pairingId
                   ? "Write a message or attach a file to begin."
-                  : "Pair a trusted device before sending messages or presenting."}
+                  : "Add a trusted contact or open your contacts to start a conversation."}
               </span>
+              {#if !pairingId}
+                <div class="empty-state-actions">
+                  <button class="primary icon-label" onclick={onaddcontact}
+                    ><Icon name="user-plus" />Add contact</button
+                  >
+                  <button
+                    class="icon-label"
+                    onclick={() => {
+                      if (!contactsOpen) ontogglecontacts();
+                    }}><Icon name="user" />View contacts</button
+                  >
+                </div>
+              {/if}
             </div>
           {/if}
 
@@ -723,18 +736,21 @@
         {/if}
       </section>
 
-      <Composer
-        {onsend}
-        {replyingTo}
-        {oncancelreply}
-        {removeFileMetadata}
-        disabled={!peerActionsReady}
-        disabledReason={!pairingId
-          ? "Open Contacts and add a contact before sending."
-          : !peerVerified
-            ? "Open this contact's details and verify it before sending."
-            : "Reconnect to the local service before sending."}
-      />
+      {#if pairingId}
+        <Composer
+          {onsend}
+          {onattach}
+          {replyingTo}
+          {oncancelreply}
+          {removeFileMetadata}
+          disabled={!peerActionsReady}
+          disabledReason={!pairingId
+            ? "Open Contacts and add a contact before sending."
+            : !peerVerified
+              ? "Open this contact's details and verify it before sending."
+              : "Reconnect to the local service before sending."}
+        />
+      {/if}
     </div>
 
     {#if settingsOpen}

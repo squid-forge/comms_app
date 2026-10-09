@@ -86,7 +86,7 @@ async fn send_payload_to_peer_for_pairing(
         }
         if expected_pairing_id.is_some_and(|expected| pairing.pairing_id != expected) {
             return Err(AppError::bad_request(
-                "active peer changed during the file transfer",
+                "active peer changed during the operation",
             ));
         }
         if inner.settings.peer.capsule_addr.is_empty() {

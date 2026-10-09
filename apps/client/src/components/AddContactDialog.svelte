@@ -42,11 +42,12 @@
     error = "";
     try {
       if (!navigator.clipboard?.readText)
-        throw new Error("Clipboard API unavailable");
+        throw new Error("Clipboard access is unavailable.");
       peerLink = (await navigator.clipboard.readText()).trim();
-      if (!peerLink) error = "The clipboard does not contain a pairing link.";
+      if (!peerLink) error = "No pairing link was found on the clipboard.";
     } catch {
-      error = "Clipboard access is unavailable. Paste the link into the field.";
+      error =
+        "Clipboard access is unavailable. Paste the pairing link manually.";
     }
   }
 
@@ -55,7 +56,7 @@
     error = "";
     try {
       await navigator.share({
-        title: "Comms App contact link",
+        title: "Secure Comms contact link",
         text: handshake,
       });
     } catch (shareError) {
@@ -72,7 +73,7 @@
     if (busy || !contactName.trim() || !peerLink.trim()) return;
     if (peerLink.trim() === handshake) {
       error =
-        "That is this app’s own pairing link. Paste the link from the other app.";
+        "This pairing link belongs to your app. Use the link from your contact's app.";
       return;
     }
     busy = true;
@@ -168,9 +169,8 @@
         }}
       >
         <p>
-          Each app must copy its current hidden link and paste the other app’s
-          link. A successful pairing consumes this link and the app immediately
-          creates a different one for the next contact.
+          Exchange pairing links with your contact. Each link can be used once.
+          After pairing, the app creates a new link for your next contact.
         </p>
         <label>
           <span>Contact name</span>
@@ -188,7 +188,7 @@
         <div class="link-box contact-link-box">
           <code
             >{handshake
-              ? "Your secret link is ready · hidden"
+              ? "Your pairing link is ready · hidden"
               : "Generating link…"}</code
           >
           <button
@@ -198,7 +198,7 @@
             onclick={() =>
               oncopy(
                 handshake,
-                "Pairing link copied; clear your clipboard after sharing",
+                "Pairing link copied. Clear your clipboard after sharing.",
               )}><Icon name="copy" />Copy link</button
           >
           {#if shareAvailable}
@@ -211,7 +211,7 @@
           {/if}
         </div>
         <label>
-          <span>Contact’s secret pairing link</span>
+          <span>Contact’s pairing link</span>
           <input
             bind:value={peerLink}
             type="password"
@@ -219,7 +219,7 @@
             autocapitalize="off"
             autocorrect="off"
             spellcheck="false"
-            placeholder="Paste the secret link"
+            placeholder="Paste your contact’s pairing link"
             disabled={busy}
           />
         </label>
@@ -251,8 +251,9 @@
     {:else}
       <div class="contact-dialog-body">
         <p>
-          Compare this case-sensitive code over a separate trusted channel.
-          Skipping keeps messaging locked until you verify from Contacts.
+          Compare the full code, including uppercase and lowercase letters,
+          through a separate trusted channel. Messaging stays locked until you
+          verify the contact.
         </p>
         {#if contactName && contactName !== "Not paired"}
           <p class="contact-name-summary">
@@ -261,7 +262,7 @@
         {/if}
         <div class="setup-link-reminder">
           <div>
-            <strong>Your sharing link is still available</strong>
+            <strong>Your pairing link is still available</strong>
             <span>
               Copy and send it now if you have not already. After this pairing,
               the app has replaced it with a new one for the next contact.
@@ -274,12 +275,12 @@
             onclick={() =>
               oncopy(
                 handshake,
-                "Pairing link copied; clear your clipboard after sharing",
+                "Pairing link copied. Clear your clipboard after sharing.",
               )}><Icon name="copy" />Copy my link</button
           >
         </div>
         <div class="verification-code">
-          <span>Identity match code</span>
+          <span>Identity verification code</span>
           <code>{verificationCode || "Unavailable"}</code>
           <button
             class="icon-label"
@@ -304,7 +305,7 @@
             onclick={verify}
             ><Icon name="shield" />{busy
               ? "Saving…"
-              : "Codes match — verify"}</button
+              : "Verify matching codes"}</button
           >
         </div>
       </div>

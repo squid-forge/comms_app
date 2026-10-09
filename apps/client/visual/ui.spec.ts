@@ -1,23 +1,93 @@
 import { expect, test, type Page } from "@playwright/test";
+import { THEME_OPTIONS, UI_SCALE_OPTIONS } from "../src/lib/appearance";
 
-const themes = [
-  "dark",
-  "light",
-  "midnight",
-  "forest",
-  "aurora",
-  "sand",
-  "sunrise",
-];
-const scales = [
-  "smallest",
-  "compact",
-  "comfortable",
-  "large",
-  "extra-large",
-  "very-large",
-  "maximum",
-];
+const themes = THEME_OPTIONS.map((option) => option.value).filter(
+  (theme) => theme !== "system",
+);
+const scales = UI_SCALE_OPTIONS.map((option) => option.value);
+
+test("icon-only controls stay centered at desktop and mobile text sizes", async ({
+  page,
+}) => {
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const scale of ["compact", "maximum"]) {
+      await page.goto(`/visual/ui-preview.html?scale=${scale}`);
+      const controls = page.locator(
+        ".icon-button:visible, .composer-send:visible, .attach-button:visible, .voice-button:visible",
+      );
+      await expect(
+        page.getByRole("textbox", { name: "Message", exact: true }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Preview release-preview.png" })
+        .click();
+      await expect(
+        page
+          .locator(".viewer-panel")
+          .getByRole("button", { name: "Close preview" }),
+      ).toBeVisible();
+      expect(await controls.count()).toBeGreaterThanOrEqual(3);
+      for (const control of await controls.all()) {
+        const button = await control.boundingBox();
+        const icon = await control.locator("svg.ui-icon").boundingBox();
+        expect(icon).not.toBeNull();
+        expect(
+          Math.abs(button!.x + button!.width / 2 - icon!.x - icon!.width / 2),
+        ).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(button!.y + button!.height / 2 - icon!.y - icon!.height / 2),
+        ).toBeLessThanOrEqual(1);
+      }
+    }
+  }
+});
+
+test("unpaired guidance and contact actions stay centered on a narrow screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/visual/ui-preview.html?unpaired=1");
+  const guidance = page.locator(".empty-state");
+  await expect(guidance.getByText("Choose a contact")).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Message", exact: true }),
+  ).toHaveCount(0);
+  const body = await page.locator(".messages").boundingBox();
+  const box = await guidance.boundingBox();
+  expect(
+    Math.abs(box!.y + box!.height / 2 - (body!.y + body!.height / 2)),
+  ).toBeLessThan(35);
+  await expect(
+    guidance.getByRole("button", { name: "Add contact", exact: true }),
+  ).toBeVisible();
+  await guidance
+    .getByRole("button", { name: "View contacts", exact: true })
+    .click();
+  await expect(page.locator("#contacts-sidebar")).toBeVisible();
+});
+
+test("message text has enough line height with large text and a keyboard-sized viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 360 });
+  await page.goto("/visual/ui-preview.html?scale=maximum");
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("A message");
+  const metrics = await input.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      height: node.clientHeight,
+      required:
+        parseFloat(style.lineHeight) +
+        parseFloat(style.paddingTop) +
+        parseFloat(style.paddingBottom),
+      bottom: node.getBoundingClientRect().bottom,
+    };
+  });
+  expect(metrics.height).toBeGreaterThanOrEqual(Math.floor(metrics.required));
+  expect(metrics.bottom).toBeLessThanOrEqual(360);
+});
 
 async function expectNoHorizontalOverflow(page: Page) {
   await expect(page.locator("body")).toHaveCSS("margin", "0px");
@@ -236,7 +306,36 @@ test("mobile settings remain above the backdrop and every group expands", async 
     hasText: "Color and scale",
   });
   await appearance.click();
-  await expect(drawer.getByRole("button", { name: /^Default/ })).toBeVisible();
+  await expect(
+    drawer.getByRole("slider", { name: "Interface size" }),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+test("appearance slider supports keyboard sizing and the expanded palette", async ({
+  page,
+}) => {
+  await page.goto("/visual/ui-preview.html?panel=settings");
+  const drawer = page.locator("#settings-sidebar");
+  await drawer
+    .locator("summary")
+    .filter({ hasText: "Color and scale" })
+    .click();
+  const slider = drawer.getByRole("slider", { name: "Interface size" });
+  const shell = page.locator(".app-shell");
+  await slider.focus();
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Large, 125%");
+  await expect(shell).toHaveAttribute("data-ui-scale", "large");
+  await slider.press("Home");
+  await expect(shell).toHaveAttribute("data-ui-scale", "smallest");
+  await slider.press("End");
+  await expect(shell).toHaveAttribute("data-ui-scale", "maximum");
+  await slider.press("Home");
+  await drawer.getByRole("button", { name: "Green highlights" }).click();
+  await expect(shell).toHaveAttribute("data-accent", "green");
+  await drawer.getByRole("button", { name: /^Ocean/ }).click();
+  await expect(shell).toHaveAttribute("data-theme", "ocean");
   await expectNoHorizontalOverflow(page);
 });
 
@@ -329,7 +428,7 @@ test("all UI sizes reflow at 320 CSS pixels and preserve touch targets", async (
     for (const name of [
       "Open contacts",
       "Open settings",
-      "Start a private stream",
+      "Send presentation request",
     ]) {
       const box = await page.getByRole("button", { name }).boundingBox();
       expect(box?.height, `${scale}: ${name}`).toBeGreaterThanOrEqual(44);
@@ -359,7 +458,7 @@ test("image previews stay uncovered and stream controls remain compact", async (
   const panel = page.getByLabel("Presentation controls");
   await expect(panel).toBeVisible();
   await expect(
-    panel.getByRole("button", { name: "Start stream" }),
+    panel.getByRole("button", { name: "Start sharing" }),
   ).toBeVisible();
   await expect(panel.getByLabel("Stream quality")).toBeVisible();
   await expect(panel.getByLabel("Live caption")).toHaveCount(0);
@@ -379,7 +478,7 @@ test("presentation previews stay inside the stage without hidden layers", async 
 
   const localStage = page.locator(".call-stage");
   const incoming = page.getByLabel("Incoming presentation stream");
-  const localPreview = page.getByLabel("Your presentation preview");
+  const localPreview = page.getByLabel("Your sharing preview");
   await expect(localStage).toBeVisible();
   await expect(incoming).toBeHidden();
   await expect(localPreview).toBeVisible();
@@ -402,7 +501,7 @@ test("presentation previews stay inside the stage without hidden layers", async 
   await page.goto("/visual/ui-preview.html?stream=1&preview=both");
   const sharedStage = page.locator(".call-stage");
   const sharedIncoming = page.getByLabel("Incoming presentation stream");
-  const thumbnail = page.getByLabel("Your presentation preview");
+  const thumbnail = page.getByLabel("Your sharing preview");
   await expect(sharedIncoming).toBeVisible();
   await expect(thumbnail).toBeVisible();
   const inactiveFrames = page.locator(".call-stage .screen-frame");

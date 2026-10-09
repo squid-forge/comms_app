@@ -21,7 +21,7 @@ describe("SettingsSidebar privacy and diagnostics", () => {
       onfileprivacychange,
       oncopylogs,
       localStatusOk: true,
-      localStatusLabel: "Local service connected",
+      localStatusLabel: "App connected",
       localServiceState: "connected",
       entries: [
         {
@@ -29,8 +29,9 @@ describe("SettingsSidebar privacy and diagnostics", () => {
           timestamp: "2026-08-16T12:00:00Z",
           level: "info",
           area: "files",
-          message: "Attachment privacy preparation completed",
-          detail: "Tool: Built-in PNG chunk cleaner · removed 2 items.",
+          message: "Attachment privacy check complete",
+          detail:
+            "Removed metadata: text, EXIF.\nRemoved: 2 items (32 B).\nTool: Built-in PNG chunk cleaner.",
         },
       ],
     });
@@ -41,15 +42,24 @@ describe("SettingsSidebar privacy and diagnostics", () => {
       "Color and scale",
       "Data and conversation",
       "Software events",
-      "Comms App Alpha",
+      "Secure Comms",
     ]) {
       expect(view.getAllByText(section).length).toBeGreaterThan(0);
     }
-    expect(view.getByText("Private preferences for this device")).toBeTruthy();
+    expect(view.getByText("Preferences for this device")).toBeTruthy();
     expect(
-      view.getByRole("status", { name: "Local service connected" }).textContent,
+      view.getByRole("status", { name: "App connected" }).textContent,
     ).toContain("Ready");
 
+    expect(
+      [...view.container.querySelectorAll("details")].every(
+        (section) => !section.open,
+      ),
+    ).toBe(true);
+    const privacy = view.getByText("Data and conversation").closest("details")!;
+    privacy.open = true;
+    const logs = view.getByText("Software events").closest("details")!;
+    logs.open = true;
     const preference = view.getByRole("checkbox", {
       name: /Remove metadata before sharing files/u,
     });
@@ -58,9 +68,17 @@ describe("SettingsSidebar privacy and diagnostics", () => {
     expect((preference as HTMLInputElement).checked).toBe(false);
     expect(onfileprivacychange).toHaveBeenCalledTimes(1);
     expect(view.getByText(/Built-in PNG chunk cleaner/u)).toBeTruthy();
+    expect(view.getByText(/Removed metadata: text, EXIF\./u)).toBeTruthy();
 
     await fireEvent.click(view.getByRole("button", { name: "Copy logs" }));
     expect(oncopylogs).toHaveBeenCalledTimes(1);
     expect(view.queryByText(/Download report/u)).toBeNull();
+    view.unmount();
+    const reopened = render(SettingsSidebar);
+    expect(
+      [...reopened.container.querySelectorAll("details")].every(
+        (section) => !section.open,
+      ),
+    ).toBe(true);
   });
 });

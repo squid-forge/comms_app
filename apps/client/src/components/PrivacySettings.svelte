@@ -31,20 +31,20 @@
     <span>
       <strong>Remove metadata before sharing files</strong>
       <small>
-        Supported images are cleaned before sending. Names, MIME types, and
-        local timestamps are still normalized.
+        Removes metadata from supported images before sending. File names,
+        types, and modification times are always normalized.
       </small>
     </span>
   </label>
   <p class:privacy-warning={!removeFileMetadata} class="privacy-status">
     {removeFileMetadata
-      ? "Cleaning results appear in redacted diagnostics. Unsupported formats require confirmation."
+      ? "See metadata removal results in Software events. Unsupported formats require confirmation."
       : "Shared files may retain location, author, device, or editing details."}
   </p>
   <h3>Clear this conversation</h3>
   <p class="settings-help">
-    Removes app-owned messages, metadata, and cached files. Exported files stay
-    in their chosen folder.
+    Removes messages, metadata, and cached files from the app. Exported files
+    stay in their save folder.
   </p>
   <div class="data-actions">
     <button
@@ -53,17 +53,18 @@
       onclick={onclearlocal}
     >
       <Icon name="trash" />{clearBusy === "local"
-        ? "Clearing local cache…"
-        : "Clear local cache"}
+        ? "Clearing data…"
+        : "Clear data on this device"}
     </button>
-    <small>Keeps the contact, verification, and current session.</small>
+    <small>Keeps the contact, identity verification, and current session.</small
+    >
     <button
       class="danger-button icon-label"
       disabled={!canClearBoth || Boolean(clearBusy) || unpairBusy}
       onclick={onclearboth}
     >
       <Icon name="trash" />{clearBusy === "both"
-        ? "Clearing both devices…"
+        ? "Clearing data on both devices…"
         : "Clear data on both devices"}
     </button>
     <small>Requires the verified contact to be online.</small>
@@ -73,10 +74,10 @@
       onclick={onclearkeys}
     >
       <Icon name="unlink" />{unpairBusy
-        ? "Clearing peer session…"
-        : "Clear peer keys and session"}
+        ? "Removing contact keys…"
+        : "Remove contact keys and session"}
     </button>
-    <small>Revokes this device's retained relationship with the contact.</small>
+    <small>Removes this device’s saved connection to the contact.</small>
   </div>
 </SettingsGroup>
 

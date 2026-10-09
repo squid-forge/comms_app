@@ -34,14 +34,20 @@
   badgeLabel={`${issueCount} warning or error log entries`}
 >
   <p class="settings-help">
-    In-memory events exclude message text, file contents, pairing links, and
-    credentials. Copied reports are structured and redacted.
+    Attachment checks show the metadata types removed and the file details
+    normalized, without recording their original values.
+  </p>
+  <p class="settings-help">
+    Logs are kept in memory and exclude message text, file contents, pairing
+    links, and credentials. Copied reports omit sensitive details.
   </p>
   <div class="log-list" aria-live="polite">
     {#if entries.length === 0}
       <div class="sidebar-empty">
         <strong>No entries yet</strong>
-        <span>Connection and software events will appear here.</span>
+        <span
+          >Connection, attachment, and software events will appear here.</span
+        >
       </div>
     {/if}
     {#each entries.slice(0, 60) as entry (entry.id)}

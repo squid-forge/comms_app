@@ -82,7 +82,7 @@ describe("independent file pause actions", () => {
     pending.reject(new Error("local pause failed"));
     await pausing;
     expect(file.pauseReasons).toEqual(["receiver"]);
-    expect(file.status).toBe("Paused by peer");
+    expect(file.status).toBe("Paused by your contact");
   });
 
   it("keeps a pending incoming pause attached through a refresh", async () => {
@@ -153,6 +153,6 @@ describe("independent file pause actions", () => {
     await resuming;
     expect(resume).toHaveBeenCalledWith("file-a", ["sender", "error"]);
     expect(file.pauseReasons).toEqual(["receiver"]);
-    expect(file.status).toBe("Paused by peer");
+    expect(file.status).toBe("Paused by your contact");
   });
 });

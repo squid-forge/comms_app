@@ -16,7 +16,7 @@ const cargoManifest = await readFile(
 );
 const cargoLock = await readFile(join(repositoryRoot, "Cargo.lock"), "utf8");
 const clientSync = await readFile(
-  join(clientRoot, "src/islands/appSync.svelte.ts"),
+  join(clientRoot, "src/islands/stateSyncController.svelte.ts"),
   "utf8",
 );
 const clientMain = await readFile(join(clientRoot, "src/main.ts"), "utf8");
@@ -41,6 +41,19 @@ const tauriBuild = await readFile(
 );
 const tauriLib = await readFile(
   join(clientRoot, "src-tauri/src/lib.rs"),
+  "utf8",
+);
+const androidRoot = join(clientRoot, "src-tauri/gen/android/app/src/main");
+const androidManifest = await readFile(
+  join(androidRoot, "AndroidManifest.xml"),
+  "utf8",
+);
+const androidActivity = await readFile(
+  join(androidRoot, "java/app/securecomms/client/MainActivity.kt"),
+  "utf8",
+);
+const androidMessaging = await readFile(
+  join(androidRoot, "java/app/securecomms/client/MessagingService.kt"),
   "utf8",
 );
 const tauriNavigation = await readFile(
@@ -131,6 +144,55 @@ const prohibitedResolvedCargo = [...cargoLock.matchAll(/^name = "([^"]+)"$/gmu)]
   .filter((name) => prohibitedDependency.test(name));
 
 const assertions = [
+  [
+    tauriLib.includes(".on_permission_request(") &&
+      tauriNavigation.includes("PermissionResponse::Deny") &&
+      tauriNavigation.includes("PermissionResponse::Default") &&
+      tauriNavigation.includes(
+        "PermissionKind::Camera | PermissionKind::Microphone | PermissionKind::DisplayCapture",
+      ) &&
+      sameDirective(tauriCsp.get("frame-src"), ["'none'"]) &&
+      sameDirective(runtimeCsp.get("frame-src"), ["'none'"]),
+    "WebView capabilities must retain OS consent for capture and deny unrelated access; embedded frames must be blocked",
+  ],
+  [
+    androidActivity.includes("pendingNotificationRequest?.cancelled = true") &&
+      androidActivity.includes("pendingDirectoryRequest?.cancelled = true") &&
+      androidActivity.includes("permissionRequestCurrent(pending)") &&
+      androidActivity.includes("pageOrigin == trustedBackendOrigin") &&
+      androidActivity.includes(
+        "SystemClock.elapsedRealtime() < pending.expiresAt",
+      ) &&
+      androidActivity.includes("generation != backgroundGeneration"),
+    "deferred permission results require cancellation, expiry and origin checks; superseded background starts must stop polling",
+  ],
+  [
+    /<service[^>]*android:name="\.MessagingService"[^>]*android:exported="false"[^>]*android:foregroundServiceType="specialUse"/su.test(
+      androidManifest,
+    ) &&
+      androidManifest.includes("PROPERTY_SPECIAL_USE_FGS_SUBTYPE") &&
+      !androidManifest.includes("BOOT_COMPLETED") &&
+      androidMessaging.includes("return START_NOT_STICKY") &&
+      androidMessaging.includes("PendingIntent.FLAG_IMMUTABLE") &&
+      androidMessaging.includes("val stopped = shutdownBackend()"),
+    "background messaging must remain user-started, private, non-sticky, and explicitly stoppable with an immutable notification action",
+  ],
+  [
+    androidActivity.includes(
+      "if (!bridgeAlive || webView !== currentWebView || !isMainFrame || message.type != WebMessageCompat.TYPE_STRING) return",
+    ) &&
+      androidActivity.includes("originFromUri(sourceOrigin) != trusted") &&
+      androidActivity.indexOf("val trusted = trustedBackendOrigin") <
+        androidActivity.indexOf('"setBackgroundMessaging" ->') &&
+      androidActivity.includes(
+        '!activityVisible || request.opt("enabled") !is Boolean',
+      ) &&
+      androidActivity.includes("ActivityResultContracts.RequestPermission()") &&
+      androidActivity.includes(
+        "notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)",
+      ),
+    "background controls require the trusted main-frame backend origin, a visible activity, typed input, and on-demand notification permission",
+  ],
   [
     ["anyhow", "secure-comms-backend", "serde", "sha2", "tauri"].every(
       (dependency) =>
@@ -223,9 +285,7 @@ const assertions = [
   [
     sameSet(declaredTauriCommands, new Set(tauriAppCommands)) &&
       sameSet(configuredTauriPermissions, tauriAppPermissions) &&
-      tauriLib.includes(
-        ".plugin(platform::navigation::plugin(backend.clone()))",
-      ) &&
+      tauriLib.includes(".plugin(platform::navigation::plugin(") &&
       tauriNavigation.includes("same_origin(url, &backend)"),
     "remote app commands require a generated least-privilege ACL and exact runtime backend-origin navigation guard",
   ],

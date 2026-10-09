@@ -2,6 +2,7 @@
   import type { PlatformInfo } from "../lib/types";
   import Icon from "./Icon.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
+  import BackgroundMessagingSettings from "./BackgroundMessagingSettings.svelte";
 
   export let statusOk = false;
   export let statusLabel = "";
@@ -26,6 +27,7 @@
     <span>Storage</span><strong>{storageLabel}</strong>
   </div>
   {#if platform?.storage?.directoryScoped}
+    <BackgroundMessagingSettings />
     <div class="status-row">
       <span>Android folder</span>
       <strong>

@@ -48,7 +48,7 @@ export function replyPreview(
   const text = sanitizeFreeText(raw, 140).replaceAll(/\s+/g, " ").trim();
   return {
     messageId: message.messageId,
-    author: sanitizeDisplayName(message.fromDisplayName) || "Peer",
+    author: sanitizeDisplayName(message.fromDisplayName) || "Contact",
     text: truncate(text || "Message", 140),
     available: true,
   };

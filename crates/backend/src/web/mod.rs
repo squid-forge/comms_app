@@ -1,6 +1,7 @@
 //! HTTP web layer: authenticated SPA shell, JSON API handlers, and static files.
 
 pub(crate) mod app;
+pub(crate) mod binary_files;
 pub(crate) mod contacts;
 pub(crate) mod files;
 pub(crate) mod handlers;

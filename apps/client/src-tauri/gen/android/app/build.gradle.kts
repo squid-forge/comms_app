@@ -31,6 +31,7 @@ if (releaseSigningValues.any { !it.isNullOrBlank() } && !hasReleaseSigning) {
 
 android {
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
     buildToolsVersion = providers.environmentVariable("COMMS_APP_ANDROID_BUILD_TOOLS_VERSION")
         .getOrElse("36.0.0")
     namespace = "app.securecomms.client"

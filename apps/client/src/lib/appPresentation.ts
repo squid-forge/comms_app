@@ -6,12 +6,12 @@ export function localServiceStatus(
   service: LocalServiceState,
   socket: SocketState,
 ): string {
-  if (service === "starting") return "Starting local service…";
-  if (service === "unauthorized") return "Session needs reopening";
-  if (service === "disconnected") return "Local service unavailable";
-  if (service === "degraded") return "Local service degraded";
+  if (service === "starting") return "Starting Secure Comms…";
+  if (service === "unauthorized") return "Session unavailable · reconnect";
+  if (service === "disconnected") return "App connection unavailable";
+  if (service === "degraded") return "App connection interrupted";
   return socket === "connected"
-    ? "Local service connected"
+    ? "App connected"
     : "Live updates reconnecting…";
 }
 
@@ -21,7 +21,9 @@ export function peerConnectionStatus(
   peerCapabilities?: string[] | null,
 ): string {
   if (!pairingId) return "Not paired";
-  const base = verified ? "Peer identity verified" : "Paired · verify identity";
+  const base = verified
+    ? "Contact identity verified"
+    : "Paired · verify identity";
   // A known advertisement that lacks status queries marks a peer running a
   // protocol generation behind this app; background transfer recovery falls
   // back to redelivery until they update.
@@ -33,13 +35,13 @@ export function peerConnectionStatus(
 
 export function storageStatus(mode: string | undefined): string {
   return mode === "permanentGpg"
-    ? "Encrypted permanent storage"
+    ? "Encrypted saved storage"
     : "Temporary storage";
 }
 
 const CALL_STATUS: Readonly<Record<string, string>> = {
   idle: "Idle",
-  inviting: "Inviting peer…",
+  inviting: "Inviting your contact…",
   incoming: "Presentation request",
   connected: "Ready to present",
   streaming: "Streaming",

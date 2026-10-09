@@ -35,6 +35,40 @@ describe("file reconciliation scheduling", () => {
     vi.restoreAllMocks();
   });
 
+  it("logs removed attachment metadata categories without exposing their values", async () => {
+    const app = new AppRuntime();
+    const bytes = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe1, 0, 6, 69, 88, 73, 70, 0xff, 0xfe, 0, 5, 71, 80,
+      83, 0xff, 0xda, 0, 2, 17, 0xff, 0xd9,
+    ]);
+    const file = new File([bytes], "private-location.jpg", {
+      type: "image/jpeg",
+    });
+    Object.defineProperty(file, "arrayBuffer", {
+      value: () => Promise.resolve(bytes.slice().buffer),
+    });
+    vi.spyOn(file, "slice").mockImplementation(
+      (start = 0, end = bytes.length) =>
+        ({
+          arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer),
+        }) as Blob,
+    );
+    await app.messageActions.inspectAttachment(file);
+    await app.messageActions.inspectAttachment(file);
+    const entries = app.uiLogs.filter(
+      (entry) => entry.message === "Attachment privacy check complete",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.detail).toContain("Removed metadata: EXIF, comment.");
+    expect(entries[0]?.detail).toContain("Removed: 2 items (15 B).");
+    expect(entries[0]?.detail).not.toContain("GPS");
+    expect(entries[0]?.detail).not.toContain(file.name);
+    expect(app.transfers).toHaveLength(0);
+    app.removeFileMetadata = false;
+    await app.messageActions.inspectAttachment(file);
+    expect(app.uiLogs[0]?.detail).toContain("left unchanged by preference");
+  });
+
   it("updates the rendered sender object after allocation and acknowledgement", async () => {
     let report!: (progress: FileSendProgress) => void;
     let finish!: (result: FileSendResult) => void;
@@ -47,13 +81,16 @@ describe("file reconciliation scheduling", () => {
       },
     );
     const app = new AppRuntime();
-    const item = app.fileTransfers.start(
+    const item = app.transferActions.fileTransfers.start(
       new File(["fastboot"], "fastboot"),
       "",
       "preserved",
       {},
     );
-    app.transfers = app.capTransferList([...app.transfers, item]);
+    app.transfers = app.transferActions.capTransferList([
+      ...app.transfers,
+      item,
+    ]);
     const displayed = app.transfers[0]!;
     expect(displayed.status).toBe("Preparing…");
     expect(displayed.totalChunks).toBe(1);
@@ -100,7 +137,7 @@ describe("file reconciliation scheduling", () => {
     expect(displayed.receivedChunks).toBe(4);
     expect(displayed.status).toBe("Sending 5–6 of 8…");
     await tick();
-    expect(view.getByText("50% acknowledged by peer")).toBeTruthy();
+    expect(view.getByText("50% confirmed by contact")).toBeTruthy();
     expect(view.getByText("4 of 8 chunks")).toBeTruthy();
     expect(view.queryByText("Preparing…")).toBeNull();
     finish({
@@ -120,8 +157,10 @@ describe("file reconciliation scheduling", () => {
   it("polls when the only unfinished transfer is outgoing", async () => {
     const app = new AppRuntime();
     app.transfers = [outgoing()];
-    const refresh = vi.spyOn(app, "refreshFiles").mockResolvedValue();
-    app.scheduleFileRefresh();
+    const refresh = vi
+      .spyOn(app.transferActions, "refreshFiles")
+      .mockResolvedValue();
+    app.transferActions.scheduleFileRefresh();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(refresh).toHaveBeenCalledTimes(1);
     app.transfers[0]!.complete = true;
@@ -135,17 +174,19 @@ describe("file reconciliation scheduling", () => {
       resumes: [],
       outgoingResumes: [outgoing({ stagedChunks: 1 })],
     });
-    await app.refreshFiles();
+    await app.transferActions.refreshFiles();
     expect(app.fileTimer).not.toBe(0);
   });
 
   it("keeps hidden tabs quiet and resumes polling when visible", async () => {
     const app = new AppRuntime();
     app.transfers = [outgoing()];
-    const refresh = vi.spyOn(app, "refreshFiles").mockResolvedValue();
+    const refresh = vi
+      .spyOn(app.transferActions, "refreshFiles")
+      .mockResolvedValue();
     const visibility = vi.spyOn(document, "visibilityState", "get");
     visibility.mockReturnValue("hidden");
-    app.scheduleFileRefresh();
+    app.transferActions.scheduleFileRefresh();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(refresh).not.toHaveBeenCalled();
     visibility.mockReturnValue("visible");
@@ -157,7 +198,7 @@ describe("file reconciliation scheduling", () => {
     const app = new AppRuntime();
     app.transfers = [outgoing({ status: "Sending 2 of 2…" })];
     const live = app.transfers[0]!;
-    app.handleClientEvent({
+    app.sync.handleClientEvent({
       type: "file_transfer",
       pairingId: "",
       direction: "incoming",
@@ -192,11 +233,28 @@ describe("file reconciliation scheduling", () => {
   it("does not schedule completed, removed, or stopped work", () => {
     const app = new AppRuntime();
     app.transfers = [outgoing({ complete: true }), outgoing({ removed: true })];
-    app.scheduleFileRefresh();
+    app.transferActions.scheduleFileRefresh();
     expect(app.fileTimer).toBe(0);
     app.transfers = [outgoing()];
     app.stopped = true;
-    app.scheduleFileRefresh();
+    app.transferActions.scheduleFileRefresh();
     expect(app.fileTimer).toBe(0);
+  });
+
+  it("discards a pending transfer snapshot after teardown without restarting polling", async () => {
+    const app = new AppRuntime();
+    let finish!: (value: Awaited<ReturnType<typeof api.fileResume>>) => void;
+    vi.spyOn(api, "fileResume").mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const refreshing = app.transferActions.refreshFiles();
+    app.sync.destroy();
+    finish({ resumes: [], outgoingResumes: [outgoing()] });
+    await refreshing;
+    expect(app.transfers).toEqual([]);
+    expect(app.fileTimer).toBe(0);
+    expect(app.fileRefreshPending).toBe(false);
   });
 });

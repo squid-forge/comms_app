@@ -167,57 +167,14 @@ pub(crate) fn secure_commit_file_atomic(temporary: &FsPath, path: &FsPath) -> io
             "temporary file must be beside its destination",
         ));
     }
-    let file_name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("secure-state");
-    replace_file(temporary, path, parent, file_name)?;
+    // Replace the existing destination directly on Unix and Windows. Moving
+    // it aside first creates a crash window that hides an encrypted profile.
+    std::fs::rename(temporary, path)?;
     secure_file_permissions(path)?;
     if let Ok(directory) = std::fs::File::open(parent) {
         let _ = directory.sync_all();
     }
     Ok(())
-}
-
-#[cfg(not(windows))]
-fn replace_file(
-    temporary: &FsPath,
-    path: &FsPath,
-    _parent: &FsPath,
-    _file_name: &str,
-) -> io::Result<()> {
-    std::fs::rename(temporary, path)
-}
-
-#[cfg(windows)]
-fn replace_file(
-    temporary: &FsPath,
-    path: &FsPath,
-    parent: &FsPath,
-    file_name: &str,
-) -> io::Result<()> {
-    let backup = parent.join(format!(".{file_name}.backup"));
-    if backup.exists() {
-        std::fs::remove_file(&backup)?;
-    }
-    let had_previous = path.exists();
-    if had_previous {
-        std::fs::rename(path, &backup)?;
-    }
-    match std::fs::rename(temporary, path) {
-        Ok(()) => {
-            if had_previous {
-                std::fs::remove_file(backup)?;
-            }
-            Ok(())
-        }
-        Err(error) => {
-            if had_previous {
-                let _ = std::fs::rename(backup, path);
-            }
-            Err(error)
-        }
-    }
 }
 
 #[cfg(unix)]
@@ -332,6 +289,25 @@ pub(crate) fn server_urls(bind_addr: SocketAddr) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atomic_commit_replaces_existing_state_and_preserves_it_on_failure() {
+        let root = std::env::temp_dir().join(random_id("atomic-replace-test"));
+        secure_create_dir_all(&root).unwrap();
+        let state = root.join("state.bin");
+        let temporary = root.join("state.tmp");
+        secure_write_file(&state, b"previous encrypted state").unwrap();
+        secure_write_file(&temporary, b"next encrypted state").unwrap();
+        secure_commit_file_atomic(&temporary, &state).unwrap();
+        assert_eq!(std::fs::read(&state).unwrap(), b"next encrypted state");
+        assert!(!temporary.exists());
+        assert!(secure_commit_file_atomic(&temporary, &state).is_err());
+        assert_eq!(std::fs::read(&state).unwrap(), b"next encrypted state");
+        let foreign_temporary = root.join("elsewhere/state.tmp");
+        assert!(secure_commit_file_atomic(&foreign_temporary, &state).is_err());
+        assert_eq!(std::fs::read(&state).unwrap(), b"next encrypted state");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[cfg(unix)]
     #[test]

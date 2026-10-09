@@ -11,10 +11,9 @@
 <SettingsGroup
   eyebrow="Profile"
   title="Your identity"
-  description={name.trim() || "Set the name contacts see"}
+  description={name.trim() || "Choose the name your contacts see"}
   icon="user"
   tone="profile"
-  open
 >
   <form
     class="sidebar-form"
@@ -28,7 +27,7 @@
       <input
         bind:value={name}
         maxlength="80"
-        placeholder="Enter the name others will see"
+        placeholder="Your display name"
         autocomplete="name"
         disabled={busy || !connected}
       />

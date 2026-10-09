@@ -12,8 +12,8 @@
   import { AppRuntime } from "./islands/appRuntime.svelte.js";
 
   const app = new AppRuntime();
-  onMount(app.mount);
-  onDestroy(app.destroy);
+  onMount(app.sync.mount);
+  onDestroy(app.sync.destroy);
 </script>
 
 <div
@@ -43,7 +43,7 @@
         <button
           class="icon-label"
           disabled={app.syncBusy}
-          onclick={() => app.run(app.retryConnection)}
+          onclick={() => app.run(app.sync.retryConnection)}
           ><Icon name="refresh" />{app.syncBusy
             ? "Retrying…"
             : "Retry connection"}</button
@@ -97,41 +97,54 @@
     pairingSetupName={app.pairingSetup.contactName}
     pairingSetupStep={app.pairingSetup.step}
     pairingSetupHandshake={app.pairingSetup.handshake}
-    ontogglecontacts={app.toggleContacts}
-    ontogglesettings={app.toggleSettings}
-    onclosepanels={app.closeSidebars}
+    ontogglecontacts={app.presentation.toggleContacts}
+    ontogglesettings={app.presentation.toggleSettings}
+    onclosepanels={app.presentation.closeSidebars}
     ondismissnotice={() => (app.notice = null)}
-    onaddcontact={() => app.openAddContact()}
-    onresumepairing={() => app.openAddContact(app.pairingSetup.step)}
-    onselectcontact={app.selectContact}
-    onremovecontact={app.removeContact}
+    onaddcontact={() => app.contactActions.openAddContact()}
+    onresumepairing={() =>
+      app.contactActions.openAddContact(app.pairingSetup.step)}
+    onselectcontact={app.contactActions.selectContact}
+    onremovecontact={app.contactActions.removeContact}
     onclearlogs={() => (app.uiLogs = [])}
-    oncopylogs={app.copyFeedbackReport}
-    onsaveidentity={app.saveIdentity}
-    onchoosedirectory={() => app.run(app.chooseAndroidSaveDirectory)}
-    oncleardirectory={() => app.run(app.clearAndroidSaveDirectory)}
-    onappearancechange={app.saveAppearance}
-    onfileprivacychange={app.saveFilePrivacy}
-    onclearlocalchat={() => app.clearConversation("local")}
-    onclearbothchat={() => app.clearConversation("both")}
-    onclearkeys={app.unpairPeer}
-    onsaveconversation={app.saveConversation}
-    onstartcall={app.startCall}
-    onready={app.ready}
+    oncopylogs={app.platformActions.copyFeedbackReport}
+    onsaveidentity={app.contactActions.saveIdentity}
+    onchoosedirectory={() =>
+      app.run(app.platformActions.chooseAndroidSaveDirectory)}
+    oncleardirectory={() =>
+      app.run(app.platformActions.clearAndroidSaveDirectory)}
+    onappearancechange={app.presentation.saveAppearance}
+    onfileprivacychange={app.presentation.saveFilePrivacy}
+    onclearlocalchat={() => app.messageActions.clearConversation("local")}
+    onclearbothchat={() => app.messageActions.clearConversation("both")}
+    onclearkeys={app.contactActions.unpairPeer}
+    onsaveconversation={app.messageActions.saveConversation}
+    onstartcall={app.mediaActions.startCall}
+    onready={app.mediaActions.ready}
     onaccept={() =>
       app.run(async () =>
-        app.ensureMedia()?.accept(app.mediaState.incoming?.sessionId),
+        app.mediaActions
+          .ensureMedia()
+          ?.accept(app.mediaState.incoming?.sessionId),
       )}
     onreject={() =>
       app.run(async () =>
-        app.ensureMedia()?.decline(app.mediaState.incoming?.sessionId),
+        app.mediaActions
+          .ensureMedia()
+          ?.decline(app.mediaState.incoming?.sessionId),
       )}
-    onhangup={() => app.run(async () => app.ensureMedia()?.hangup())}
+    onhangup={() =>
+      app.run(async () => app.mediaActions.ensureMedia()?.hangup())}
     onshare={(options: ShareOptions) =>
-      app.run(async () => app.ensureMedia()?.startCapture(options))}
-    onstopshare={() => app.run(async () => app.ensureMedia()?.stopStreaming())}
+      app.run(async () =>
+        app.mediaActions.ensureMedia()?.startCapture(options),
+      )}
+    onstopshare={() =>
+      app.run(async () => app.mediaActions.ensureMedia()?.stopStreaming())}
     onqualitychange={(quality: string) =>
-      app.run(async () => app.ensureMedia()?.updateQuality(quality))}
+      app.run(async () =>
+        app.mediaActions.ensureMedia()?.updateQuality(quality),
+      )}
     onopenpermissions={() =>
       app.run(async () => {
         if (await openAndroidApplicationSettings())
@@ -139,23 +152,24 @@
             "Allow camera and microphone access, then return and start the stream again.",
           );
       })}
-    onretry={() => app.run(app.retryConnection)}
-    onview={app.openMediaViewer}
-    oncopy={app.copyText}
-    onsavefile={app.openSaveFile}
+    onretry={() => app.run(app.sync.retryConnection)}
+    onview={app.transferActions.openMediaViewer}
+    oncopy={app.platformActions.copyText}
+    onsavefile={app.transferActions.openSaveFile}
     onremovefile={(id: string) =>
-      app.run(async () => app.removeIncomingTransfer(id))}
+      app.run(async () => app.transferActions.removeIncomingTransfer(id))}
     onpausefile={(transfer: Transfer, paused: boolean) =>
-      app.fileTransfers.togglePause(
+      app.transferActions.fileTransfers.togglePause(
         transferSync.canonicalTransferForAction(app.transfers, transfer),
         paused,
       )}
-    ondeletemessage={app.deleteMessage}
-    ondeletefile={app.deleteFileForBoth}
-    onattachnote={app.attachFileNote}
-    onreply={app.beginReply}
-    onjumptoreply={app.jumpToReply}
-    onsend={app.send}
+    ondeletemessage={app.messageActions.deleteMessage}
+    ondeletefile={app.transferActions.deleteFileForBoth}
+    onattachnote={app.transferActions.attachFileNote}
+    onreply={app.messageActions.beginReply}
+    onjumptoreply={app.messageActions.jumpToReply}
+    onsend={app.messageActions.send}
+    onattach={app.messageActions.inspectAttachment}
     oncancelreply={() => (app.replyingTo = null)}
   />
 
@@ -166,12 +180,12 @@
       verificationCode={app.peerVerificationCode}
       bind:contactName={app.pairingSetup.contactName}
       bind:peerLink={app.pairingSetup.peerLink}
-      onpair={app.pairContact}
-      onverify={app.markPeerVerified}
-      onfinish={app.finishAddContact}
-      onclose={app.closeAddContact}
-      ondiscard={app.discardAddContact}
-      oncopy={app.copyText}
+      onpair={app.contactActions.pairContact}
+      onverify={app.contactActions.markPeerVerified}
+      onfinish={app.contactActions.finishAddContact}
+      onclose={app.contactActions.closeAddContact}
+      ondiscard={app.contactActions.discardAddContact}
+      oncopy={app.platformActions.copyText}
     />
   {/if}
 
@@ -184,7 +198,7 @@
           : "an Android directory chosen on save"
         : "the browser download location"}
       initialFingerprint={app.context?.settings.storage.gpgRecipient || ""}
-      onconfirm={app.confirmFileSave}
+      onconfirm={app.transferActions.confirmFileSave}
       onclose={() => (app.savingFile = null)}
     />
   {/if}
@@ -192,6 +206,9 @@
   <ConfirmDialog bind:this={app.confirmDialog} />
 
   {#if app.mediaViewer?.previewUrl}
-    <MediaViewer transfer={app.mediaViewer} onclose={app.closeMediaViewer} />
+    <MediaViewer
+      transfer={app.mediaViewer}
+      onclose={app.transferActions.closeMediaViewer}
+    />
   {/if}
 </div>

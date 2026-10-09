@@ -81,7 +81,7 @@ fn issue_bootstrap_for_runtime(
         .lock()
         .map_err(|_| "embedded backend state is unavailable".to_string())?;
     if state.bootstrap_issues >= MAX_BOOTSTRAP_ISSUES_PER_LAUNCH {
-        return Err("embedded bootstrap retry limit reached; restart Comms App".to_string());
+        return Err("embedded bootstrap retry limit reached; restart Secure Comms".to_string());
     }
     let url = state
         .controller

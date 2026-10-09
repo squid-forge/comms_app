@@ -31,7 +31,7 @@ describe("Composer quality-of-life behavior", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps disabled guidance in the input without reserving a visible row", () => {
+  it("keeps the disabled placeholder short and exposes the full accessible reason", () => {
     const disabledReason = "Reconnect to the local service before sending.";
     const view = render(Composer, {
       onsend: vi.fn(() => Promise.resolve()),
@@ -39,7 +39,9 @@ describe("Composer quality-of-life behavior", () => {
       disabledReason,
     });
     const input = view.getByLabelText("Message") as HTMLTextAreaElement;
-    expect(input.placeholder).toBe(disabledReason);
+    expect(input.placeholder).toBe("Messaging unavailable");
+    expect(input.title).toBe(disabledReason);
+    expect(view.getByText(disabledReason)).toBeTruthy();
     expect(input.getAttribute("aria-describedby")).toBe(
       "composer-disabled-reason",
     );
@@ -89,9 +91,24 @@ describe("Composer quality-of-life behavior", () => {
     });
     await fireEvent.change(input!, { target: { files: [file] } });
     expect(view.getByRole("alert").textContent).toContain(
-      "larger than the 64 GiB transfer limit",
+      "exceeds the 64 GiB transfer limit",
     );
     expect(view.getByRole("alert").textContent).not.toContain("empty");
+  });
+
+  it("inspects an attachment before the user sends it", async () => {
+    const onattach = vi.fn(async () => {});
+    const onsend = vi.fn(async () => {});
+    const view = render(Composer, { onattach, onsend });
+    const file = new File(["private"], "attachment.txt", {
+      type: "text/plain",
+    });
+    await fireEvent.change(
+      view.container.querySelector('input[type="file"]')!,
+      { target: { files: [file] } },
+    );
+    expect(onattach).toHaveBeenCalledWith(file);
+    expect(onsend).not.toHaveBeenCalled();
   });
 
   it("shows a selected image and revokes its local preview when removed", async () => {
@@ -119,6 +136,31 @@ describe("Composer quality-of-life behavior", () => {
     expect(view.queryByText("holiday photo.png")).toBeNull();
   });
 
+  it("resets the recording controls when microphone access ends", async () => {
+    vi.useFakeTimers();
+    let active = true;
+    vi.spyOn(VoiceRecorder.prototype, "start").mockResolvedValue();
+    vi.spyOn(VoiceRecorder.prototype, "active", "get").mockImplementation(
+      () => active,
+    );
+    const view = render(Composer, { onsend: vi.fn(async () => {}) });
+    try {
+      await fireEvent.click(
+        view.getByRole("button", { name: "Record a voice message" }),
+      );
+      active = false;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(
+        view.getByRole("button", { name: "Record a voice message" }),
+      ).toBeTruthy();
+      expect(view.getByRole("alert").textContent).toContain(
+        "Microphone access ended",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ignores dropped files while a voice recording is active", async () => {
     vi.spyOn(VoiceRecorder.prototype, "start").mockResolvedValue();
     const view = render(Composer, {
@@ -135,5 +177,20 @@ describe("Composer quality-of-life behavior", () => {
     });
     expect(view.queryByText("unexpected.txt")).toBeNull();
     expect(view.getByText("Recording voice message…")).toBeTruthy();
+  });
+
+  it("cancels voice capture when Android backgrounds the app", async () => {
+    vi.spyOn(VoiceRecorder.prototype, "start").mockResolvedValue();
+    const cancel = vi.spyOn(VoiceRecorder.prototype, "cancel");
+    const view = render(Composer, { onsend: vi.fn(() => Promise.resolve()) });
+    await fireEvent.click(
+      view.getByRole("button", { name: "Record a voice message" }),
+    );
+    await fireEvent(window, new Event("secure-comms-background"));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(view.queryByText("Recording voice message…")).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Remove attachment" }),
+    ).toBeNull();
   });
 });

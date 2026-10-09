@@ -100,7 +100,7 @@ export async function prepareFileForSend(
       coverage: "preserved",
       removedBytes: 0,
       metadata: {
-        cleaner: "Embedded metadata cleaner disabled",
+        cleaner: "Metadata removal disabled",
         removedItems: 0,
         removedTypes: [],
         normalizedTransportFields,
@@ -142,8 +142,8 @@ export async function prepareFileForSend(
     metadata: {
       cleaner:
         coverage === "transport-only"
-          ? "Transport metadata normalizer"
-          : "No compatible embedded metadata cleaner",
+          ? "File details normalizer"
+          : "Embedded metadata removal unavailable",
       removedItems: 0,
       removedTypes: [],
       normalizedTransportFields,
@@ -199,34 +199,36 @@ export function cleanEmbeddedImageMetadata(
     case "image/webp":
       return stripWebpMetadata(bytes);
     default:
-      throw new Error("This image format has no safe metadata cleaner.");
+      throw new Error(
+        "Metadata cannot be safely removed from this image format.",
+      );
   }
 }
 
 export function sentMetadataStatus(coverage: MetadataCoverage): string {
-  if (coverage === "scrubbed") return "Delivered · metadata scrubbed";
+  if (coverage === "scrubbed") return "Delivered · metadata removed";
   if (coverage === "transport-only")
-    return "Delivered · transport metadata cleaned";
+    return "Delivered · file details normalized";
   if (coverage === "preserved") return "Delivered · metadata removal off";
-  return "Delivered · embedded metadata may remain";
+  return "Delivered · some metadata may remain";
 }
 
 export function metadataReportSummary(prepared: PreparedFile): string {
   const { metadata, removedBytes } = prepared;
   const embedded =
     metadata.removedItems > 0
-      ? `removed ${metadata.removedItems} embedded ${metadata.removedItems === 1 ? "item" : "items"}${metadata.removedTypes.length ? ` (${metadata.removedTypes.join(", ")})` : ""}, ${formatBytes(removedBytes)}`
+      ? `Removed metadata: ${metadata.removedTypes.join(", ") || "Embedded metadata"}.\nRemoved: ${metadata.removedItems} ${metadata.removedItems === 1 ? "item" : "items"} (${formatBytes(removedBytes)}).`
       : prepared.coverage === "scrubbed"
-        ? "found no removable embedded items"
+        ? "Removed metadata: None. No removable embedded metadata found."
         : prepared.coverage === "transport-only"
-          ? "embedded cleaning not required for this file class"
+          ? "Removed metadata: None. Embedded cleaning is not required for this file type."
           : prepared.coverage === "preserved"
-            ? "embedded bytes left unchanged by preference"
-            : "embedded bytes left unchanged";
+            ? "Removed metadata: None. Metadata removal is disabled; embedded bytes were left unchanged by preference."
+            : "Removed metadata: None. Embedded metadata could not be removed and may remain.";
   const transport = metadata.normalizedTransportFields.length
-    ? `normalized ${metadata.normalizedTransportFields.join(", ")}`
-    : "transport fields already normalized";
-  return `Tool: ${metadata.cleaner} · ${embedded} · ${transport}.`;
+    ? `File details normalized: ${metadata.normalizedTransportFields.join(", ")}.`
+    : "File details already normalized.";
+  return `${embedded}\n${transport}\nTool: ${metadata.cleaner}.`;
 }
 
 function validateDeclaredType(
@@ -236,7 +238,7 @@ function validateDeclaredType(
   const declared = canonicalImageMime(mimeEssence(declaredMimeType));
   if (declared && declared !== detectedMimeType) {
     throw new Error(
-      "The file contents do not match the declared image type; it was not sent.",
+      "The file contents do not match its image type. The file was not sent.",
     );
   }
   if (
@@ -245,7 +247,7 @@ function validateDeclaredType(
     declared !== detectedMimeType
   ) {
     throw new Error(
-      "The file contents do not match the declared MIME type; it was not sent.",
+      "The file contents do not match its file type. The file was not sent.",
     );
   }
 }
@@ -284,7 +286,7 @@ function unsupportedMetadataWarning(
   mimeType: string,
 ): string {
   const label = commonFormatLabel(fileName, mimeType);
-  return `${label} can contain embedded metadata that this app cannot safely clean. The filename, MIME type, and local timestamp were normalized, but the file bytes are unchanged. Clean a copy with MAT2 or another trusted local tool and reattach it, or send it unchanged anyway?`;
+  return `${label} can contain embedded metadata that Secure Comms cannot safely remove. File names, types, and modification times were normalized, but embedded metadata is unchanged. Clean a copy with MAT2 or another trusted local tool before attaching it, or send this copy unchanged?`;
 }
 
 function commonFormatLabel(fileName: string, mimeType: string): string {

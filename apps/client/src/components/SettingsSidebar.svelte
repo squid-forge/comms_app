@@ -87,7 +87,7 @@
       </span>
       <div>
         <h2>Settings</h2>
-        <p>Private preferences for this device</p>
+        <p>Preferences for this device</p>
       </div>
     </div>
     <div class="settings-head-actions">
@@ -153,16 +153,16 @@
 
     <SettingsGroup
       eyebrow="About"
-      title="Comms App Alpha"
-      description="Local-first private communications"
+      title="Secure Comms"
+      description="Private messaging and file sharing"
       icon="info"
       tone="about"
     >
       <div class="about-brand">
         <span class="brand-mark" aria-hidden="true">SC</span>
         <div>
-          <h3>Comms App Alpha</h3>
-          <span>Native Rust service · browser desktop · Tauri Android</span>
+          <h3>Secure Comms</h3>
+          <span>Also known as Comms App · Alpha version</span>
         </div>
       </div>
     </SettingsGroup>

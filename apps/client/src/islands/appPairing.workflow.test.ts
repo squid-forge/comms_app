@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../lib/api";
 import type { Context } from "../lib/types";
 import { AppRuntime } from "./appRuntime.svelte.js";
 
@@ -43,6 +44,7 @@ function context(pairingId: string, verified: boolean): Context {
 }
 
 describe("application pairing presentation", () => {
+  afterEach(() => vi.restoreAllMocks());
   beforeEach(() => {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -68,5 +70,87 @@ describe("application pairing presentation", () => {
     await app.applyContext(context("pairing-casey", true));
     expect(app.pairingSetup.active).toBe(false);
     expect(app.pairingSetup.open).toBe(false);
+  });
+
+  it("discards a delivered message after switching to another contact", async () => {
+    const app = new AppRuntime();
+    await app.applyContext(context("pairing-casey", true));
+    let finish!: (value: Awaited<ReturnType<typeof api.message>>) => void;
+    vi.spyOn(api, "message").mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const sending = app.messageActions.send("Previous contact message", null);
+    const pending = app.messages[0]!;
+    await app.applyContext(context("pairing-new-contact", true));
+    finish({
+      accepted: true,
+      pairingId: "pairing-casey",
+      message: {
+        ...pending,
+        messageId: "confirmed-old-message",
+        pairingId: "pairing-casey",
+      },
+    });
+    await sending;
+    expect(app.pairingId).toBe("pairing-new-contact");
+    expect(app.messages).toEqual([]);
+    expect(app.notice).toBeNull();
+    app.sync.destroy();
+  });
+
+  it("does not restore state when a settings response arrives after teardown", async () => {
+    const app = new AppRuntime();
+    let finish!: (value: Context) => void;
+    vi.spyOn(api, "settings").mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const messages = vi.spyOn(api, "messages");
+    const syncing = app.sync.resyncClientState();
+    app.sync.destroy();
+    finish(context("pairing-casey", true));
+    await syncing;
+    expect(app.context).toBeNull();
+    expect(app.syncBusy).toBe(false);
+    expect(messages).not.toHaveBeenCalled();
+  });
+  it("does not unpair the new contact when confirmation resolves after switching", async () => {
+    const app = new AppRuntime();
+    await app.applyContext(context("pairing-casey", true));
+    let confirm!: (approved: boolean) => void;
+    vi.spyOn(app, "askConfirmation").mockReturnValueOnce(
+      new Promise((resolve) => {
+        confirm = resolve;
+      }),
+    );
+    const rotate = vi.spyOn(api, "rotateInviteKey");
+    const unpairing = app.contactActions.unpairPeer();
+    await app.applyContext(context("pairing-new-contact", true));
+    confirm(true);
+    await unpairing;
+    expect(rotate).not.toHaveBeenCalled();
+    expect(app.pairingId).toBe("pairing-new-contact");
+    app.sync.destroy();
+  });
+  it("cancels a file deletion whose confirmation belongs to the previous contact", async () => {
+    const app = new AppRuntime();
+    await app.applyContext(context("pairing-casey", true));
+    app.localServiceState = "connected";
+    let confirm!: (approved: boolean) => void;
+    vi.spyOn(app, "askConfirmation").mockReturnValueOnce(
+      new Promise((resolve) => {
+        confirm = resolve;
+      }),
+    );
+    const remove = vi.spyOn(api, "deleteFileBoth");
+    const deleting = app.transferActions.deleteFileForBoth("previous-transfer");
+    await app.applyContext(context("pairing-new-contact", true));
+    confirm(true);
+    await deleting;
+    expect(remove).not.toHaveBeenCalled();
+    app.sync.destroy();
   });
 });

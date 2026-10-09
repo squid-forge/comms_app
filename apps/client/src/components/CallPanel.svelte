@@ -128,7 +128,9 @@
     <button
       class="call-stage__fullscreen icon-button"
       disabled={!state.remoteReady && !sharingActive}
-      aria-label={fullscreen ? "Exit full screen" : "View media full screen"}
+      aria-label={fullscreen
+        ? "Exit full screen"
+        : "View presentation full screen"}
       title={fullscreen ? "Exit full screen" : "Full screen"}
       onclick={() => act("fullscreen", toggleFullscreen)}
       ><Icon name={fullscreen ? "minimize" : "maximize"} size={16} /></button
@@ -161,12 +163,12 @@
       playsinline
       hidden={!state.localStream}
       class:full={!state.remoteReady}
-      aria-label="Your presentation preview"
+      aria-label="Your sharing preview"
     ></video>
     <p>
       {state.callState === "inviting"
-        ? "Waiting for the peer to accept…"
-        : "Ready · choose what to present"}
+        ? "Waiting for your contact to accept…"
+        : "Ready · choose what to share"}
     </p>
   </div>
 
@@ -174,10 +176,10 @@
     {#if permissionDenied}
       <div class="recovery-banner" role="alert">
         <div>
-          <strong>Media permission is blocked</strong>
+          <strong>Sharing permission is blocked</strong>
           <span
-            >Allow screen, camera, or microphone access in the system and
-            app/site settings, then start the stream again.</span
+            >Allow the required screen, camera, or microphone access in your
+            device or browser settings, then try again.</span
           >
         </div>
         {#if canOpenPermissionSettings}
@@ -195,10 +197,10 @@
     <div class="call-summary">
       <strong
         >{state.remoteReady
-          ? "Receiving presentation"
+          ? "Receiving a presentation"
           : sharingActive
-            ? "Presenting now"
-            : "Choose sources"}</strong
+            ? "Sharing"
+            : "Choose what to share"}</strong
       >
     </div>
 
@@ -256,10 +258,10 @@
         title={!hasSource
           ? "Select at least one source"
           : sharingActive && !sourceChangesPending
-            ? "These sources are already active; quality changes apply automatically"
+            ? "These sources are already shared. Quality changes apply automatically."
             : sharingActive
-              ? "Replace the current stream with these sources"
-              : "Start streaming the selected sources"}
+              ? "Share the selected sources instead"
+              : "Start sharing the selected sources"}
         onclick={() =>
           act("share", () =>
             onshare({ screen, camera, microphone, systemAudio, quality }),
@@ -270,9 +272,9 @@
             : "Starting…"
           : sharingActive
             ? sourceChangesPending
-              ? "Update stream"
-              : "Stream active"
-            : "Start stream"}</button
+              ? "Update sharing"
+              : "Sharing active"
+            : "Start sharing"}</button
       >
       {#if sharingActive}
         <button
@@ -281,7 +283,7 @@
           onclick={() => act("stop-share", onstopshare)}
           ><Icon name="close" />{busyAction === "stop-share"
             ? "Stopping…"
-            : "Stop stream"}</button
+            : "Stop sharing"}</button
         >
       {/if}
     </div>

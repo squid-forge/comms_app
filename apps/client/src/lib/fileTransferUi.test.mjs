@@ -75,13 +75,13 @@ test("crossed pause reasons preserve each side's intent", () => {
     new Set(["receiver", "sender"]),
   );
   assert.equal(transfer.pausedBy, "receiver");
-  assert.equal(transfer.status, "Paused by you and peer");
+  assert.equal(transfer.status, "Paused by you and your contact");
 
   crossed.delete("receiver");
   applyTransferPauseReasons(transfer, crossed);
   assert.equal(transfer.paused, true);
   assert.equal(transfer.pausedBy, "sender");
-  assert.equal(transfer.status, "Paused by peer");
+  assert.equal(transfer.status, "Paused by your contact");
 });
 
 test("connection errors remain locally resumable", () => {

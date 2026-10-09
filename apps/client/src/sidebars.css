@@ -52,9 +52,9 @@
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 11px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 11%, var(--surface-2));
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
 }
 
 .settings-head-actions {
@@ -68,7 +68,7 @@
   gap: 5px;
   padding: 4px 7px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--muted);
   background: var(--surface-2);
   font-size: 0.62rem;
@@ -118,7 +118,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 4px;
   background: transparent;
   transition:
     border-color 120ms ease,
@@ -130,8 +130,8 @@
 }
 
 .contact-card.active-contact {
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface-1));
+  border-color: var(--line);
+  background: var(--surface-2);
 }
 
 .pending-contact {
@@ -161,11 +161,11 @@
   height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--surface-3);
   font-size: 0.74rem;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .contact-copy {
@@ -206,7 +206,7 @@
   margin: 14px 8px;
   padding: 16px 12px;
   border: 1px dashed var(--line);
-  border-radius: 11px;
+  border-radius: 5px;
   color: var(--muted);
   background: var(--soft);
   text-align: center;
@@ -290,7 +290,7 @@
   min-width: 25px;
   padding: 4px 7px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 10%, transparent);
   font-size: 0.69rem;
@@ -363,6 +363,7 @@
 
 .log-entry strong,
 .log-entry p {
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

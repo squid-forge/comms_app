@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.CookieManager
@@ -18,6 +19,10 @@ import android.webkit.WebView
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.OnBackPressedCallback
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import java.lang.ref.WeakReference
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -25,7 +30,6 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import io.crates.keyring.Keyring
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
@@ -40,6 +44,24 @@ class MainActivity : TauriActivity() {
   private var clipboardClearTask: Runnable? = null
   @Volatile private var bridgeAlive = false
   @Volatile private var trustedBackendOrigin: TrustedOrigin? = null
+  private var currentWebView: WebView? = null
+  private var activityVisible = false
+  private var pendingNotificationRequest: PendingBridgeRequest? = null
+  private var backgroundGeneration = 0
+  private var grantedNotificationRequest: PendingBridgeRequest? = null
+  private val notificationPermission = registerForActivityResult(
+    ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    val pending = pendingNotificationRequest ?: return@registerForActivityResult
+    pendingNotificationRequest = null
+    if (!permissionRequestCurrent(pending)) return@registerForActivityResult
+    if (granted) {
+      grantedNotificationRequest = pending
+      // Activity results may arrive before onResume. Start only once visible.
+      if (activityVisible) completeNotificationRequest()
+    } else replyBridgeError(pending.replyProxy, pending.requestId,
+      "Allow notifications to enable background messaging.")
+  }
 
   private val directoryPicker = registerForActivityResult(
     ActivityResultContracts.OpenDocumentTree()
@@ -47,6 +69,7 @@ class MainActivity : TauriActivity() {
     val pending = pendingDirectoryRequest ?: return@registerForActivityResult
     val requestId = pending.requestId
     pendingDirectoryRequest = null
+    if (!permissionRequestCurrent(pending)) return@registerForActivityResult
     if (uri == null) {
       replyBridge(
         pending.replyProxy,
@@ -76,32 +99,69 @@ class MainActivity : TauriActivity() {
           .put("configured", true)
           .put("label", directoryLabel(uri))
       )
-    } catch (error: Exception) {
+    } catch (_: Exception) {
       replyBridge(
         pending.replyProxy,
         JSONObject()
           .put("requestId", requestId)
-          .put("error", error.message ?: "The selected directory could not be authorized")
+          .put("error", "Access to the selected folder could not be granted. Choose the folder again.")
       )
     }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    // The credential-store bridge must run before Tauri's super implementation
-    // invokes Rust.create() and starts the embedded backend.
-    Keyring.initializeNdkContext(applicationContext)
+    // Tao initializes and retains the process application context before
+    // starting Rust. A second keyring initializer would abort the process.
     super.onCreate(savedInstanceState)
     bridgeAlive = true
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    currentActivity = WeakReference(this)
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        if (MessagingService.active) moveTaskToBack(true)
+        else {
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+          isEnabled = true
+        }
+      }
+    })
+  }
+
+  override fun onResume() {
+    super.onResume()
+    activityVisible = true
+    completeNotificationRequest()
+  }
+
+  private fun completeNotificationRequest() {
+    val pending = grantedNotificationRequest ?: return
+    grantedNotificationRequest = null
+    if (permissionRequestCurrent(pending))
+      startBackgroundMessaging(pending.requestId, pending.replyProxy)
   }
 
   override fun onPause() {
+    activityVisible = false
     clearSensitiveClipboardNow()
     super.onPause()
   }
 
+  override fun onStop() {
+    // A permission dialog can pause a still-visible activity. Stop capture
+    // when the activity is hidden, without cancelling its consent dialog.
+    currentWebView?.evaluateJavascript(
+      "window.dispatchEvent(new Event('secure-comms-background'));", null
+    )
+    super.onStop()
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    pendingDirectoryRequest?.cancelled = true
+    pendingNotificationRequest?.cancelled = true
+    grantedNotificationRequest = null
+    currentWebView = webView
     fitContentToSystemBars(webView)
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
       return
@@ -120,7 +180,11 @@ class MainActivity : TauriActivity() {
     controller.isAppearanceLightNavigationBars = false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       WindowCompat.setDecorFitsSystemWindows(window, false)
-      ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, insets ->
+      // Resize the native content container, rather than padding WebView's
+      // document: WebView padding does not reliably change its CSS viewport.
+      val container = window.decorView.findViewById<View>(android.R.id.content)
+      container.setBackgroundColor(getColor(R.color.app_background))
+      ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
         val bars = insets.getInsets(
           WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
         )
@@ -133,6 +197,7 @@ class MainActivity : TauriActivity() {
         )
         WindowInsetsCompat.CONSUMED
       }
+      container.post { ViewCompat.requestApplyInsets(container) }
     } else {
       @Suppress("DEPRECATION")
       run {
@@ -147,6 +212,10 @@ class MainActivity : TauriActivity() {
     clipboardClearTask?.let { mainHandler.removeCallbacks(it) }
     clipboardClearTask = null
     pendingDirectoryRequest = null
+    pendingNotificationRequest = null
+    grantedNotificationRequest = null
+    currentWebView = null
+    if (currentActivity.get() === this) currentActivity.clear()
     // Let an active SAF copy finish or clean up its partial document. Replies
     // are suppressed after bridgeAlive becomes false.
     storageExecutor.shutdown()
@@ -160,7 +229,7 @@ class MainActivity : TauriActivity() {
     isMainFrame: Boolean,
     replyProxy: JavaScriptReplyProxy
   ) {
-    if (!isMainFrame || message.type != WebMessageCompat.TYPE_STRING) return
+    if (!bridgeAlive || webView !== currentWebView || !isMainFrame || message.type != WebMessageCompat.TYPE_STRING) return
     val data = message.data ?: return
     if (data.length > MAX_BRIDGE_MESSAGE_CHARS) return
     val request = try {
@@ -185,11 +254,36 @@ class MainActivity : TauriActivity() {
 
     val trusted = trustedBackendOrigin
     if (trusted == null || originFromUri(sourceOrigin) != trusted) {
-      replyBridgeError(replyProxy, requestId, "This page cannot access Android app services")
+      replyBridgeError(replyProxy, requestId, "This page is not authorized to use Android app services.")
       return
     }
 
     when (action) {
+      "backgroundMessaging" -> replyBridge(replyProxy, JSONObject()
+        .put("requestId", requestId).put("enabled", MessagingService.active))
+      "setBackgroundMessaging" -> {
+        if (!activityVisible || request.opt("enabled") !is Boolean) {
+          replyBridgeError(replyProxy, requestId, "Open the app to change background messaging.")
+        } else if (!request.getBoolean("enabled")) {
+          backgroundGeneration += 1
+          pendingNotificationRequest?.cancelled = true
+          grantedNotificationRequest = null
+          stopService(Intent(this, MessagingService::class.java))
+          replyBridge(replyProxy, JSONObject().put("requestId", requestId).put("enabled", false))
+        } else if (pendingNotificationRequest != null || grantedNotificationRequest != null) {
+          replyBridgeError(replyProxy, requestId, "Complete the current notification request first.")
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+          ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+          pendingNotificationRequest = PendingBridgeRequest(requestId, replyProxy)
+          try {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+          } catch (_: RuntimeException) {
+            pendingNotificationRequest = null
+            replyBridgeError(replyProxy, requestId, "Android could not open notification permission settings.")
+          }
+        } else startBackgroundMessaging(requestId, replyProxy)
+      }
       "storageDirectory" -> reportStorageDirectory(requestId, replyProxy)
       "selectStorageDirectory" -> selectStorageDirectory(requestId, replyProxy)
       "clearStorageDirectory" -> clearStorageDirectory(requestId, replyProxy)
@@ -208,7 +302,33 @@ class MainActivity : TauriActivity() {
         request.optString("text"),
         replyProxy
       )
-      else -> replyBridgeError(replyProxy, requestId, "Unknown Android app action")
+      else -> replyBridgeError(replyProxy, requestId, "This Android action is not supported.")
+    }
+  }
+
+  private fun startBackgroundMessaging(requestId: String, replyProxy: JavaScriptReplyProxy) {
+    if (!activityVisible || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+      replyBridgeError(replyProxy, requestId, "Enable app notifications in Android settings first.")
+      return
+    }
+    val generation = ++backgroundGeneration
+    try {
+      ContextCompat.startForegroundService(this,
+        Intent(this, MessagingService::class.java).setAction(MessagingService.START))
+      fun reportStarted(attemptsLeft: Int) {
+        if (!bridgeAlive || generation != backgroundGeneration) return
+        if (MessagingService.active) {
+          replyBridge(replyProxy, JSONObject().put("requestId", requestId).put("enabled", true))
+        } else if (attemptsLeft > 0) {
+          mainHandler.postDelayed({ reportStarted(attemptsLeft - 1) }, 100)
+        } else {
+          stopService(Intent(this, MessagingService::class.java))
+          replyBridgeError(replyProxy, requestId, "Android could not start background messaging.")
+        }
+      }
+      reportStarted(30)
+    } catch (_: RuntimeException) {
+      replyBridgeError(replyProxy, requestId, "Android did not allow background messaging to start.")
     }
   }
 
@@ -258,18 +378,28 @@ class MainActivity : TauriActivity() {
     requestId: String,
     replyProxy: JavaScriptReplyProxy
   ) {
+    if (!activityVisible) {
+      replyBridgeError(replyProxy, requestId, "Open the app to choose a save folder.")
+      return
+    }
     if (pendingDirectoryRequest != null) {
-      replyBridgeError(replyProxy, requestId, "A directory picker is already open")
+      replyBridgeError(replyProxy, requestId, "Complete the current folder selection first.")
       return
     }
     pendingDirectoryRequest = PendingBridgeRequest(requestId, replyProxy)
-    directoryPicker.launch(storedTreeUri())
+    try {
+      directoryPicker.launch(storedTreeUri())
+    } catch (_: RuntimeException) {
+      pendingDirectoryRequest = null
+      replyBridgeError(replyProxy, requestId, "Android could not open the folder picker. Try again.")
+    }
   }
 
   private fun clearStorageDirectory(
     requestId: String,
     replyProxy: JavaScriptReplyProxy
   ) {
+    pendingDirectoryRequest?.cancelled = true
     storedTreeUri()?.let { uri ->
       try {
         contentResolver.releasePersistableUriPermission(
@@ -297,18 +427,18 @@ class MainActivity : TauriActivity() {
     replyProxy: JavaScriptReplyProxy
   ) {
     if (!isTrustedDownloadUrl(sourceUrl)) {
-      replyBridgeError(replyProxy, requestId, "The requested export source is not trusted")
+      replyBridgeError(replyProxy, requestId, "The file source could not be verified. The file was not exported.")
       return
     }
     if (!requestProof.matches(REQUEST_PROOF_PATTERN)
       || !clientInstance.matches(CLIENT_INSTANCE_PATTERN)
     ) {
-      replyBridgeError(replyProxy, requestId, "The file export authorization is invalid")
+      replyBridgeError(replyProxy, requestId, "File export is not authorized. Reopen the file and try again.")
       return
     }
     val treeUri = storedTreeUri()
     if (treeUri == null || !hasPersistedWriteGrant(treeUri)) {
-      replyBridgeError(replyProxy, requestId, "Choose an Android save directory first")
+      replyBridgeError(replyProxy, requestId, "Choose a save folder first.")
       return
     }
     storageExecutor.execute {
@@ -322,11 +452,11 @@ class MainActivity : TauriActivity() {
           clientInstance
         )
         replyBridge(replyProxy, JSONObject().put("requestId", requestId))
-      } catch (error: Exception) {
+      } catch (_: Exception) {
         replyBridgeError(
           replyProxy,
           requestId,
-          error.message ?: "The file could not be exported"
+          "The file could not be exported. Check the save folder and available storage, then try again."
         )
       }
     }
@@ -344,11 +474,11 @@ class MainActivity : TauriActivity() {
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       )
       replyBridge(replyProxy, JSONObject().put("requestId", requestId))
-    } catch (error: Exception) {
+    } catch (_: Exception) {
       replyBridgeError(
         replyProxy,
         requestId,
-        error.message ?: "Android application settings could not be opened"
+        "Android app settings could not be opened. Open them from your device settings."
       )
     }
   }
@@ -359,11 +489,11 @@ class MainActivity : TauriActivity() {
     replyProxy: JavaScriptReplyProxy
   ) {
     if (text.isEmpty() || text.length > MAX_CLIPBOARD_CHARS) {
-      replyBridgeError(replyProxy, requestId, "The clipboard value is invalid")
+      replyBridgeError(replyProxy, requestId, "This text could not be copied.")
       return
     }
     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = ClipData.newPlainText("Sensitive Comms data", text)
+    val clip = ClipData.newPlainText("Secure Comms data", text)
     val extras = PersistableBundle()
     val sensitiveKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       ClipDescription.EXTRA_IS_SENSITIVE
@@ -429,7 +559,7 @@ class MainActivity : TauriActivity() {
         throw IllegalStateException("File download failed ($responseCode)")
       }
       if (connection.contentLengthLong > MAX_EXPORT_BYTES) {
-        throw IllegalStateException("File exceeds the 64 GiB export limit")
+        throw IllegalStateException("This file exceeds the 64 GiB export limit.")
       }
       val treeDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
         treeUri,
@@ -440,11 +570,11 @@ class MainActivity : TauriActivity() {
         treeDocumentUri,
         mimeType,
         fileName
-      ) ?: throw IllegalStateException("The selected directory did not create the file")
+      ) ?: throw IllegalStateException("The file could not be created in the selected folder.")
       val output = contentResolver.openOutputStream(documentUri, "w")
-        ?: throw IllegalStateException("The selected directory is not writable")
-      connection.inputStream.use { input ->
-        output.use { destination -> copyWithLimit(input, destination, MAX_EXPORT_BYTES) }
+        ?: throw IllegalStateException("The selected folder cannot be written to.")
+      output.use { destination ->
+        connection.inputStream.use { input -> copyWithLimit(input, destination, MAX_EXPORT_BYTES) }
       }
     } catch (error: Exception) {
       documentUri?.let { uri ->
@@ -467,7 +597,7 @@ class MainActivity : TauriActivity() {
       val count = input.read(buffer)
       if (count < 0) return
       if (total > maxBytes - count.toLong()) {
-        throw IllegalStateException("File exceeds the 64 GiB export limit")
+        throw IllegalStateException("This file exceeds the 64 GiB export limit.")
       }
       output.write(buffer, 0, count)
       total += count.toLong()
@@ -489,7 +619,7 @@ class MainActivity : TauriActivity() {
     ?.substringAfterLast(':')
     ?.takeIf { it.isNotBlank() }
     ?.take(80)
-    ?: "Selected directory"
+    ?: "Selected folder"
 
   private fun safeFileName(value: String): String {
     val cleaned = value
@@ -577,6 +707,17 @@ class MainActivity : TauriActivity() {
   }
 
   companion object {
+    private var currentActivity = WeakReference<MainActivity>(null)
+    fun hasCurrentActivity(): Boolean = currentActivity.get() != null
+    fun pauseCurrentContent() {
+      currentActivity.get()?.currentWebView?.apply {
+        evaluateJavascript("window.dispatchEvent(new Event('secure-comms-background'));", null)
+        onPause()
+      }
+    }
+    fun finishCurrentTask() {
+      currentActivity.get()?.finishAndRemoveTask()
+    }
     private const val STORAGE_PREFERENCES = "secure-comms-storage"
     private const val STORAGE_TREE_KEY = "directory-tree-uri"
     private const val BRIDGE_NAME = "SecureCommsAndroid"
@@ -600,9 +741,20 @@ class MainActivity : TauriActivity() {
     )
   }
 
+  private fun permissionRequestCurrent(pending: PendingBridgeRequest): Boolean {
+    val pageOrigin = currentWebView?.url?.let { originFromUri(Uri.parse(it)) }
+    val current = bridgeAlive && trustedBackendOrigin != null && pageOrigin == trustedBackendOrigin
+      && !pending.cancelled && SystemClock.elapsedRealtime() < pending.expiresAt
+    if (!current) replyBridgeError(pending.replyProxy, pending.requestId,
+      "The permission request expired or was cancelled. Try again from the app.")
+    return current
+  }
+
   private data class PendingBridgeRequest(
     val requestId: String,
-    val replyProxy: JavaScriptReplyProxy
+    val replyProxy: JavaScriptReplyProxy,
+    val expiresAt: Long = SystemClock.elapsedRealtime() + 60_000L,
+    var cancelled: Boolean = false
   )
 
   private data class TrustedOrigin(val scheme: String, val host: String, val port: Int) {

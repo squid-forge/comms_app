@@ -1,17 +1,21 @@
 <script lang="ts">
   import ConversationPage from "../src/components/ConversationPage.svelte";
+  import MediaViewer from "../src/components/MediaViewer.svelte";
   import type { Contact } from "../src/lib/contacts";
   import type { MediaView, Message, Transfer } from "../src/lib/types";
-  import type {
-    Accent,
-    ContrastMode,
-    ThemeMode,
-    UiScale,
+  import {
+    THEME_OPTIONS,
+    UI_SCALE_OPTIONS,
+    type Accent,
+    type ContrastMode,
+    type ThemeMode,
+    type UiScale,
   } from "../src/lib/appearance";
 
   const requestedTheme = new URLSearchParams(location.search).get("theme");
   const requestedScale = new URLSearchParams(location.search).get("scale");
   const requestedPanel = new URLSearchParams(location.search).get("panel");
+  const unpaired = new URLSearchParams(location.search).get("unpaired") === "1";
   const showStream = new URLSearchParams(location.search).get("stream") === "1";
   const requestedPreview = new URLSearchParams(location.search).get("preview");
   const previewStream = {} as MediaStream;
@@ -25,34 +29,20 @@
           quality: "balanced",
         }
       : { callState: showStream ? "connected" : "idle" };
-  let themeMode: ThemeMode = [
-    "dark",
-    "light",
-    "midnight",
-    "forest",
-    "aurora",
-    "sand",
-    "sunrise",
-  ].includes(requestedTheme || "")
-    ? (requestedTheme as ThemeMode)
-    : "dark";
+  let themeMode: ThemeMode =
+    THEME_OPTIONS.find(
+      (option) => option.value !== "system" && option.value === requestedTheme,
+    )?.value ?? "dark";
   let contactsOpen = false;
   let settingsOpen = requestedPanel === "settings";
   let accent: Accent = "blue";
   let contrastMode: ContrastMode = "standard";
-  let uiScale: UiScale = [
-    "smallest",
-    "compact",
-    "comfortable",
-    "large",
-    "extra-large",
-    "very-large",
-    "maximum",
-  ].includes(requestedScale || "")
-    ? (requestedScale as UiScale)
-    : "comfortable";
+  let uiScale: UiScale =
+    UI_SCALE_OPTIONS.find((option) => option.value === requestedScale)?.value ??
+    "comfortable";
   let removeFileMetadata = true;
   let identityName = "Local device";
+  let viewedTransfer: Transfer | null = null;
 
   const contacts: Contact[] = [
     {
@@ -149,7 +139,7 @@
   <ConversationPage
     peerLabel="River"
     relationshipId="rel_visual_peer"
-    pairingId="pair_visual_peer"
+    pairingId={unpaired ? "" : "pair_visual_peer"}
     peerVerified={true}
     peerActionsReady={true}
     localServiceState="connected"
@@ -158,15 +148,15 @@
     storageConfigured={true}
     callLive={showStream}
     {mediaState}
-    {messages}
+    messages={unpaired ? [] : messages}
     {fileTransferPresentation}
     {contacts}
     {contactsOpen}
     {settingsOpen}
     localStatusOk={true}
-    localStatusLabel="Local service connected"
+    localStatusLabel="App connected"
     bind:identityName
-    peerStatus="Peer identity verified"
+    peerStatus="Contact identity verified"
     storageLabel="Encrypted local profile"
     platform={{
       runtime: "browser",
@@ -195,6 +185,15 @@
       if (settingsOpen) contactsOpen = false;
     }}
     onclosepanels={closePanels}
+    onview={(transfer: Transfer) => {
+      viewedTransfer = transfer;
+    }}
     onsend={() => Promise.resolve()}
   />
+  {#if viewedTransfer}
+    <MediaViewer
+      transfer={viewedTransfer}
+      onclose={() => (viewedTransfer = null)}
+    />
+  {/if}
 </div>

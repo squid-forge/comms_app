@@ -64,8 +64,8 @@
       <div class="sidebar-empty">
         <strong>No contacts yet</strong>
         <span>
-          Exchange pairing links and choose a private name for the contact, or
-          use their authenticated display name.
+          Exchange pairing links to add a contact. Choose a name for them or use
+          their display name.
         </span>
       </div>
     {/if}
@@ -79,7 +79,7 @@
           <span class="contact-copy">
             <strong><bdi>{pendingContactName}</bdi></strong>
             <small>Pairing setup incomplete</small>
-            <small>Choose to continue with the retained link</small>
+            <small>Continue to complete contact setup</small>
           </span>
         </button>
         <button
@@ -121,7 +121,7 @@
           <button
             class="contact-remove ghost"
             aria-label={`Remove ${contact.nickname} from contacts`}
-            title="Remove local contact entry"
+            title="Remove contact from this device"
             onclick={() => onremove(contact)}
             ><Icon name="close" size={15} /></button
           >
@@ -131,8 +131,7 @@
   </div>
 
   <p class="sidebar-footnote">
-    Relationship keys stay in this app's encrypted local state. Retained
-    contacts can receive messages; selecting one changes the visible
-    conversation.
+    Saved contacts can receive messages while another conversation is open.
+    Verify a new contact's identity before sharing sensitive information.
   </p>
 </aside>

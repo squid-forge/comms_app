@@ -12,7 +12,7 @@ test("live captions are bounded and strip bidi control characters", () => {
     text: "helloevil",
     language: "en-US",
   });
-  assert.throws(() => createLiveCaption(" ", 2), /Enter caption/);
+  assert.throws(() => createLiveCaption(" ", 2), /Enter a caption/);
   assert.equal(
     parseLiveCaption(
       { sequence: 3, text: "x".repeat(MAX_LIVE_CAPTION_CHARS + 1) },

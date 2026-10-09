@@ -33,6 +33,9 @@
 
 <header class="conversation-head">
   <div class="titlebar-identity">
+    <span class="workspace-brand" aria-label="Secure Comms"
+      >comms<span aria-hidden="true">/</span></span
+    >
     <span class="peer-avatar" aria-hidden="true">{peerInitial}</span>
     <div class="conversation-title">
       <h1><bdi>{peerLabel}</bdi></h1>
@@ -43,7 +46,7 @@
           aria-hidden="true"
         ></span>
         <span class="peer-status-copy"
-          >{pairingId ? peerStatus : "Pair a device to begin messaging"}</span
+          >{pairingId ? peerStatus : "Add a contact to start messaging"}</span
         >
         {#if pairingId}
           <span
@@ -115,21 +118,21 @@
         ? "Encrypted saving is not configured for this app"
         : "Save conversation with encrypted storage"}
       onclick={onsaveconversation}
-      ><Icon name="save" /><span class="control-label">Export</span></button
+      ><Icon name="save" /><span class="control-label">Save chat</span></button
     >
     {#if !callLive}
       <button
         class="call-button presentation-launch icon-label"
         disabled={!peerActionsReady || callBusy}
         aria-label={callBusy
-          ? "Sending stream invite"
-          : "Start a private stream"}
+          ? "Sending presentation request"
+          : "Send presentation request"}
         title={callBusy
-          ? "Sending stream invite"
-          : "Stream screen, camera, or audio"}
+          ? "Sending presentation request"
+          : "Invite your contact to a presentation"}
         onclick={onstartcall}
         ><Icon name="monitor" /><span class="control-label"
-          >{callBusy ? "Inviting…" : "Start stream"}</span
+          >{callBusy ? "Inviting…" : "Invite to present"}</span
         ></button
       >
     {/if}

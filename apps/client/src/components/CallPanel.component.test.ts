@@ -18,7 +18,7 @@ describe("CallPanel stream controls", () => {
   it("keeps capture controls unavailable until the presentation connects", () => {
     const view = renderPanel({ callState: "incoming" });
     expect(
-      (view.getByRole("button", { name: "Start stream" }) as HTMLButtonElement)
+      (view.getByRole("button", { name: "Start sharing" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
     expect(view.queryByLabelText("Live caption")).toBeNull();
@@ -61,7 +61,7 @@ describe("CallPanel stream controls", () => {
     });
 
     await fireEvent.click(view.getByRole("checkbox", { name: "Camera" }));
-    await fireEvent.click(view.getByRole("button", { name: "Update stream" }));
+    await fireEvent.click(view.getByRole("button", { name: "Update sharing" }));
     await waitFor(() => expect(onshare).toHaveBeenCalledTimes(1));
     expect(onshare.mock.calls[0]?.[0]).toMatchObject({
       screen: true,

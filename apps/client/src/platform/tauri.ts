@@ -86,6 +86,13 @@ export function clearAndroidStorageDirectory() {
   return nativeBridgeRequest<NativeBridgeEvent>("clearStorageDirectory");
 }
 
+export function androidBackgroundMessaging(enabled?: boolean) {
+  return nativeBridgeRequest<NativeBridgeEvent & { enabled: boolean }>(
+    enabled === undefined ? "backgroundMessaging" : "setBackgroundMessaging",
+    enabled === undefined ? {} : { enabled },
+  );
+}
+
 export function exportFileToAndroidDirectory(
   downloadUrl: string,
   fileName: string,
@@ -134,7 +141,7 @@ function androidBridge() {
 
 function requireAndroidBridge(): SecureCommsAndroidBridge {
   const bridge = androidBridge();
-  if (!bridge) throw new Error("Android app services are unavailable");
+  if (!bridge) throw new Error("Android app services are unavailable.");
   return bridge;
 }
 
@@ -152,7 +159,11 @@ function nativeBridgeRequest<T extends NativeBridgeEvent>(
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => {
       cleanup();
-      reject(new Error("The Android app request timed out"));
+      reject(
+        new Error(
+          "The Android request timed out. Check whether it completed before trying again.",
+        ),
+      );
     }, timeoutMs);
     const cleanup = () => {
       window.clearTimeout(timer);
@@ -175,7 +186,7 @@ function nativeBridgeRequest<T extends NativeBridgeEvent>(
       reject(
         error instanceof Error
           ? error
-          : new Error("The Android app request failed"),
+          : new Error("The Android request failed. Try again."),
       );
     }
   });
@@ -183,8 +194,14 @@ function nativeBridgeRequest<T extends NativeBridgeEvent>(
 
 function listenForBridgeReplies(bridge: SecureCommsAndroidBridge) {
   if (listeningBridge === bridge) return;
+  if (listeningBridge) {
+    listeningBridge.onmessage = null;
+    for (const pending of pendingBridgeRequests.values())
+      pending.reject(new Error("Android app services changed. Try again."));
+  }
   listeningBridge = bridge;
   bridge.onmessage = (event) => {
+    if (listeningBridge !== bridge) return;
     let detail: unknown;
     try {
       detail = JSON.parse(event.data);

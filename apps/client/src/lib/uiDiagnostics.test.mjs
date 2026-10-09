@@ -85,7 +85,7 @@ test("copied diagnostics include only explicitly safe metadata-removal statistic
       timestamp: "2026-08-16T00:00:00Z",
       level: "info",
       area: "files",
-      message: "Attachment privacy preparation completed",
+      message: "Attachment privacy check complete",
       detail:
         "Tool: Built-in PNG chunk cleaner · removed 2 embedded items (EXIF, text), 128 B.",
     },
@@ -95,7 +95,7 @@ test("copied diagnostics include only explicitly safe metadata-removal statistic
     timestamp: "2026-08-16T00:00:00Z",
     level: "info",
     area: "files",
-    message: "Attachment privacy preparation completed",
+    message: "Attachment privacy check complete",
     detail:
       "Tool: Built-in PNG chunk cleaner · removed 2 embedded items (EXIF, text), 128 B.",
   });

@@ -5,12 +5,18 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
 };
 use tauri::Manager;
 
+mod background;
 mod platform;
+
+static BACKGROUND_MESSAGING: AtomicBool = AtomicBool::new(false);
 
 static PROCESS_BACKEND: OnceLock<Arc<secure_comms_backend::EmbeddedBackendController>> =
     OnceLock::new();
@@ -25,9 +31,30 @@ fn process_backend() -> Arc<secure_comms_backend::EmbeddedBackendController> {
 pub fn run() {
     let backend = process_backend();
     let setup_backend = backend.clone();
+    let permission_backend = backend.clone();
+    let permission_page = Arc::new(Mutex::new(None));
     let context = tauri::generate_context!();
     let result = tauri::Builder::default()
-        .plugin(platform::navigation::plugin(backend.clone()))
+        .plugin(platform::navigation::plugin(
+            backend.clone(),
+            permission_page.clone(),
+        ))
+        .on_permission_request(move |webview, kind| {
+            let status = permission_backend.status();
+            // Android permission callbacks are synchronous on the UI thread.
+            // Reading webview.url() dispatches back to that same thread; use
+            // the origin recorded by the navigation guard instead.
+            let page = permission_page.lock().ok();
+            platform::navigation::permission_response(
+                webview.label(),
+                page.as_deref().and_then(|page| page.as_ref()),
+                status
+                    .info
+                    .as_ref()
+                    .map(|backend| backend.base_url.as_str()),
+                kind,
+            )
+        })
         .invoke_handler(tauri::generate_handler![
             platform::platform_info,
             platform::issue_bootstrap,
@@ -43,16 +70,17 @@ pub fn run() {
     match result {
         Ok(app) => app.run(move |_, event| {
             if matches!(event, tauri::RunEvent::Exit)
+                && !BACKGROUND_MESSAGING.load(Ordering::Acquire)
                 && let Err(error) = backend.shutdown()
             {
-                eprintln!("Comms App backend shutdown is unresolved: {error:#}");
+                eprintln!("Secure Comms backend shutdown is unresolved: {error:#}");
             }
         }),
         Err(error) => {
             if let Err(shutdown_error) = backend.shutdown() {
-                eprintln!("Comms App backend shutdown is unresolved: {shutdown_error:#}");
+                eprintln!("Secure Comms backend shutdown is unresolved: {shutdown_error:#}");
             }
-            eprintln!("Comms App could not start: {error}");
+            eprintln!("Secure Comms could not start: {error}");
         }
     }
 }
@@ -63,19 +91,22 @@ fn start_embedded_backend_supervisor<R: tauri::Runtime>(
 ) {
     match backend.reserve_start() {
         Ok(Some(info)) => {
-            println!("Comms App adopted the process backend at {}", info.base_url);
+            println!(
+                "Secure Comms adopted the process backend at {}",
+                info.base_url
+            );
             return;
         }
         Ok(None) => {}
         Err(error) => {
-            eprintln!("Comms App backend initialization was prevented: {error:#}");
+            eprintln!("Secure Comms backend initialization was prevented: {error:#}");
             return;
         }
     }
     let app_data_dir = match resolve_app_data_dir(app) {
         Ok(path) => path,
         Err(error) => {
-            eprintln!("Comms App could not resolve its data directory: {error:#}");
+            eprintln!("Secure Comms could not resolve its data directory: {error:#}");
             backend.fail_reserved_start(format!("{error:#}"));
             return;
         }
@@ -83,7 +114,7 @@ fn start_embedded_backend_supervisor<R: tauri::Runtime>(
     let (public_dir, public_asset_hashes) = match materialize_frontend(app, &app_data_dir) {
         Ok(materialized) => materialized,
         Err(error) => {
-            eprintln!("Comms App could not prepare its frontend: {error:#}");
+            eprintln!("Secure Comms could not prepare its frontend: {error:#}");
             backend.fail_reserved_start(format!("failed to prepare embedded frontend: {error:#}"));
             return;
         }
@@ -98,16 +129,19 @@ fn start_embedded_backend_supervisor<R: tauri::Runtime>(
                 public_asset_hashes,
             )) {
                 Ok(info) => {
-                    println!("Comms App embedded backend listening at {}", info.base_url);
+                    println!(
+                        "Secure Comms embedded backend listening at {}",
+                        info.base_url
+                    );
                 }
                 Err(error) => {
-                    eprintln!("Comms App embedded backend failed to start: {error:#}");
+                    eprintln!("Secure Comms embedded backend failed to start: {error:#}");
                 }
             }
         });
 
     if let Err(error) = spawn_result {
-        eprintln!("Comms App could not start its backend supervisor: {error}");
+        eprintln!("Secure Comms could not start its backend supervisor: {error}");
         backend.fail_reserved_start(format!(
             "failed to spawn embedded backend supervisor thread: {error}"
         ));
@@ -203,7 +237,7 @@ fn materialize_frontend<R: tauri::Runtime>(
             .with_context(|| format!("failed to write frontend asset {}", destination.display()))?;
     }
     println!(
-        "Comms App prepared {} embedded frontend assets",
+        "Secure Comms prepared {} embedded frontend assets",
         asset_hashes.len()
     );
     Ok((public_dir, asset_hashes))

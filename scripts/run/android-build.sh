@@ -123,7 +123,7 @@ run_android_tauri_build() {
 }
 
 build_debug_android_apk() {
-  local clean_build="$1" apksigner_bin=""
+  local clean_build="$1" apksigner_bin="" zipalign_bin=""
   local rust_debug="${COMMS_APP_ANDROID_RUST_DEBUG:-0}"
   local rust_strip="${COMMS_APP_ANDROID_RUST_STRIP:-debuginfo}"
   shift
@@ -159,6 +159,13 @@ build_debug_android_apk() {
   fi
   echo "Debug APK generated: $built_android_apk"
   echo "Debug APK signature: verified"
+  zipalign_bin="$(dirname "$apksigner_bin")/zipalign"
+  if [[ ! -x "$zipalign_bin" ]] \
+    || ! "$zipalign_bin" -c -P 16 4 "$built_android_apk"; then
+    echo "Generated debug APK failed 16 KB packaging alignment: $built_android_apk" >&2
+    return 1
+  fi
+  echo "Debug APK packaging alignment: verified (16 KB native libraries)"
 }
 
 android_apk() {
@@ -177,7 +184,7 @@ android_apk() {
   done
   build_debug_android_apk "$clean_build" "${tauri_args[@]}"
   echo "APK-only build complete; no device installation was attempted."
-  echo "For future clean build + install + launch runs, use: ./run.sh android"
+  echo "To update, install, and launch while retaining app data, use: ./run.sh android"
 }
 
 android_device() {

@@ -9,33 +9,33 @@ export function mediaErrorMessage(value: string, os = ""): string {
     return screenCapturePermissionMessage(os);
   }
   if (normalized.includes("pipewire") || normalized.includes("portal")) {
-    return "Screen sharing could not start. Check your browser's screen-sharing permissions and the desktop screen picker, then try again.";
+    return "Screen sharing could not start. Check your browser permissions and the desktop screen picker, then try again.";
   }
   if (normalized.includes("produced no video frames")) {
-    return "Screen capture produced no frames. Choose the screen or window again, or update your browser or OS WebView and retry.";
+    return "Screen sharing has no video. Choose the screen or window again. If it continues, update your browser or Android System WebView.";
   }
   if (normalized.includes("receiver could not display a screen frame")) {
-    return "The receiver could not display the screen presentation. Restart the stream, then update the receiving browser or OS WebView if it still fails.";
+    return "Your contact could not view the screen. Restart sharing. If it continues, update the browser or Android System WebView on their device.";
   }
   if (
     normalized.includes("receiver could not load fallback media") ||
     normalized.includes("receiver could not decode shared media")
   ) {
-    return "The receiver could not decode the WebM presentation. Update the receiving browser or OS WebView and restart the stream. Screen-only sharing uses JPEG frames when camera and audio are off.";
+    return "Your contact could not play the presentation. Update the browser or Android System WebView on their device, then restart sharing. You can also try sharing only the screen, without camera or audio.";
   }
   if (
     normalized.includes("media recorder") ||
     normalized.includes("vp8/opus") ||
     normalized.includes("webm recording")
   ) {
-    return "This browser or OS WebView cannot encode the required VP8/Opus WebM stream. Update the browser or OS WebView, then try again.";
+    return "This device cannot record the required video format. Update your browser or Android System WebView and try again.";
   }
   if (
     normalized.includes("notallowed") ||
     normalized.includes("permission") ||
     normalized.includes("denied")
   ) {
-    return "Camera, microphone, or screen permission was denied. Update runtime permissions and try again.";
+    return "Camera, microphone, or screen permission was denied. Allow access in your device or browser settings and try again.";
   }
   if (normalized.includes("notfound") || normalized.includes("no device")) {
     return "The selected camera or microphone is unavailable.";
@@ -44,31 +44,31 @@ export function mediaErrorMessage(value: string, os = ""): string {
     normalized.includes("peer") &&
     (normalized.includes("unavailable") || normalized.includes("respond"))
   ) {
-    return "The paired peer is unavailable for this streaming action. Local capture was stopped.";
+    return "Your contact is unavailable. Sharing from this device has stopped.";
   }
   if (
     normalized.includes("unavailable") ||
     normalized.includes("disabled on this platform")
   ) {
-    return "The selected media source is not supported in this runtime.";
+    return "This device does not support the selected media source.";
   }
   if (normalized.includes("congested")) {
-    return "The connection is congested. The app is restarting the live stream.";
+    return "The connection is busy. Restarting sharing…";
   }
-  return "The presentation stream could not continue. Try again or check diagnostics.";
+  return "The presentation could not continue. Try again or check Software events in Settings.";
 }
 
 function screenCapturePermissionMessage(os: string): string {
   switch (os.toLowerCase()) {
     case "linux":
-      return "Linux screen sharing was not authorized. Start it again from the app and choose a screen or window in the system picker. If the picker does not appear or selection still fails, check your browser permissions and desktop screen-sharing service.";
+      return "Screen sharing was not authorized on Linux. Try again and choose a screen or window in the system picker. If it fails, check your browser permissions and desktop screen-sharing service.";
     case "macos":
-      return "macOS screen sharing was not authorized. Start it again from the app and choose a screen or window. If no picker appears, allow your browser in System Settings under Privacy & Security, Screen Recording (or Screen & System Audio Recording), then fully restart the browser.";
+      return "Screen sharing was not authorized on macOS. Allow your browser in System Settings > Privacy & Security > Screen Recording (or Screen & System Audio Recording). Restart the browser, then choose a screen or window.";
     case "windows":
-      return "Windows screen sharing was not authorized. Start it again from the app and choose a screen or window in the system picker. If no picker appears, restart the app and check that Windows or organization policy permits screen capture.";
+      return "Screen sharing was not authorized on Windows. Try again and choose a screen or window. If it fails, check whether Windows settings or organization policy block screen capture.";
     case "android":
-      return "Android screen sharing was not authorized. Allow capture in the browser or system picker, then retry. Camera and microphone also need runtime permission.";
+      return "Screen sharing was not authorized on Android. Approve capture in the browser or system picker and try again. Camera and microphone require separate permissions.";
     default:
-      return "Screen sharing was not authorized. Start it again from the app and choose a screen or window in the system or browser picker. Display selection must be approved for each request.";
+      return "Screen sharing was not authorized. Try again and choose a screen or window in the system or browser picker. Approval is required for each request.";
   }
 }

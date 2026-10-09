@@ -110,7 +110,7 @@ export class FileTransferController {
       applyTransferPauseReasons(transfer, restored);
       this.options.onChange(transfer);
       this.options.onError(
-        "File pause/resume could not be shared with the peer",
+        "The transfer change could not be sent to your contact.",
         error,
       );
     }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   events: [] as string[],
   delivered: 0,
-  fileBatch: vi.fn(),
+  fileUpload: vi.fn(),
   fileDeliver: vi.fn(),
   fileTransfer: vi.fn(),
 }));
@@ -14,7 +14,7 @@ vi.mock("../lib/api.js", () => ({
   },
   api: {
     fileTransfer: mocks.fileTransfer,
-    fileBatch: mocks.fileBatch,
+    fileUpload: mocks.fileUpload,
     fileDeliver: mocks.fileDeliver,
   },
 }));
@@ -35,19 +35,20 @@ describe("FileBatchSender durable workflow", () => {
       stagedChunks: 0,
       resumed: false,
     });
-    mocks.fileBatch.mockReset().mockImplementation((chunks: unknown[]) => {
-      mocks.events.push("stage");
-      const indexed = chunks as Array<{ index: number }>;
-      return Promise.resolve({
-        transfer: {
-          transferId: "file-workflow",
-          totalChunks: 3,
-          stagedChunks: Math.max(...indexed.map((chunk) => chunk.index)) + 1,
-          receivedChunks: 0,
-          complete: false,
-        },
+    mocks.fileUpload
+      .mockReset()
+      .mockImplementation((_id: string, index: number, bytes: Blob) => {
+        mocks.events.push("stage");
+        return Promise.resolve({
+          transfer: {
+            transferId: "file-workflow",
+            totalChunks: 3,
+            stagedChunks: index + Math.ceil(bytes.size / 2),
+            receivedChunks: 0,
+            complete: false,
+          },
+        });
       });
-    });
     mocks.fileDeliver.mockReset().mockImplementation(() => {
       mocks.events.push("deliver");
       mocks.delivered = Math.min(3, mocks.delivered + 2);
@@ -80,7 +81,10 @@ describe("FileBatchSender durable workflow", () => {
         size: 6,
       }),
     );
-    expect(mocks.fileBatch).toHaveBeenCalledTimes(2);
+    expect(mocks.fileUpload).toHaveBeenCalledTimes(2);
+    const firstBody = mocks.fileUpload.mock.calls[0]?.[2] as Blob;
+    expect(await firstBody.text()).toBe("abcd");
+    expect(firstBody.size).toBe(4);
     expect(mocks.fileDeliver).toHaveBeenCalledTimes(2);
     expect(mocks.events).toEqual(["stage", "stage", "deliver", "deliver"]);
     expect(result).toMatchObject({
@@ -102,8 +106,39 @@ describe("FileBatchSender durable workflow", () => {
       totalChunks: 3,
     });
     expect(mocks.fileTransfer).not.toHaveBeenCalled();
-    expect(mocks.fileBatch).not.toHaveBeenCalled();
+    expect(mocks.fileUpload).not.toHaveBeenCalled();
     expect(mocks.fileDeliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards a binary staging response after cancellation", async () => {
+    let finish!: (value: unknown) => void;
+    mocks.fileUpload.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const sender = new FileBatchSender({ getProtocol: () => undefined });
+    const send = sender.send(new File(["abcdef"], "test.bin"), "client-cancel");
+    await vi.waitFor(() => expect(mocks.fileUpload).toHaveBeenCalledOnce());
+    sender.cancel("file-workflow");
+    finish({
+      transfer: {
+        transferId: "file-workflow",
+        totalChunks: 3,
+        stagedChunks: 2,
+      },
+    });
+    await expect(send).rejects.toMatchObject({
+      name: "FileSendCancelledError",
+    });
+    expect(mocks.fileDeliver).not.toHaveBeenCalled();
+  });
+
+  it("rejects zero-byte sources before allocating a transfer", async () => {
+    const sender = new FileBatchSender({ getProtocol: () => undefined });
+    await expect(
+      sender.send(new File([], "empty.bin"), "client-empty"),
+    ).rejects.toThrow();
+    expect(mocks.fileTransfer).not.toHaveBeenCalled();
+    expect(mocks.fileUpload).not.toHaveBeenCalled();
   });
 
   it("discards a restored delivery response after cancellation", async () => {
@@ -145,7 +180,7 @@ describe("FileBatchSender durable workflow", () => {
     const progress = vi.fn();
     await expect(
       sender.resumeStored("file-workflow", 3, 1, progress),
-    ).rejects.toThrow("peer did not confirm the completed file");
+    ).rejects.toThrow("The contact did not confirm the completed file.");
     expect(progress).not.toHaveBeenCalledWith(
       expect.objectContaining({ active: false, sent: 3, paused: false }),
     );
@@ -166,10 +201,14 @@ describe("FileBatchSender durable workflow", () => {
       "client-file-workflow",
     );
 
-    expect(mocks.fileBatch).toHaveBeenCalledTimes(1);
-    expect(mocks.fileBatch.mock.calls[0]?.[0]).toEqual([
-      expect.objectContaining({ index: 2, dataBase64: "ZWY" }),
+    expect(mocks.fileUpload).toHaveBeenCalledTimes(1);
+    expect(mocks.fileUpload.mock.calls[0]?.slice(0, 2)).toEqual([
+      "file-workflow",
+      2,
     ]);
+    expect(await (mocks.fileUpload.mock.calls[0]?.[2] as Blob).text()).toBe(
+      "ef",
+    );
     expect(mocks.events).toEqual(["stage", "deliver", "deliver"]);
   });
 });

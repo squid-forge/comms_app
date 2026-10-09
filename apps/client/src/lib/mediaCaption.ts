@@ -16,7 +16,7 @@ export function createLiveCaption(
   language = "",
 ): LiveCaption {
   const normalized = sanitizeFreeText(text, MAX_LIVE_CAPTION_CHARS).trim();
-  if (!normalized) throw new Error("Enter caption text before sending");
+  if (!normalized) throw new Error("Enter a caption before sending.");
   if (!Number.isSafeInteger(sequence) || sequence <= 0)
     throw new Error("Caption sequence is invalid");
   if (language && (language.length > 35 || !LANGUAGE_TAG.test(language)))

@@ -23,7 +23,7 @@ grep -Fq './run.sh                            Set up, build, and launch the desk
   <<<"$help_output"
 grep -Fq './run.sh two                        Launch two isolated browser peers' \
   <<<"$help_output"
-grep -Fq './run.sh android [options]          Clean, build, install, clear data, and launch Android' \
+grep -Fq './run.sh android [options]          Build, update, and launch Android (preserves data)' \
   <<<"$help_output"
 
 legacy_commands=(

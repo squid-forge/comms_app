@@ -40,9 +40,39 @@ pub(crate) async fn client_file_chunk_batch(
     let input = ValidatedChunkBatch::new(input).map_err(map_file_transfer_error)?;
     let chunk_sizes = input.chunk_sizes();
     let first = input.chunks()[0].clone();
+    let (cache, _batch_lease) = claim_outbound_batch(&state, &session, &first, chunk_sizes)?;
+    let _spool_guard = state.outbound_file_lock.lock().await;
+    validate_staging_scope(&state, &session, &first, chunk_sizes)?;
+    let staged = applets::file_transfer::stage_outbound_batch(
+        state.file_dir.as_ref().map(|path| path.as_path()),
+        &cache,
+        input.input(),
+    )
+    .await
+    .map_err(map_file_transfer_error)?;
+    Ok(Json(staging_response(staged)))
+}
+
+pub(super) fn claim_outbound_batch(
+    state: &AppState,
+    session: &SessionRecord,
+    first: &applets::file_transfer::FileChunkInput,
+    chunk_sizes: &[(usize, usize)],
+) -> Result<
+    (
+        applets::file_transfer::ReceiveCacheContext,
+        OutboundBatchLease,
+    ),
+    AppError,
+> {
     let mut batch_lease = OutboundBatchLease::new(state.clone(), first.transfer_id.clone());
     let cache = {
         let mut inner = state.write_inner();
+        if !inner.settings.peer.verified {
+            return Err(AppError::forbidden(
+                "verify the active peer identity before staging files",
+            ));
+        }
         let current_pairing_id = inner
             .pairing
             .as_ref()
@@ -56,7 +86,7 @@ pub(crate) async fn client_file_chunk_batch(
             transfer,
             &session.session_id,
             &current_pairing_id,
-            &first,
+            first,
             chunk_sizes,
         )?;
         if transfer.owner_session_id.is_empty() {
@@ -77,15 +107,46 @@ pub(crate) async fn client_file_chunk_batch(
         batch_lease.arm();
         inner.receive_cache_context()
     };
-    let _spool_guard = state.outbound_file_lock.lock().await;
-    let staged = applets::file_transfer::stage_outbound_batch(
-        state.file_dir.as_ref().map(|path| path.as_path()),
-        &cache,
-        input.input(),
-    )
-    .await
-    .map_err(map_file_transfer_error)?;
-    Ok(Json(FileStageResponse {
+    Ok((cache, batch_lease))
+}
+
+pub(super) fn validate_staging_scope(
+    state: &AppState,
+    session: &SessionRecord,
+    first: &applets::file_transfer::FileChunkInput,
+    chunk_sizes: &[(usize, usize)],
+) -> Result<(), AppError> {
+    let inner = state.read_inner();
+    if !inner.settings.peer.verified {
+        return Err(AppError::forbidden("active peer verification was revoked"));
+    }
+    let pairing = inner
+        .pairing
+        .as_ref()
+        .ok_or_else(|| AppError::bad_request("active peer changed during the file transfer"))?;
+    let transfer = inner
+        .outbound_file_transfers
+        .get(&first.transfer_id)
+        .ok_or_else(|| AppError::bad_request("file transfer allocation was removed"))?;
+    validate_outbound_file_batch(
+        transfer,
+        &session.session_id,
+        &pairing.pairing_id,
+        first,
+        chunk_sizes,
+    )?;
+    if transfer.paused_locally {
+        return Err(AppError::bad_request(
+            "file transfer is paused by the sender",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn staging_response(
+    staged: applets::file_transfer::OutboundSpoolEntry,
+) -> FileStageResponse {
+    FileStageResponse {
         staged: true,
         transfer: OutboundTransferStatus {
             transfer_id: staged.metadata.transfer_id,
@@ -100,7 +161,7 @@ pub(crate) async fn client_file_chunk_batch(
             outgoing: true,
             total_bytes: staged.metadata.size,
         },
-    }))
+    }
 }
 
 pub(crate) async fn client_file_transfer_deliver(
@@ -377,8 +438,10 @@ async fn deliver_outbound_batch(
     if let Some((message, changed)) = completed_offer {
         if let Err(error) = state.persist().await {
             warn!(error = %error, transfer_id = %first.transfer_id, "peer acknowledged completed file but local history persistence failed");
-            response.persistence_warning =
-                Some("file delivered but local history could not be written".to_string());
+            response.persistence_warning = Some(
+                "The file was delivered, but it could not be saved in this device’s history."
+                    .to_string(),
+            );
         }
         if changed {
             state.broadcast(WsEvent {
@@ -404,8 +467,10 @@ async fn deliver_outbound_batch(
         .await
         {
             warn!(error = ?error, transfer_id = %first.transfer_id, "completed outbound staging data could not be removed");
-            response.persistence_warning =
-                Some("file delivered, but encrypted staging cleanup needs attention".to_string());
+            response.persistence_warning = Some(
+                "The file was delivered, but its temporary encrypted copy could not be removed."
+                    .to_string(),
+            );
         } else {
             state
                 .write_inner()
@@ -416,7 +481,7 @@ async fn deliver_outbound_batch(
     Ok(response)
 }
 
-struct OutboundBatchLease {
+pub(super) struct OutboundBatchLease {
     state: AppState,
     transfer_id: String,
     armed: bool,

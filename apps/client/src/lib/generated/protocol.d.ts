@@ -47,8 +47,6 @@ export type FileChunkInput = FileMetadata & {
   dataBase64: string;
 };
 export type MediaControl = {
-  [k: string]: unknown;
-} & {
   version: 1;
   sessionId: string;
   stream: "control";

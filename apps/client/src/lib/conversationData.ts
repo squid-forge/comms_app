@@ -12,6 +12,7 @@ interface ConversationClearOptions {
   hasPairing: boolean;
   canClearBoth: boolean;
   busy: boolean;
+  isCurrent: () => boolean;
   confirmAction: (message: string) => Promise<boolean>;
   setBusy: (scope: ConversationClearScope | "") => void;
   clearClientState: () => Promise<void>;
@@ -22,13 +23,14 @@ interface ConversationClearOptions {
 const copy = {
   local: {
     prompt:
-      "Clear this chat's messages, metadata, and app-owned cached files from this device? Exported files, the paired contact, verification, and local app session will remain.",
-    complete: "Local chat cache cleared; pairing and session retained",
+      "Clear this conversation’s messages, metadata, and cached files from this device? Exported files, the contact, identity verification, and your session will remain.",
+    complete:
+      "Conversation data cleared from this device. Pairing and session retained.",
   },
   both: {
     prompt:
-      "Permanently clear this chat's messages, metadata, and app-owned cached files on both online devices? Exported files and the pairing/session token will remain.",
-    complete: "Chat data cleared on both devices; session retained",
+      "Clear this conversation’s messages, metadata, and cached files from both online devices? Exported files, pairing, and sessions will remain.",
+    complete: "Conversation data cleared on both devices. Session retained.",
   },
 } as const;
 
@@ -42,7 +44,11 @@ export async function clearConversationData(
     (scope === "both" && !options.canClearBoth)
   )
     return;
-  if (!(await options.confirmAction(copy[scope].prompt))) return;
+  if (
+    !(await options.confirmAction(copy[scope].prompt)) ||
+    !options.isCurrent()
+  )
+    return;
 
   options.setBusy(scope);
   try {
@@ -51,12 +57,13 @@ export async function clearConversationData(
         scope === "local"
           ? await options.api.clearConversationLocal()
           : await options.api.clearConversationBoth();
+      if (!options.isCurrent()) return;
       if (result.persistenceWarning) {
         options.notify(result.persistenceWarning, "error");
         return;
       }
       await options.clearClientState();
-      options.notify(copy[scope].complete, "ok");
+      if (options.isCurrent()) options.notify(copy[scope].complete, "ok");
     });
   } finally {
     options.setBusy("");

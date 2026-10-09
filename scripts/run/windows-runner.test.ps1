@@ -33,6 +33,18 @@ echo installed>node_modules\fixture.txt
   $env:FAKE_NPM_LOG = Join-Path $testRoot "npm.log"
 
   . (Join-Path $PSScriptRoot "../../run.ps1")
+  if ((Get-CommsAndroidTarget @()) -ne "aarch64" -or
+      (Get-CommsAndroidTarget @("--target", "x86_64")) -ne "x86_64") {
+    throw "Android APK target selection failed."
+  }
+  foreach ($invalidAndroidArguments in @(
+      @("--target", "invalid"), @("--clean"), @("--target", "aarch64", "--release")
+    )) {
+    $rejected = $false
+    try { Get-CommsAndroidTarget $invalidAndroidArguments | Out-Null }
+    catch { $rejected = $true }
+    if (-not $rejected) { throw "Android APK command accepted unsupported arguments." }
+  }
   $originalClientRoot = $ClientRoot
   $ClientRoot = $fixtureClient
 

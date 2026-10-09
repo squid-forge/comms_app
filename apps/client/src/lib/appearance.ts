@@ -6,9 +6,20 @@ export type ThemeMode =
   | "forest"
   | "aurora"
   | "sand"
-  | "sunrise";
+  | "sunrise"
+  | "ocean"
+  | "rose";
 export type ResolvedTheme = Exclude<ThemeMode, "system">;
-export type Accent = "purple" | "grey" | "red" | "blue" | "teal" | "amber";
+export type Accent =
+  | "purple"
+  | "grey"
+  | "red"
+  | "blue"
+  | "teal"
+  | "amber"
+  | "pink"
+  | "orange"
+  | "green";
 export type ContrastMode = "standard" | "high";
 export type UiScale =
   | "smallest"
@@ -54,13 +65,15 @@ export const DEFAULT_APPEARANCE: AppearancePreferences = {
 
 export const THEME_OPTIONS = [
   { value: "system", label: "System", description: "Match this device" },
-  { value: "dark", label: "Obsidian", description: "Neutral dark" },
-  { value: "light", label: "Cloud", description: "Neutral light" },
-  { value: "midnight", label: "Midnight", description: "Deep blue" },
-  { value: "forest", label: "Forest", description: "Evergreen" },
-  { value: "aurora", label: "Aurora", description: "Violet night" },
-  { value: "sand", label: "Sand", description: "Warm light" },
-  { value: "sunrise", label: "Sunrise", description: "Soft coral" },
+  { value: "dark", label: "Dark", description: "Graphite surfaces" },
+  { value: "light", label: "Light", description: "White and stone" },
+  { value: "midnight", label: "Ink", description: "Blue black" },
+  { value: "forest", label: "Pine", description: "Muted green" },
+  { value: "aurora", label: "Plum", description: "Muted violet" },
+  { value: "sand", label: "Paper", description: "Warm ivory" },
+  { value: "sunrise", label: "Clay", description: "Warm grey" },
+  { value: "ocean", label: "Ocean", description: "Deep turquoise" },
+  { value: "rose", label: "Rose", description: "Soft pink" },
 ] as const satisfies readonly AppearanceOption<ThemeMode>[];
 
 export const ACCENT_OPTIONS = [
@@ -70,6 +83,9 @@ export const ACCENT_OPTIONS = [
   { value: "amber", label: "Amber", description: "Amber highlights" },
   { value: "red", label: "Red", description: "Red highlights" },
   { value: "grey", label: "Slate", description: "Slate highlights" },
+  { value: "pink", label: "Pink", description: "Pink highlights" },
+  { value: "orange", label: "Orange", description: "Orange highlights" },
+  { value: "green", label: "Green", description: "Green highlights" },
 ] as const satisfies readonly AppearanceOption<Accent>[];
 
 export const UI_SCALE_OPTIONS = [

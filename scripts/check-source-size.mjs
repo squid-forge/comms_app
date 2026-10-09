@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const allowedDocuments = new Set([
+  "AGENT.md",
+  "AGENTS.md",
   "README.md",
   "docs/ARCHITECTURE.md",
   "ISSUES.md",

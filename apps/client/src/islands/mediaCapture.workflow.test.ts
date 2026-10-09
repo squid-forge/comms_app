@@ -35,6 +35,28 @@ function stream(track: FakeTrack): MediaStream {
 describe("capture permission lifecycle", () => {
   beforeEach(setupMediaHarness);
 
+  it("releases microphone access even if its recorder cannot stop", async () => {
+    const microphone = new FakeTrack("audio");
+    mocks.openUserCapture.mockResolvedValue(stream(microphone));
+    const { pipeline } = createPipeline([]);
+    try {
+      await pipeline.startCapture({
+        ...screenShare,
+        screen: false,
+        microphone: true,
+      });
+      const recorder = FakeRecorder.instances.at(-1)!;
+      expect(recorder).toBeDefined();
+      recorder.stop = () => {
+        throw new Error("source permission revoked");
+      };
+      await pipeline.stopStreaming();
+      expect(microphone.readyState).toBe("ended");
+    } finally {
+      pipeline.destroy();
+    }
+  });
+
   it("releases screen tracks granted after sharing was stopped", async () => {
     const permission = deferred<MediaStream>();
     const track = new FakeTrack("video");

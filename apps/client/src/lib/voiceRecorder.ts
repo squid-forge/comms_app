@@ -56,6 +56,9 @@ export class VoiceRecorder {
   private chunks: BlobPart[] = [];
   private startedAt = 0;
   private mimeType = "";
+  private captureGeneration = 0;
+  private stopPromise: Promise<File | null> | null = null;
+  private resolveStop: ((file: File | null) => void) | null = null;
 
   constructor(options: VoiceRecorderOptions = {}) {
     this.isTypeSupported =
@@ -77,19 +80,25 @@ export class VoiceRecorder {
   async start(): Promise<void> {
     if (this.recorder) return;
     if (typeof MediaRecorder === "undefined") {
-      throw new Error("Audio recording is not supported in this browser.");
+      throw new Error("Voice recording is not supported on this device.");
     }
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getUserMedia !== "function"
     ) {
-      throw new Error("Audio recording is not supported in this browser.");
+      throw new Error("Voice recording is not supported on this device.");
     }
+    const generation = ++this.captureGeneration;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = pickAudioMimeType(this.isTypeSupported);
+    if (generation !== this.captureGeneration) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    let mimeType: string;
     let recorder: MediaRecorder;
     try {
+      mimeType = pickAudioMimeType(this.isTypeSupported);
       recorder = mimeType
         ? new MediaRecorder(stream, { mimeType })
         : new MediaRecorder(stream);
@@ -105,7 +114,16 @@ export class VoiceRecorder {
     this.chunks = [];
     this.mimeType = recorder.mimeType || mimeType || "audio/webm";
     recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) this.chunks.push(event.data);
+      if (this.recorder === recorder && event.data.size > 0)
+        this.chunks.push(event.data);
+    };
+    recorder.onerror = () => {
+      if (this.recorder === recorder) this.cancel();
+    };
+    // OS permission revocation or device loss can stop capture without a user
+    // stop action. Discard that session and release every microphone track.
+    recorder.onstop = () => {
+      if (this.recorder === recorder) this.cancel();
     };
     this.startedAt = Date.now();
     try {
@@ -118,41 +136,45 @@ export class VoiceRecorder {
 
   /** Stop capturing and resolve the recorded clip as a `File` (or null). */
   stop(): Promise<File | null> {
+    this.captureGeneration += 1;
     const recorder = this.recorder;
     if (!recorder) {
       this.release();
       return Promise.resolve(null);
     }
-    return new Promise<File | null>((resolve) => {
-      recorder.onstop = () => {
-        const chunks = this.chunks;
-        const mimeType = this.mimeType;
-        this.release();
-        if (chunks.length === 0) {
-          resolve(null);
-          return;
-        }
-        const blob = new Blob(chunks, { type: mimeType });
-        resolve(
+    if (this.stopPromise) return this.stopPromise;
+    const promise = new Promise<File | null>((resolve) => {
+      this.resolveStop = resolve;
+    });
+    this.stopPromise = promise;
+    recorder.onstop = () => {
+      const chunks = this.chunks;
+      const mimeType = this.mimeType;
+      const resolve = this.resolveStop;
+      this.resolveStop = null;
+      this.release();
+      if (!chunks.length) resolve?.(null);
+      else
+        resolve?.(
           markFileAsLocallyGenerated(
-            new File([blob], `voice-message.${audioFileExtension(mimeType)}`, {
+            new File(chunks, `voice-message.${audioFileExtension(mimeType)}`, {
               type: mimeType,
               lastModified: 0,
             }),
           ),
         );
-      };
-      try {
-        recorder.stop();
-      } catch {
-        this.release();
-        resolve(null);
-      }
-    });
+    };
+    try {
+      recorder.stop();
+    } catch {
+      this.cancel();
+    }
+    return promise;
   }
 
   /** Stop and discard the in-progress clip without producing a file. */
   cancel(): void {
+    this.captureGeneration += 1;
     const recorder = this.recorder;
     if (recorder) {
       recorder.ondataavailable = null;
@@ -163,10 +185,18 @@ export class VoiceRecorder {
         // Ignore — the clip is being discarded regardless.
       }
     }
+    this.resolveStop?.(null);
+    this.resolveStop = null;
     this.release();
   }
 
   private release(): void {
+    if (this.recorder) {
+      this.recorder.ondataavailable = null;
+      this.recorder.onstop = null;
+      this.recorder.onerror = null;
+    }
+    this.stopPromise = null;
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
     this.recorder = null;

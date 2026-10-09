@@ -26,7 +26,7 @@ test("unexpected action errors become bounded user guidance", () => {
   );
   assert.match(
     formatUnexpectedActionMessage(new Error("capture is unavailable")),
-    /not available/u,
+    /not supported on this device/u,
   );
   assert.match(
     formatUnexpectedActionMessage(new Error("timed out")),

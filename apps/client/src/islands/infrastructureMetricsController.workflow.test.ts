@@ -43,7 +43,7 @@ describe("InfrastructureMetricsController", () => {
     expect(controller.view.peerRttMs).toBe(300);
     expect(controller.view.localRttMs).toBe(40);
     expect(controller.view.health).toBe("fair");
-    expect(controller.view.bottleneck).toBe("Encrypted peer path latency");
+    expect(controller.view.bottleneck).toBe("Delay reaching your contact");
 
     controller.recordSocketBytes(1_000);
     controller.recordMedia({
@@ -86,7 +86,7 @@ describe("InfrastructureMetricsController", () => {
     );
     expect(controller.view.failedPeerRequests).toBe(1);
     expect(controller.view.health).toBe("poor");
-    expect(controller.view.bottleneck).toBe("Encrypted peer delivery");
+    expect(controller.view.bottleneck).toBe("Encrypted message delivery");
   });
 
   it("identifies main-thread scheduling as a distinct bottleneck", () => {

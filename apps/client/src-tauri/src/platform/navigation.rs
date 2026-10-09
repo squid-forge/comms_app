@@ -1,23 +1,63 @@
 use secure_comms_backend::EmbeddedBackendController;
-use std::sync::Arc;
-use tauri::{Runtime, Url, plugin::TauriPlugin};
+use std::sync::{Arc, Mutex};
+use tauri::{
+    Runtime, Url,
+    plugin::TauriPlugin,
+    webview::{PermissionKind, PermissionResponse},
+};
 
-pub fn plugin<R: Runtime>(controller: Arc<EmbeddedBackendController>) -> TauriPlugin<R> {
+pub fn plugin<R: Runtime>(
+    controller: Arc<EmbeddedBackendController>,
+    permission_page: Arc<Mutex<Option<Url>>>,
+) -> TauriPlugin<R> {
     tauri::plugin::Builder::new("secure-navigation")
         .on_navigation(move |webview, url| {
             if webview.label() != "main" {
                 return false;
             }
             let status = controller.status();
-            navigation_allowed(
+            let allowed = navigation_allowed(
                 url,
                 status
                     .info
                     .as_ref()
                     .map(|backend| backend.base_url.as_str()),
-            )
+            );
+            if allowed && let Ok(mut page) = permission_page.lock() {
+                *page = Some(url.clone());
+            }
+            allowed
         })
         .build()
+}
+
+// Keep OS consent for capture; deny unrelated and future WebView capabilities.
+// Navigation and CSP separately restrict the content able to make requests.
+pub(crate) fn permission_response(
+    label: &str,
+    page: Option<&Url>,
+    backend_base_url: Option<&str>,
+    kind: PermissionKind,
+) -> PermissionResponse {
+    let trusted = label == "main"
+        && page
+            .zip(backend_base_url)
+            .and_then(|(page, backend)| {
+                Url::parse(backend)
+                    .ok()
+                    .map(|backend| same_origin(page, &backend))
+            })
+            .unwrap_or(false);
+    if trusted
+        && matches!(
+            kind,
+            PermissionKind::Camera | PermissionKind::Microphone | PermissionKind::DisplayCapture
+        )
+    {
+        PermissionResponse::Default
+    } else {
+        PermissionResponse::Deny
+    }
 }
 
 fn navigation_allowed(url: &Url, backend_base_url: Option<&str>) -> bool {
@@ -56,11 +96,67 @@ pub(super) fn same_origin(left: &Url, right: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::navigation_allowed;
+    use super::{navigation_allowed, permission_response};
     use tauri::Url;
+    use tauri::webview::{PermissionKind, PermissionResponse};
 
     fn url(value: &str) -> Url {
         Url::parse(value).expect("test URL should parse")
+    }
+
+    #[test]
+    fn capture_keeps_os_consent_only_for_the_bound_main_backend() {
+        let backend = "http://127.0.0.1:39111";
+        for kind in [
+            PermissionKind::Camera,
+            PermissionKind::Microphone,
+            PermissionKind::DisplayCapture,
+        ] {
+            assert!(matches!(
+                permission_response(
+                    "main",
+                    Some(&url("http://127.0.0.1:39111/app")),
+                    Some(backend),
+                    kind
+                ),
+                PermissionResponse::Default
+            ));
+            for page in [
+                "http://127.0.0.1:39112/app",
+                "https://example.test",
+                "tauri://localhost",
+                "http://user@127.0.0.1:39111/app",
+            ] {
+                assert!(matches!(
+                    permission_response("main", Some(&url(page)), Some(backend), kind),
+                    PermissionResponse::Deny
+                ));
+            }
+            assert!(matches!(
+                permission_response("other", Some(&url(backend)), Some(backend), kind),
+                PermissionResponse::Deny
+            ));
+            assert!(matches!(
+                permission_response("main", None, Some(backend), kind),
+                PermissionResponse::Deny
+            ));
+            assert!(matches!(
+                permission_response("main", Some(&url(backend)), None, kind),
+                PermissionResponse::Deny
+            ));
+        }
+        for kind in [
+            PermissionKind::Midi,
+            PermissionKind::MediaKeySystemAccess,
+            PermissionKind::Geolocation,
+            PermissionKind::ClipboardRead,
+            PermissionKind::Other,
+        ] {
+            assert!(matches!(
+                permission_response("main", Some(&url(backend)), Some(backend), kind),
+                PermissionResponse::Deny
+            ));
+        }
     }
 
     #[test]
