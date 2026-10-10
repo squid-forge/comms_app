@@ -35,6 +35,8 @@ export interface AppearancePreferences {
   accent: Accent;
   contrast: ContrastMode;
   scale: UiScale;
+  customBase?: string;
+  customAccent?: string;
 }
 
 export interface AppearanceOption<T extends string> {
@@ -110,12 +112,20 @@ function includes<T extends string>(
   return value !== null && values.some((candidate) => candidate === value);
 }
 
+export function isHexColor(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
+
 export function readAppearance(store: PreferenceReader): AppearancePreferences {
   const theme = store.getItem(THEME_PREFERENCE_KEY);
   const accent = store.getItem(ACCENT_PREFERENCE_KEY);
   const contrast = store.getItem(CONTRAST_PREFERENCE_KEY);
   const scale = store.getItem(SCALE_PREFERENCE_KEY);
+  const customBase = store.getItem("secure-comms-custom-base");
+  const customAccent = store.getItem("secure-comms-custom-accent");
   return {
+    ...(isHexColor(customBase) ? { customBase } : {}),
+    ...(isHexColor(customAccent) ? { customAccent } : {}),
     theme: includes(THEMES, theme) ? theme : DEFAULT_APPEARANCE.theme,
     accent: includes(ACCENTS, accent) ? accent : DEFAULT_APPEARANCE.accent,
     contrast: includes(CONTRAST_MODES, contrast)
@@ -133,6 +143,14 @@ export function writeAppearance(
   store.setItem(ACCENT_PREFERENCE_KEY, preferences.accent);
   store.setItem(CONTRAST_PREFERENCE_KEY, preferences.contrast);
   store.setItem(SCALE_PREFERENCE_KEY, preferences.scale);
+  store.setItem(
+    "secure-comms-custom-base",
+    isHexColor(preferences.customBase) ? preferences.customBase : "",
+  );
+  store.setItem(
+    "secure-comms-custom-accent",
+    isHexColor(preferences.customAccent) ? preferences.customAccent : "",
+  );
 }
 
 export function resolveTheme(

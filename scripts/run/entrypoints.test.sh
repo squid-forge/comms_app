@@ -19,12 +19,28 @@ unset COMMS_APP_STATE_ROOT COMMS_APP_RUNTIME_ROOT
 
 help_output="$("$repo_source/run.sh" help)"
 
-grep -Fq './run.sh                            Set up, build, and launch the desktop app' \
-  <<<"$help_output"
-grep -Fq './run.sh two                        Launch two isolated browser peers' \
-  <<<"$help_output"
-grep -Fq './run.sh android [options]          Build, update, and launch Android (preserves data)' \
-  <<<"$help_output"
+grep -Fq './run.sh                   Prepare and open the app in your browser' <<<"$help_output"
+grep -Fq './run.sh android           Build, install, and open on a connected Android device' <<<"$help_output"
+grep -Fq './run.sh doctor            Check desktop requirements' <<<"$help_output"
+grep -Fq './run.sh help --advanced' <<<"$help_output"
+if grep -Fq 'clear-runtime-cache' <<<"$help_output"; then
+  echo "Basic help exposes destructive maintenance commands." >&2
+  exit 1
+fi
+for help_flag in --help -h; do
+  [[ "$("$repo_source/run.sh" "$help_flag")" == "$help_output" ]]
+done
+advanced_help="$("$repo_source/run.sh" help --advanced)"
+grep -Fq 'clear-runtime-cache' <<<"$advanced_help"
+grep -Fq 'COMMS_APP_STATE_ROOT' <<<"$advanced_help"
+if "$repo_source/run.sh" help unexpected >/dev/null 2>&1; then
+  echo "Help accepted an unsupported option." >&2
+  exit 1
+fi
+if [[ -e "$COMMS_APP_CACHE_ROOT" || -e "$XDG_STATE_HOME" ]]; then
+  echo "Help unexpectedly created cache or profile directories." >&2
+  exit 1
+fi
 
 legacy_commands=(
   desktop
@@ -60,12 +76,12 @@ if rg -q '"tauri"[[:space:]]*:' "$repo_source/apps/client/package.json"; then
 fi
 
 if rg -q 'secure-comms-client|launch_native_desktop_instances' \
-  "$repo_source/scripts/run/native-desktop.sh"; then
+  "$repo_source/scripts/run/desktop.sh"; then
   echo "Desktop launch still contains the superseded Tauri window path." >&2
   exit 1
 fi
-grep -Fq -- '--launch-browser' "$repo_source/scripts/run/native-desktop.sh"
-grep -Fq 'secure-comms-backend' "$repo_source/scripts/run/native-desktop.sh"
+grep -Fq -- '--launch-browser' "$repo_source/scripts/run/desktop.sh"
+grep -Fq 'secure-comms-backend' "$repo_source/scripts/run/desktop.sh"
 
 grep -Fq 'run_native_desktop_project 1 "$@"' "$repo_source/run.sh"
 grep -Fq 'run_native_desktop_project 2 "$@"' "$repo_source/run.sh"

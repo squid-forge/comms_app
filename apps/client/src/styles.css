@@ -56,6 +56,12 @@ select {
 }
 
 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  line-height: 1.25;
+  text-align: center;
   min-height: 40px;
   padding: 8px 13px;
   cursor: pointer;
@@ -177,6 +183,7 @@ textarea {
   width: 100%;
   height: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   color: var(--text);
@@ -201,14 +208,13 @@ textarea {
 }
 
 .app-feedback {
-  position: fixed;
-  z-index: 65;
-  top: 12px;
-  left: 50%;
-  width: min(680px, calc(100% - 24px));
+  position: relative;
+  grid-row: 1;
+  grid-column: 1;
+  min-width: 0;
   display: grid;
   gap: 8px;
-  transform: translateX(-50%);
+  padding: 8px 12px;
 }
 
 .app-feedback:empty {
@@ -358,6 +364,7 @@ textarea {
 
 .empty {
   margin: auto;
+  text-align: center;
   max-width: 44ch;
   color: var(--muted);
   font-family: var(--font-display);

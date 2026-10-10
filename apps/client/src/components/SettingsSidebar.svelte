@@ -31,6 +31,8 @@
   export let storageBusy = "";
   export let themeMode: ThemeMode = "system";
   export let accent: Accent = "blue";
+  export let customBase = "";
+  export let customAccent = "";
   export let contrastMode: ContrastMode = "standard";
   export let uiScale: UiScale = "comfortable";
   export let removeFileMetadata = true;
@@ -132,6 +134,8 @@
     <AppearanceSettings
       bind:themeMode
       bind:accent
+      bind:customBase
+      bind:customAccent
       bind:contrastMode
       bind:uiScale
       {onappearancechange}
@@ -162,7 +166,7 @@
         <span class="brand-mark" aria-hidden="true">SC</span>
         <div>
           <h3>Secure Comms</h3>
-          <span>Also known as Comms App · Alpha version</span>
+          <span>Version 0.1 · Alpha</span>
         </div>
       </div>
     </SettingsGroup>

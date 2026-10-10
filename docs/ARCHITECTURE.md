@@ -198,7 +198,7 @@ Restored delivery discards responses after cancellation and requires explicit
 backend completion. Visible tabs poll while incoming or outgoing work is
 unfinished; hidden tabs skip requests.
 
-Backend-only completion recovery no longer needs a visible tab or new peer
+Backend completion recovery runs independently of visible tabs and peer
 activity. On restart the sender asks the receiver about each incomplete,
 already-offered transfer with a pairing-scoped `file_status_query`; the receiver
 answers from its durable receive cache or, after cache eviction, from the
@@ -306,26 +306,37 @@ has no manual live caption control.
 
 Generated declarations come from the contract script and are not hand-edited.
 
+The desktop runner keeps requirements, builds, and browser launch in
+`scripts/run/desktop.sh`. `run.sh` and `run.ps1` launch with automatic setup by
+default. Basic help lists common user commands; `help --advanced` exposes
+maintenance and developer options. `doctor` checks desktop prerequisites on both
+platforms; `desktop-doctor` remains a Unix compatibility alias.
+
 On Android, Tao 0.37.1 initializes and retains the process application context
 before starting Rust. The keyring and Iroh consume that shared context;
 MainActivity delegates startup without calling a second NDK context initializer.
 The credential-context gate requires an ownership review when the locked runtime
 changes, because duplicate initialization aborts the native process.
 
-The shared conversation UI fills the viewport with a single header, message
-timeline, and composer. Settings use flat, separated rows; accents identify
-actions, selection, and state rather than decorating every section. Themes share
-the same layout and use restrained graphite, stone, ink, pine, plum, ivory, and
-clay palettes, with Ocean and Rose additions and nine accent choices. Stored
-theme identifiers remain unchanged, even where display names changed. Native
-HTML focus, drawers, reduced motion, touch targets, high contrast, and a
-keyboard/touch accessible 75–200% size slider remain supported. The
-source-policy gate rejects extra prose documents, editor residue, and source
-files above 800 lines. Maintained prose is explicitly limited to `README.md`,
-this file, and `ISSUES.md` (open follow-ups and current verification). User
-instruction inputs named `AGENT.md` or `AGENTS.md` are allowed separately. All
-three are formatted by the client gate. Modules must be split along ownership
-boundaries before they can merge.
+`App.svelte` uses Svelte 5 runes so reads from the runtime's reactive controller
+fields remain tracked across component boundaries. Startup authentication has a
+15-second abort deadline. Recovery notices occupy a separate grid row above the
+conversation and leave toolbar actions accessible during connection failures.
+
+The conversation UI uses one header, message timeline, and composer. Settings
+use separated rows; accents identify actions, selection, and state. Appearance
+includes nine themes (including Rose), System, nine accent presets, custom base
+and accent colors, high contrast, and a 75–200% size slider. Custom palettes
+derive surface and foreground colors from the selected base; accent shades are
+adjusted for readable text. Hex colors are validated before persistence and
+application. Preferences are device-local and existing theme identifiers remain
+valid.
+
+Native focus, drawers, reduced motion, and touch targets are shared across
+themes. The source-policy gate limits source files to 800 lines and maintained
+prose to `README.md`, `docs/ARCHITECTURE.md`, and `ISSUES.md`. User instructions
+in `AGENT.md` or `AGENTS.md` are allowed separately. Split modules along
+ownership boundaries.
 
 ## Unresolved risks
 
@@ -344,11 +355,10 @@ are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
   two-device runs of old sender/new receiver and the reverse. Exit requires a
   versioned key-rotation design, migration, and adversarial recovery tests.
 - **Large files:** completed local staging resumes after restart, but a partial
-  browser upload requires exact source reselection. Local uploads now use
-  bounded binary bodies; peer chunks retain JSON/base64 compatibility and
-  downloads lack HTTP ranges. Multi-gigabyte, concurrent-transfer memory, actual
-  disk-full, cross-process interruption, and device throughput evidence remain
-  unavailable.
+  browser upload requires exact source reselection. Local uploads use bounded
+  binary bodies; peer chunks retain JSON/base64 compatibility and downloads lack
+  HTTP ranges. Multi-gigabyte, concurrent-transfer memory, actual disk-full,
+  cross-process interruption, and device throughput evidence remain unavailable.
 - **Maintainability:** runtime inheritance has been replaced by composition;
   Rust fuzz/coverage gates and resolution or formal acceptance of GTK/glib
   advisory constraints remain.

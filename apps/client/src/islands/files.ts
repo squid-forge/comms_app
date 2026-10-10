@@ -29,14 +29,9 @@ class FileSendCancelledError extends Error {
 }
 
 /**
- * Stages bounded binary slices in the backend's encrypted spool, then delivers
- * the existing resumable peer protocol from Rust.
- *
- * The sender validates the size, starts a transfer (`POST /files/transfers`),
- * then uploads all batches to durable local storage. Only after the backend has
- * verified the complete file commitment does delivery begin. Peer progress is
- * still authoritative and monotonic, while restart recovery no longer depends
- * on a browser-owned `File` object.
+ * Stages bounded binary slices in the encrypted backend spool. Delivery starts
+ * after Rust verifies the complete file commitment. Peer acknowledgements own
+ * delivery progress; completed staging can resume without the browser's File.
  */
 export class FileBatchSender {
   private readonly getProtocol: () => ProtocolConfig | undefined;

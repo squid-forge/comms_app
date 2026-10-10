@@ -13,11 +13,15 @@
 
   export let themeMode: ThemeMode = DEFAULT_APPEARANCE.theme;
   export let accent: Accent = DEFAULT_APPEARANCE.accent;
+  export let customBase = "";
+  export let customAccent = "";
   export let contrastMode: ContrastMode = DEFAULT_APPEARANCE.contrast;
   export let uiScale: UiScale = DEFAULT_APPEARANCE.scale;
   export let onappearancechange: () => void = () => {};
 
   $: isDefault =
+    !customBase &&
+    !customAccent &&
     themeMode === DEFAULT_APPEARANCE.theme &&
     accent === DEFAULT_APPEARANCE.accent &&
     contrastMode === DEFAULT_APPEARANCE.contrast &&
@@ -31,11 +35,13 @@
 
   function selectTheme(theme: ThemeMode) {
     themeMode = theme;
+    customBase = "";
     onappearancechange();
   }
 
   function selectAccent(nextAccent: Accent) {
     accent = nextAccent;
+    customAccent = "";
     onappearancechange();
   }
 
@@ -51,6 +57,8 @@
   }
 
   function resetAppearance() {
+    customBase = "";
+    customAccent = "";
     ({
       theme: themeMode,
       accent,
@@ -64,7 +72,7 @@
 <SettingsGroup
   eyebrow="Appearance"
   title="Color and scale"
-  description={`${themeOption.label} theme · ${scaleOption.description}`}
+  description={`${customBase ? "Custom" : themeOption.label} theme · ${scaleOption.description}`}
   icon="palette"
   tone="appearance"
 >
@@ -87,8 +95,8 @@
           <button
             type="button"
             class="theme-option"
-            class:active={themeMode === option.value}
-            aria-pressed={themeMode === option.value}
+            class:active={!customBase && themeMode === option.value}
+            aria-pressed={!customBase && themeMode === option.value}
             onclick={() => selectTheme(option.value)}
           >
             <span
@@ -103,6 +111,28 @@
         {/each}
       </div>
     </fieldset>
+
+    <div class="custom-color-row">
+      <label for="custom-base">Base color</label>
+      <input
+        id="custom-base"
+        type="color"
+        value={customBase || "#202220"}
+        oninput={(event) => {
+          customBase = event.currentTarget.value;
+          onappearancechange();
+        }}
+      />
+      <button
+        type="button"
+        class="ghost"
+        disabled={!customBase}
+        onclick={() => {
+          customBase = "";
+          onappearancechange();
+        }}>Use theme</button
+      >
+    </div>
 
     <fieldset>
       <legend>Interface size</legend>
@@ -153,10 +183,10 @@
         {#each ACCENT_OPTIONS as option (option.value)}
           <button
             type="button"
-            class:active={accent === option.value}
+            class:active={!customAccent && accent === option.value}
             class={`accent-${option.value}`}
             aria-label={option.description}
-            aria-pressed={accent === option.value}
+            aria-pressed={!customAccent && accent === option.value}
             onclick={() => selectAccent(option.value)}
           >
             <span aria-hidden="true"></span>{option.label}
@@ -164,13 +194,56 @@
         {/each}
       </div>
     </fieldset>
+    <div class="custom-color-row">
+      <label for="custom-accent">Accent color</label>
+      <input
+        id="custom-accent"
+        type="color"
+        value={customAccent || "#315e81"}
+        oninput={(event) => {
+          customAccent = event.currentTarget.value;
+          onappearancechange();
+        }}
+      />
+      <button
+        type="button"
+        class="ghost"
+        disabled={!customAccent}
+        onclick={() => {
+          customAccent = "";
+          onappearancechange();
+        }}>Use preset</button
+      >
+    </div>
+    <p class="settings-help">Accent shades adjust for readable text.</p>
   </div>
 </SettingsGroup>
 
 <style>
+  .custom-color-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px auto;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 0.72rem;
+  }
+
+  .custom-color-row input {
+    width: 44px;
+    height: 44px;
+    padding: 4px;
+    cursor: pointer;
+  }
+
+  .custom-color-row button {
+    padding-inline: 8px;
+    font-size: 0.7rem;
+  }
+
   .appearance-heading {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
   }
@@ -207,13 +280,14 @@
   }
 
   .theme-option {
-    min-height: 58px;
+    min-height: 94px;
     display: grid;
-    grid-template-columns: 34px minmax(0, 1fr);
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-content: center;
     gap: 9px;
     padding: 8px;
-    text-align: left;
+    text-align: center;
   }
 
   .theme-preview {

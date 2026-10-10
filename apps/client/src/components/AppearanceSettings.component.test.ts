@@ -49,3 +49,36 @@ describe("AppearanceSettings", () => {
     expect(onappearancechange).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("custom appearance", () => {
+  it("selects custom colors and restores Rose and accent presets", async () => {
+    const onappearancechange = vi.fn();
+    const view = render(AppearanceSettings, {
+      themeMode: "rose",
+      onappearancechange,
+    });
+    await fireEvent.click(view.getByText("Rose theme · 100%"));
+    await fireEvent.input(view.getByLabelText("Base color"), {
+      target: { value: "#183039" },
+    });
+    await fireEvent.input(view.getByLabelText("Accent color"), {
+      target: { value: "#ffffff" },
+    });
+    expect(view.getByText("Custom theme · 100%")).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: /^Rose/ }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(
+      view
+        .getByRole("button", { name: "Blue highlights" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    await fireEvent.click(view.getByRole("button", { name: "Use theme" }));
+    await fireEvent.click(view.getByRole("button", { name: "Use preset" }));
+    expect(view.getByText("Rose theme · 100%")).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: "Use theme" }).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(onappearancechange).toHaveBeenCalledTimes(4);
+  });
+});

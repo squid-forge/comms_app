@@ -445,6 +445,8 @@ export class StateSyncController {
     try {
       const appearance = readAppearance(localStorage);
       this.host.themeMode = appearance.theme;
+      this.host.customBase = appearance.customBase ?? "";
+      this.host.customAccent = appearance.customAccent ?? "";
       this.host.accent = appearance.accent;
       this.host.contrastMode = appearance.contrast;
       this.host.uiScale = appearance.scale;

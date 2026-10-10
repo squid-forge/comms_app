@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { customAppearance } from "../src/lib/customAppearance";
   import ConversationPage from "../src/components/ConversationPage.svelte";
   import MediaViewer from "../src/components/MediaViewer.svelte";
   import type { Contact } from "../src/lib/contacts";
@@ -36,6 +37,9 @@
   let contactsOpen = false;
   let settingsOpen = requestedPanel === "settings";
   let accent: Accent = "blue";
+  let customBase = "";
+  let customAccent = "";
+  $: custom = customAppearance(themeMode, accent, customBase, customAccent);
   let contrastMode: ContrastMode = "standard";
   let uiScale: UiScale =
     UI_SCALE_OPTIONS.find((option) => option.value === requestedScale)?.value ??
@@ -130,7 +134,22 @@
 
 <div
   class="app-shell"
-  data-theme={themeMode}
+  data-theme={custom.theme}
+  data-custom-base={Boolean(customBase)}
+  data-custom-accent={Boolean(customBase || customAccent)}
+  style:--custom-bg={custom.colors["bg"]}
+  style:--custom-panel={custom.colors["panel"]}
+  style:--custom-raised={custom.colors["raised"]}
+  style:--custom-soft={custom.colors["soft"]}
+  style:--custom-workspace={custom.colors["workspace"]}
+  style:--custom-surface-1={custom.colors["surface-1"]}
+  style:--custom-surface-2={custom.colors["surface-2"]}
+  style:--custom-surface-3={custom.colors["surface-3"]}
+  style:--custom-text={custom.colors["text"]}
+  style:--custom-viewer-stage={custom.colors["viewer-stage"]}
+  style:--custom-media-stage={custom.colors["media-stage"]}
+  style:--custom-accent={custom.colors["accent"]}
+  style:--custom-on-accent={custom.colors["on-accent"]}
   data-theme-mode={themeMode}
   data-accent={accent}
   data-contrast={contrastMode}
@@ -173,6 +192,8 @@
     callStateLabel="Presentation idle"
     bind:themeMode
     bind:accent
+    bind:customBase
+    bind:customAccent
     bind:contrastMode
     bind:uiScale
     bind:removeFileMetadata

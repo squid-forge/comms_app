@@ -92,6 +92,8 @@ export class AppRuntime {
   lastMediaErrorAt = $state(0);
   themeMode: ThemeMode = $state<ThemeMode>("system");
   accent: Accent = $state<Accent>("blue");
+  customBase = $state("");
+  customAccent = $state("");
   contrastMode: ContrastMode = $state<ContrastMode>("standard");
   uiScale: UiScale = $state<UiScale>("comfortable");
   removeFileMetadata = $state(
@@ -113,10 +115,11 @@ export class AppRuntime {
   conversationBusy = $state(false);
   callBusy = $state(false);
   storageBusy = $state("");
-  confirmDialog!: {
-    ask: (message: string) => Promise<boolean>;
-  };
-  askConfirmation = (message: string) => this.confirmDialog.ask(message);
+  confirmDialog = $state<{ ask: (message: string) => Promise<boolean> } | null>(
+    null,
+  );
+  askConfirmation = (message: string) =>
+    this.confirmDialog?.ask(message) ?? Promise.resolve(false);
   recordPreferenceLog = (entry: PreferenceLog) =>
     this.logUi(entry.level, entry.area, entry.message, entry.detail);
   tell = (

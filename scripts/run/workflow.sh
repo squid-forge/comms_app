@@ -17,7 +17,7 @@ install_project_rust_toolchain() {
     echo "Could not read the pinned Rust version from rust-toolchain.toml." >&2
     return 2
   }
-  echo "[2/4] Installing or refreshing the project Rust toolchain ($channel)…"
+  echo "Preparing Rust $channel…"
   installed_toolchains="$(rustup toolchain list)"
   if awk '{ print $1 }' <<<"$installed_toolchains" \
     | grep -Eq "^${channel//./\\.}(-|$)"; then
@@ -36,10 +36,10 @@ install_project_rust_toolchain() {
 }
 
 setup_common_project() {
-  echo "[1/4] Checking Node.js, npm, and rustup…"
+  echo "Checking required tools…"
   check_node_toolchain
   install_project_rust_toolchain
-  echo "[3/4] Installing the exact JavaScript dependencies from the lockfile…"
+  echo "Preparing application dependencies…"
   install_node_dependencies
 }
 
@@ -49,7 +49,7 @@ prepare_desktop_project() {
     return 2
   }
   setup_common_project
-  echo "[4/4] Checking this computer's desktop build requirements…"
+  echo "Checking desktop requirements…"
   desktop_doctor
 }
 
@@ -65,9 +65,9 @@ run_native_desktop_project() {
     echo "Desktop launch does not accept backend arguments." >&2
     return 2
   }
-  echo "Preparing the desktop Rust/browser app. Setup is automatic and safe to rerun."
+  echo "Starting Secure Comms. Setup runs automatically."
   prepare_desktop_project
-  echo "[5/5] Building and opening $instance_count local browser instance(s)…"
+  echo "Building and opening the app…"
   launch_desktop_browser_instances "$instance_count"
 }
 

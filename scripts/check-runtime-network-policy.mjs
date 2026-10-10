@@ -64,8 +64,8 @@ const desktopWorkflow = await readFile(
   join(repositoryRoot, "scripts/run/workflow.sh"),
   "utf8",
 );
-const nativeDesktopRunner = await readFile(
-  join(repositoryRoot, "scripts/run/native-desktop.sh"),
+const desktopRunner = await readFile(
+  join(repositoryRoot, "scripts/run/desktop.sh"),
   "utf8",
 );
 const unixRunner = await readFile(join(repositoryRoot, "run.sh"), "utf8");
@@ -300,20 +300,20 @@ const assertions = [
     "Android and loopback startup must keep visible fallback content and a non-white surface while scripts mount",
   ],
   [
-    nativeDesktopRunner.includes("desktop-peer-a") &&
-      nativeDesktopRunner.includes("desktop-peer-b") &&
-      nativeDesktopRunner.includes('[[ -L "$path"'),
+    desktopRunner.includes("desktop-peer-a") &&
+      desktopRunner.includes("desktop-peer-b") &&
+      desktopRunner.includes('[[ -L "$path"'),
     "two desktop browser processes must keep separate encrypted backend profiles",
   ],
   [
     desktopWorkflow.includes("run_native_desktop_project()") &&
       unixRunner.includes('run_native_desktop_project 1 "$@"') &&
       unixRunner.includes('run_native_desktop_project 2 "$@"') &&
-      nativeDesktopRunner.includes(
+      desktopRunner.includes(
         "cargo_args=(build --locked -p secure-comms-backend)",
       ) &&
-      nativeDesktopRunner.includes("--launch-browser") &&
-      !nativeDesktopRunner.includes("secure-comms-client"),
+      desktopRunner.includes("--launch-browser") &&
+      !desktopRunner.includes("secure-comms-client"),
     "single and two-instance desktop commands must build the Rust backend and launch the default browser",
   ],
   [

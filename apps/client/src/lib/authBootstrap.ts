@@ -29,32 +29,47 @@ export async function exchangeBootstrapSession(): Promise<void> {
   // Remove the grant from visible history before making the exchange. URL
   // fragments are not sent to the server or in Referer headers.
   window.history.replaceState(null, "", "/bootstrap");
-  const response = await fetch("/auth/exchange", {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-    referrerPolicy: "no-referrer",
-    headers: {
-      "content-type": "application/json",
-      "x-secure-comms-bootstrap": "1",
-    },
-    body: JSON.stringify(bootstrap),
-  });
-  if (!response.ok) {
-    throw new Error(
-      "This startup link has expired or was already used. Restart Secure Comms.",
-    );
-  }
-  const payload: unknown = await response.json().catch(() => null);
-  if (
-    !payload ||
-    typeof payload !== "object" ||
-    !("requestProof" in payload) ||
-    !storeSessionProof(payload.requestProof)
-  ) {
-    throw new Error(
-      "Your session could not be verified. Restart Secure Comms.",
-    );
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch("/auth/exchange", {
+      method: "POST",
+      signal: controller.signal,
+      credentials: "same-origin",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      headers: {
+        "content-type": "application/json",
+        "x-secure-comms-bootstrap": "1",
+      },
+      body: JSON.stringify(bootstrap),
+    });
+    if (!response.ok) {
+      throw new Error(
+        "This startup link has expired or was already used. Restart Secure Comms.",
+      );
+    }
+    const payload: unknown = await response.json().catch(() => null);
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      !("requestProof" in payload) ||
+      !storeSessionProof(payload.requestProof)
+    ) {
+      throw new Error(
+        "Your session could not be verified. Restart Secure Comms.",
+      );
+    }
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(
+        "The local service did not respond in time. Restart Secure Comms and try again.",
+        { cause: error },
+      );
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
   }
   window.history.replaceState(null, "", "/app");
 }

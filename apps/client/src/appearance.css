@@ -1,5 +1,19 @@
 /* Theme files define color only. Layout lives with the surface it controls. */
 .app-shell {
+  --custom-bg: #181918;
+  --custom-panel: #202220;
+  --custom-raised: #2b2d2a;
+  --custom-soft: #1c1e1b;
+  --custom-workspace: #181918;
+  --custom-surface-1: #202220;
+  --custom-surface-2: #262925;
+  --custom-surface-3: #30342e;
+  --custom-text: #ffffff;
+  --custom-viewer-stage: #05070a;
+  --custom-media-stage: #030507;
+  --custom-accent: #a2c0dc;
+  --custom-on-accent: #000000;
+
   --accent-dark: #a2c0dc;
   --accent-light: #315e81;
   --accent: var(--accent-dark);
@@ -287,6 +301,28 @@
   --warning-text: #63430a;
   --shadow-popover: 0 12px 32px rgba(65, 35, 50, 0.18);
   --shadow-app: 0 8px 24px rgba(65, 35, 50, 0.16);
+}
+
+.app-shell[data-custom-base="true"] {
+  --bg: var(--custom-bg);
+  --panel: var(--custom-panel);
+  --raised: var(--custom-raised);
+  --soft: var(--custom-soft);
+  --workspace: var(--custom-workspace);
+  --surface-1: var(--custom-surface-1);
+  --surface-2: var(--custom-surface-2);
+  --surface-3: var(--custom-surface-3);
+  --text: var(--custom-text);
+  --muted: var(--text);
+  --line: color-mix(in srgb, var(--text) 35%, var(--panel));
+  --surface-hover: color-mix(in srgb, var(--text) 7%, transparent);
+  --viewer-stage: var(--custom-viewer-stage);
+  --media-stage: var(--custom-media-stage);
+}
+
+.app-shell[data-custom-accent="true"] {
+  --accent: var(--custom-accent);
+  --on-accent: var(--custom-on-accent);
 }
 
 .app-shell[data-contrast="high"] {

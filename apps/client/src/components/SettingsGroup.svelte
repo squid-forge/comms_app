@@ -22,7 +22,7 @@
 </script>
 
 <details class={`settings-section settings-tone-${tone}`} bind:open>
-  <summary>
+  <summary class:has-badge={Boolean(badge)}>
     <span class="settings-group-icon" aria-hidden="true">
       <Icon name={icon} size={17} />
     </span>
@@ -53,11 +53,15 @@
   summary {
     min-height: 54px;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: 36px minmax(0, 1fr) 17px;
     align-items: center;
     gap: 10px;
     cursor: pointer;
     list-style: none;
+  }
+
+  summary.has-badge {
+    grid-template-columns: 36px minmax(0, 1fr) auto 17px;
   }
 
   summary::-webkit-details-marker {

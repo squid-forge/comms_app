@@ -114,3 +114,23 @@ test("every offered theme and accent survives saved preference round trips", () 
     }
   }
 });
+
+test("custom colors persist, reject malformed input, and clear with presets", () => {
+  const store = memoryStore();
+  const custom = {
+    ...DEFAULT_APPEARANCE,
+    customBase: "#fff5f8",
+    customAccent: "#AABBCC",
+  };
+  writeAppearance(store, custom);
+  assert.deepEqual(readAppearance(store), custom);
+  writeAppearance(store, {
+    ...custom,
+    customBase: "red;--text:transparent",
+    customAccent: "#abc",
+  });
+  assert.deepEqual(readAppearance(store), DEFAULT_APPEARANCE);
+  writeAppearance(store, custom);
+  writeAppearance(store, DEFAULT_APPEARANCE);
+  assert.deepEqual(readAppearance(store), DEFAULT_APPEARANCE);
+});

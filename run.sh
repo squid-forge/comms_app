@@ -119,8 +119,6 @@ readonly repo_root
 source "$repo_root/scripts/run/environment.sh"
 # shellcheck source=scripts/run/node-dependencies.sh
 source "$repo_root/scripts/run/node-dependencies.sh"
-# shellcheck source=scripts/run/native-desktop.sh
-source "$repo_root/scripts/run/native-desktop.sh"
 # shellcheck source=scripts/run/desktop.sh
 source "$repo_root/scripts/run/desktop.sh"
 readonly tauri_app_dir="$repo_root/apps/client"
@@ -395,6 +393,33 @@ fi
 cd "$repo_root"
 
 show_help() {
+  if [[ $# -eq 1 && "$1" == --advanced ]]; then
+    show_advanced_help
+    return
+  fi
+  [[ $# -eq 0 ]] || {
+    echo "Usage: ./run.sh help [--advanced]" >&2
+    return 2
+  }
+  cat <<'EOF_HELP'
+Secure Comms
+
+Start the app:
+  ./run.sh                   Prepare and open the app in your browser
+
+Other commands:
+  ./run.sh android           Build, install, and open on a connected Android device
+  ./run.sh android-apk       Build an Android APK without installing it
+  ./run.sh doctor            Check desktop requirements if the app will not start
+  ./run.sh two               Open two separate local profiles for testing
+  ./run.sh help --advanced   Show setup, maintenance, and developer commands
+
+First launch builds the app and may take a few minutes. Setup runs automatically.
+Keep this terminal open while using the app. Press Ctrl+C to stop it.
+EOF_HELP
+}
+
+show_advanced_help() {
   cat <<'EOF_HELP'
 Comms App runner
 
@@ -415,7 +440,7 @@ Additional options:
   ./run.sh clear-runtime-cache         Remove local app state, files, and diagnostics
   ./run.sh clear-runtime-cache peer-a  Remove one labeled profile (default|peer-a|peer-b)
   ./run.sh generate-icons              Explicitly regenerate tracked Tauri icon assets
-  ./run.sh desktop-doctor              Verify the Rust/browser desktop toolchain
+  ./run.sh doctor                      Check desktop requirements
   ./run.sh desktop-check               Compile-check the desktop Rust backend
   ./run.sh android-setup [--no-sudo]   Install/check Android requirements with local caches
   ./run.sh android-reset-local         Remove Android tool/download caches from this checkout
@@ -427,7 +452,7 @@ Additional options:
   ./run.sh android-apk [--clean]       Build a (clean) debug APK without installing it
   ./run.sh android-clear-data          Clear all installed Android app data
   ./run.sh android-signed-apk          Validate signing credentials and build a signed release APK
-  ./run.sh help | -h | --help          Show this help
+  ./run.sh help --advanced             Show all commands and environment options
 
 The runner requires Bash >= 4.4 plus GNU coreutils and GNU findutils. ripgrep is
 only needed for verify and the Android project checks. macOS users need
@@ -518,7 +543,6 @@ verify_project() {
   bash scripts/run/node-dependencies.test.sh
   bash scripts/run/cache.test.sh
   bash scripts/run/desktop.test.sh
-  bash scripts/run/native-desktop.test.sh
   bash scripts/run/entrypoints.test.sh
   bash scripts/run/workflow.test.sh
   bash -n run.sh scripts/run/*.sh
@@ -543,7 +567,7 @@ source "$repo_root/scripts/run/android-build.sh"
 
 case "$cmd" in
   help | --help | -h)
-    show_help
+    show_help "$@"
     ;;
 
   __desktop)
@@ -566,7 +590,7 @@ case "$cmd" in
     manage_cache "$@"
     ;;
 
-  desktop-doctor)
+  doctor | desktop-doctor)
     desktop_doctor "$@"
     ;;
 

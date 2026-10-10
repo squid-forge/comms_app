@@ -662,3 +662,72 @@ test("message option menus stay in the viewport and close after actions", async 
   await expect(menu).toBeHidden();
   await expect(trigger).toBeFocused();
 });
+
+test("custom colors apply immediately and preset controls restore Rose", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/visual/ui-preview.html?panel=settings&theme=rose");
+  const drawer = page.locator("#settings-sidebar");
+  await drawer
+    .locator("summary")
+    .filter({ hasText: "Color and scale" })
+    .click();
+  const shell = page.locator(".app-shell");
+  await drawer.getByLabel("Base color", { exact: true }).fill("#183039");
+  await drawer.getByLabel("Accent color", { exact: true }).fill("#ff00ff");
+  await expect(shell).toHaveAttribute("data-theme", "dark");
+  await expect(shell).toHaveCSS("--panel", "#183039");
+  await expect(drawer.getByRole("button", { name: /^Rose/ })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expectNoHorizontalOverflow(page);
+  await drawer.getByRole("button", { name: "Use theme" }).click();
+  await drawer.getByRole("button", { name: "Use preset" }).click();
+  await expect(shell).toHaveAttribute("data-theme", "rose");
+  await expect(shell).toHaveCSS("--panel", "#fff5f8");
+  await expect(shell).toHaveAttribute("data-custom-accent", "false");
+});
+
+test("button text and icon groups remain centered at small and large UI sizes", async ({
+  page,
+}) => {
+  for (const scale of ["compact", "maximum"]) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(`/visual/ui-preview.html?panel=settings&scale=${scale}`);
+    const drawer = page.locator("#settings-sidebar");
+    await drawer
+      .locator("summary")
+      .filter({ hasText: "Color and scale" })
+      .click();
+    for (const option of await drawer.locator(".theme-option").all()) {
+      const button = await option.boundingBox();
+      const copy = await option.locator(".option-copy").boundingBox();
+      const swatch = await option.locator(".theme-preview").boundingBox();
+      expect(
+        Math.abs(copy!.x + copy!.width / 2 - button!.x - button!.width / 2),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(swatch!.x + swatch!.width / 2 - button!.x - button!.width / 2),
+      ).toBeLessThanOrEqual(1);
+    }
+    const controls = drawer.locator(
+      ".segmented-options button, .accent-options button, .reset-appearance",
+    );
+    for (const button of await controls.all()) {
+      const offsets = await button.evaluate((element) => {
+        const content = document.createRange();
+        content.selectNodeContents(element);
+        const box = element.getBoundingClientRect();
+        const group = content.getBoundingClientRect();
+        return {
+          x: Math.abs(group.x + group.width / 2 - box.x - box.width / 2),
+          y: Math.abs(group.y + group.height / 2 - box.y - box.height / 2),
+        };
+      });
+      expect(offsets.x).toBeLessThanOrEqual(1.5);
+      expect(offsets.y).toBeLessThanOrEqual(2);
+    }
+  }
+});

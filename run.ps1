@@ -618,6 +618,33 @@ function Invoke-CacheCommand {
 }
 
 function Show-Help {
+  param([string[]]$Arguments = @())
+
+  if ($Arguments.Count -eq 1 -and $Arguments[0] -eq "--advanced") {
+    Show-AdvancedHelp
+    return
+  }
+  if ($Arguments.Count -ne 0) {
+    throw "Usage: .\run.ps1 help [--advanced]"
+  }
+  Write-Host @'
+Secure Comms
+
+Start the app:
+  .\run.ps1                  Prepare and open the app in your browser
+
+Other commands:
+  .\run.ps1 android-apk      Build an Android APK
+  .\run.ps1 doctor           Check desktop requirements if the app will not start
+  .\run.ps1 two              Open two separate local profiles for testing
+  .\run.ps1 help --advanced  Show setup and maintenance commands
+
+First launch builds the app and may take a few minutes. Setup runs automatically.
+Keep this terminal open while using the app. Press Ctrl+C to stop it.
+'@
+}
+
+function Show-AdvancedHelp {
   Write-Host @"
 Comms App Windows runner
 
@@ -632,7 +659,7 @@ Additional options:
                                 Build and verify an Android debug APK
   .\run.ps1 cache [status|clean|prune] [DAYS]
                                 Inspect or remove rebuildable output
-  .\run.ps1 help               Show this help
+  .\run.ps1 help --advanced    Show all commands and requirements
 
 Host prerequisites:
   Windows 10/11, PowerShell 5.1+, Node.js $RequiredNodeVersion+, rustup, and the Visual Studio
@@ -685,10 +712,7 @@ try {
       "android-apk" { Build-CommsAndroidApk $remainingArguments }
       "cache" { Invoke-CacheCommand $remainingArguments }
       "help" {
-        if ($remainingArguments.Count -ne 0) {
-          throw "help does not accept additional arguments."
-        }
-        Show-Help
+        Show-Help -Arguments $remainingArguments
       }
     }
   }

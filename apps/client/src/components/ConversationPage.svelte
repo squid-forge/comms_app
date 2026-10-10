@@ -83,6 +83,8 @@
     emptyInfrastructureMetrics();
   export let themeMode: ThemeMode = "system";
   export let accent: Accent = "blue";
+  export let customBase = "";
+  export let customAccent = "";
   export let contrastMode: ContrastMode = "standard";
   export let uiScale: UiScale = "comfortable";
   export let removeFileMetadata = true;
@@ -161,7 +163,6 @@
     replyTo: string,
   ) => Promise<void>;
   export let oncancelreply: () => void = () => {};
-
   let messagesElement: HTMLElement;
   let drawerViewport = false;
   let callPanelOpen = false;
@@ -195,7 +196,6 @@
     messages,
     fileTransferPresentation.unlinked,
   );
-
   function synchronizeCallPanelAfterStateChange(callState: string) {
     if (callState === observedCallState) return;
     if (
@@ -206,13 +206,11 @@
     }
     observedCallState = callState;
   }
-
   function messageAuthor(message: Message | null): string {
     if (!message) return "";
     if (message.direction === "received") return peerLabel;
     return identityName.trim() || message.fromDisplayName || "You";
   }
-
   function scrollMetrics() {
     return {
       scrollTop: messagesElement?.scrollTop || 0,
@@ -766,6 +764,8 @@
         {storageBusy}
         bind:themeMode
         bind:accent
+        bind:customBase
+        bind:customAccent
         bind:contrastMode
         bind:uiScale
         bind:removeFileMetadata

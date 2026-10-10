@@ -19,6 +19,8 @@ export class PresentationController {
         accent: this.host.accent,
         contrast: this.host.contrastMode,
         scale: this.host.uiScale,
+        customBase: this.host.customBase,
+        customAccent: this.host.customAccent,
       },
       this.host.recordPreferenceLog,
     );

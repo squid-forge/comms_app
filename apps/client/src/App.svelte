@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { customAppearance } from "./lib/customAppearance";
   import { onDestroy, onMount } from "svelte";
   import AddContactDialog from "./components/AddContactDialog.svelte";
   import ConversationPage from "./components/ConversationPage.svelte";
@@ -12,13 +13,36 @@
   import { AppRuntime } from "./islands/appRuntime.svelte.js";
 
   const app = new AppRuntime();
+  const custom = $derived(
+    customAppearance(
+      app.resolvedTheme,
+      app.accent,
+      app.customBase,
+      app.customAccent,
+    ),
+  );
   onMount(app.sync.mount);
   onDestroy(app.sync.destroy);
 </script>
 
 <div
   class="app-shell"
-  data-theme={app.resolvedTheme}
+  data-theme={custom.theme}
+  data-custom-base={Boolean(app.customBase)}
+  data-custom-accent={Boolean(app.customBase || app.customAccent)}
+  style:--custom-bg={custom.colors["bg"]}
+  style:--custom-panel={custom.colors["panel"]}
+  style:--custom-raised={custom.colors["raised"]}
+  style:--custom-soft={custom.colors["soft"]}
+  style:--custom-workspace={custom.colors["workspace"]}
+  style:--custom-surface-1={custom.colors["surface-1"]}
+  style:--custom-surface-2={custom.colors["surface-2"]}
+  style:--custom-surface-3={custom.colors["surface-3"]}
+  style:--custom-text={custom.colors["text"]}
+  style:--custom-viewer-stage={custom.colors["viewer-stage"]}
+  style:--custom-media-stage={custom.colors["media-stage"]}
+  style:--custom-accent={custom.colors["accent"]}
+  style:--custom-on-accent={custom.colors["on-accent"]}
   data-theme-mode={app.themeMode}
   data-accent={app.accent}
   data-contrast={app.contrastMode}
@@ -56,6 +80,8 @@
     bind:identityName={app.identityName}
     bind:themeMode={app.themeMode}
     bind:accent={app.accent}
+    bind:customBase={app.customBase}
+    bind:customAccent={app.customAccent}
     bind:contrastMode={app.contrastMode}
     bind:uiScale={app.uiScale}
     bind:removeFileMetadata={app.removeFileMetadata}

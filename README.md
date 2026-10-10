@@ -1,7 +1,5 @@
 # Secure Comms
 
-Also known as **Comms App**.
-
 Local-first encrypted one-to-one chat, resumable files, voice clips, and
 experimental screen/camera/audio presentation for desktop and Android.
 
@@ -11,67 +9,67 @@ experimental screen/camera/audio presentation for desktop and Android.
 
 ## Run
 
-| Platform | Command     | Prerequisites                                                                       |
-| -------- | ----------- | ----------------------------------------------------------------------------------- |
-| Linux    | `./run.sh`  | C/C++ build tools, Node/npm, rustup, unlocked Secret Service keyring                |
-| macOS    | `./run.sh`  | Xcode command-line tools, Node/npm, rustup; `brew install bash coreutils findutils` |
-| Windows  | `.\run.ps1` | PowerShell 5.1+, Node/npm, rustup, MSVC C++ Build Tools                             |
+Open a terminal in the project folder and run the command for your computer:
 
-Desktop opens the system browser. Setup installs the pinned Rust toolchain and
-locked npm dependencies into project-owned caches; it does not edit shell
-profiles. Standard Homebrew paths are detected automatically. Node must be
-24.21.0 or newer; Rust 1.99.0 is pinned in `rust-toolchain.toml`.
+| Computer       | Command     |
+| -------------- | ----------- |
+| Linux or macOS | `./run.sh`  |
+| Windows        | `.\run.ps1` |
+
+The app prepares its dependencies, builds, and opens in your default browser.
+First launch may take a few minutes. Use the same command every time; no
+separate setup command is needed. Keep the terminal open while using the app and
+press Ctrl+C to stop it. Your contacts, keys, and history are retained between
+launches.
+
+If the app will not start, use `./run.sh doctor` or `.\run.ps1 doctor` to check
+requirements. `help` shows common commands; `help --advanced` lists setup,
+maintenance, and developer options. `two` opens two separate local profiles for
+testing.
+
+### Requirements
+
+- **Linux:** C/C++ build tools, Node/npm, rustup, and an unlocked GNOME Keyring
+  or Secret Service-enabled KWallet.
+- **macOS:** Xcode command-line tools, Node/npm, rustup, and Homebrew Bash,
+  coreutils, and findutils (`brew install bash coreutils findutils`).
+- **Windows:** PowerShell 5.1+, Node/npm, rustup, and Visual Studio C++ Build
+  Tools.
+
+Node 24.21.0 or newer is required. The runner installs the pinned Rust toolchain
+and locked npm dependencies in project-owned caches. It detects standard
+Homebrew paths and leaves shell profiles unchanged.
+
+### Android
+
+Connect an Android device with USB debugging enabled and approve its ADB prompt.
+On Linux or macOS, run:
 
 ```sh
-./run.sh two              # two isolated local peers
-./run.sh setup            # prepare dependencies without launching
-./run.sh desktop-doctor   # diagnose desktop prerequisites
-./run.sh help             # all commands and environment overrides
+./run.sh android
 ```
 
-Windows equivalents are `.\run.ps1 two`, `setup`, `doctor`, and `help`. Linux
-requires an unlocked GNOME Keyring or Secret Service-enabled KWallet. Credential
-or state authentication failures remain explicit; restore the matching profile
-and key instead of replacing either.
+This builds, installs or updates, and opens the app. Existing app data is
+retained. To build an APK without installing it, use `./run.sh android-apk` or,
+on Windows, `.\run.ps1 android-apk`. The default target is ARM64; `--target`
+also accepts `armv7`, `i686`, or `x86_64`. APKs are written under
+`apps/client/src-tauri/gen/android/app/build/outputs/apk/`.
 
-## Android APK
+Android builds require JDK 17, SDK platform 36, Build Tools 36.0.0, and NDK
+28.2.13676358. Install them through Android Studio's SDK Manager, then set
+`JAVA_HOME` and `ANDROID_HOME`. `./run.sh android-doctor` checks the setup;
+advanced help lists tool-path overrides. Automatic system-package installation
+is available only on Arch Linux.
 
-Install JDK 17, SDK platform 36, Build Tools 36.0.0, and NDK 28.2.13676358
-through Android Studio's SDK Manager. Set `JAVA_HOME` and `ANDROID_HOME` to
-those installations. Linux/macOS can also use the runner's `COMMS_APP_JAVA_HOME`
-and `COMMS_APP_ANDROID_HOME` overrides.
+Debug APKs are for local testing. Release distribution requires signed artifacts
+and release checks. Advanced Android reset options (`--clean` and
+`--clear-app-data`) erase keys and local history.
 
-```sh
-./run.sh android-doctor
-./run.sh android-setup --no-sudo          # check host tools; install Rust targets
-./run.sh android-apk --target aarch64     # build without a connected device
-./run.sh android                         # update/install and launch; retains data
-```
-
-```powershell
-.\run.ps1 android-apk --target aarch64
-```
-
-Targets: `aarch64`, `armv7`, `i686`, `x86_64`. Build scripts verify the debug
-signature and 16 KB ZIP alignment. APKs appear under
-`apps/client/src-tauri/gen/android/app/build/outputs/apk/`. Debug APKs are for
-local testing; release distribution requires signed artifacts and release gates.
-
-Android installation requires an authorized ADB device. Data removal is
-explicit: `./run.sh android --clean` uninstalls the previous app;
-`--clear-app-data` resets its profile. Both lose keys and local history.
-Automatic system-package installation is supported only on Arch Linux; other
-hosts need their build tools installed first. Containers need the complete
-JDK/SDK/NDK mounted or configured, and USB access for installation.
-
-Settings → Service and storage → Enable background messaging opts into a private
-foreground notification with Open and Close actions. Notifications must be
-allowed. It never starts at boot or enables background capture. Delivery under
-Doze/vendor power restrictions and device lifecycle behavior remain unverified.
-
-Camera and microphone permissions are requested when capture starts. Exports use
-the system folder picker; no broad storage/location permissions are needed. App
-screenshots are blocked and Android backups/device transfer are disabled.
+Background messaging is available in Settings → Service and storage. It requires
+notification permission, does not start at boot, and does not enable background
+capture. Delivery under device power restrictions remains unverified. Camera and
+microphone permissions are requested when capture starts. File exports use the
+system folder picker. Screenshots and Android backups are disabled.
 
 ## Features and appearance
 
@@ -81,31 +79,22 @@ voice clips, encrypted file staging, pause/resume, preview/export, and
 consent-driven presentation. One selected conversation owns outbound files and
 live presentation. Partial browser uploads require the exact source to resume.
 
-Nine fixed themes plus System, nine accent colors, high contrast, and a keyboard
-and touch accessible size slider (75–200%) are available in Appearance. Saved
-choices stay on this device and existing preference identifiers remain valid.
+Appearance includes nine themes, including Rose, a System option, nine accent
+presets, custom base and accent color pickers, high contrast, and a 75–200% size
+slider. Custom accent shades adjust for readable text. Select a theme or accent
+preset to replace its custom color, or use Reset to restore all defaults.
+Preferences stay on this device.
 
 No hosted accounts, telemetry, advertising, cloud profiles, groups, iOS, or
 multi-device sync. Screen sharing depends on the browser's picker; Android has
 no native MediaProjection fallback.
-
-## Maintenance
-
-```sh
-./run.sh cache status
-./run.sh cache clean       # rebuildable artifacts; preserves profiles/dependencies
-./run.sh cache prune 30
-```
-
-`clear-runtime-cache [default|peer-a|peer-b]` permanently removes that local
-profile. It is an explicit recovery action, never an authentication fallback.
 
 ## Development and verification
 
 Rust owns identity, authorization, encrypted persistence, replay protection,
 quotas, files, and media policy. Svelte owns presentation. Desktop uses
 HTTP/WebSocket in the system browser; Android retains a restricted Tauri/WebView
-shell pending a verified native replacement.
+shell.
 
 ```sh
 ./run.sh install-deps
@@ -124,8 +113,7 @@ use `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`.
 invariants. [Issues](ISSUES.md) records unresolved risks and actual
 verification. Frontend checks use TypeScript 7's native checker; TypeScript 6
 remains for tooling APIs. Contracts are generated from `schemas/`, not edited by
-hand. No profile or peer protocol migration is part of the
-appearance/launcher/security cleanup.
+hand.
 
 After committing release source and building it,
 `node scripts/create-build-evidence.mjs` emits source/bundle hashes. Release
