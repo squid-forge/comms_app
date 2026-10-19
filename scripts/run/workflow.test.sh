@@ -7,9 +7,42 @@ repo_source="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/run/workflow.sh
 source "$repo_source/scripts/run/workflow.sh"
 
+# A handled setup error must still stop before subsequent Rust operations.
+required_rust_version=1.97.0
+rustup() {
+  case "$*" in
+    'toolchain list') return 0 ;;
+    'toolchain install '*) return 19 ;;
+    'component list '*) printf '%s\n' clippy-host rustfmt-host ;;
+    *) return 0 ;;
+  esac
+}
+check_rust_toolchain() { return 0; }
+if install_project_rust_toolchain >/dev/null 2>&1; then
+  echo "A failed Rust installation unexpectedly succeeded." >&2
+  exit 1
+else
+  [[ "$?" == 19 ]]
+fi
+
 events=()
-setup_common_project() { events+=(setup-common); }
-desktop_doctor() { events+=(desktop-doctor); }
+failed_step=""
+check_node_toolchain() {
+  events+=(node)
+  [[ "$failed_step" != node ]]
+}
+install_project_rust_toolchain() {
+  events+=(rust)
+  [[ "$failed_step" != rust ]]
+}
+install_node_dependencies() {
+  events+=(npm)
+  [[ "$failed_step" != npm ]]
+}
+desktop_host_doctor() {
+  events+=(host)
+  [[ "$failed_step" != host ]]
+}
 android_run() {
   [[ "$#" == 2 ]]
   [[ "$1" == "--target" ]]
@@ -21,11 +54,29 @@ launch_desktop_browser_instances() {
 }
 
 run_native_desktop_project 1
-[[ "${events[*]}" == "setup-common desktop-doctor browser-1" ]]
+[[ "${events[*]}" == "host node rust npm browser-1" ]]
 
 events=()
 run_native_desktop_project 2
-[[ "${events[*]}" == "setup-common desktop-doctor browser-2" ]]
+[[ "${events[*]}" == "host node rust npm browser-2" ]]
+
+# Exercise failures in a conditional, where Bash disables implicit errexit.
+for failed_step in host node rust npm; do
+  for workflow in setup_desktop_project 'run_native_desktop_project 1'; do
+    events=()
+    if $workflow >/dev/null 2>&1; then
+      echo "Workflow continued after failed $failed_step: $workflow" >&2
+      exit 1
+    fi
+    case "$failed_step" in
+      host) [[ "${events[*]}" == host ]] ;;
+      node) [[ "${events[*]}" == 'host node' ]] ;;
+      rust) [[ "${events[*]}" == 'host node rust' ]] ;;
+      npm) [[ "${events[*]}" == 'host node rust npm' ]] ;;
+    esac
+  done
+done
+failed_step=""
 
 events=()
 run_android_project --target aarch64

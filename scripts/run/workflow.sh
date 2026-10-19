@@ -12,33 +12,33 @@ install_project_rust_toolchain() {
     echo "Missing rustup. Install it from https://rustup.rs, then run this command again." >&2
     return 127
   }
-  channel="$(android_rust_toolchain_channel)"
+  channel="$required_rust_version"
   [[ -n "$channel" ]] || {
     echo "Could not read the pinned Rust version from rust-toolchain.toml." >&2
     return 2
   }
   echo "Preparing Rust $channel…"
-  installed_toolchains="$(rustup toolchain list)"
+  installed_toolchains="$(rustup toolchain list)" || return
   if awk '{ print $1 }' <<<"$installed_toolchains" \
     | grep -Eq "^${channel//./\\.}(-|$)"; then
     echo "      Rust $channel is already installed in the project cache."
   else
     rustup toolchain install "$channel" --profile minimal \
-      --component clippy --component rustfmt
+      --component clippy --component rustfmt || return
   fi
-  installed_components="$(rustup component list --toolchain "$channel" --installed)"
+  installed_components="$(rustup component list --toolchain "$channel" --installed)" || return
   grep -Eq '^clippy-' <<<"$installed_components" || missing_components+=(clippy)
   grep -Eq '^rustfmt-' <<<"$installed_components" || missing_components+=(rustfmt)
   if [[ ${#missing_components[@]} -gt 0 ]]; then
-    rustup component add --toolchain "$channel" "${missing_components[@]}"
+    rustup component add --toolchain "$channel" "${missing_components[@]}" || return
   fi
   check_rust_toolchain
 }
 
 setup_common_project() {
   echo "Checking required tools…"
-  check_node_toolchain
-  install_project_rust_toolchain
+  check_node_toolchain || return
+  install_project_rust_toolchain || return
   echo "Preparing application dependencies…"
   install_node_dependencies
 }
@@ -48,9 +48,9 @@ prepare_desktop_project() {
     echo "Desktop preparation does not accept additional arguments." >&2
     return 2
   }
-  setup_common_project
   echo "Checking desktop requirements…"
-  desktop_doctor
+  desktop_host_doctor || return
+  setup_common_project
 }
 
 setup_desktop_project() {
@@ -66,7 +66,7 @@ run_native_desktop_project() {
     return 2
   }
   echo "Starting Secure Comms. Setup runs automatically."
-  prepare_desktop_project
+  prepare_desktop_project || return
   echo "Building and opening the app…"
   launch_desktop_browser_instances "$instance_count"
 }

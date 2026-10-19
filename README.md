@@ -16,11 +16,11 @@ Open a terminal in the project folder and run the command for your computer:
 | Linux or macOS | `./run.sh`  |
 | Windows        | `.\run.ps1` |
 
-The app prepares its dependencies, builds, and opens in your default browser.
-First launch may take a few minutes. Use the same command every time; no
-separate setup command is needed. Keep the terminal open while using the app and
-press Ctrl+C to stop it. Your contacts, keys, and history are retained between
-launches.
+The app checks your desktop requirements, prepares its dependencies, builds, and
+opens in your default browser. First launch may take a few minutes. Use the same
+command every time; no separate setup command is needed. Keep the terminal open
+while using the app and press Ctrl+C to stop it. Your contacts, keys, and
+history are retained between launches.
 
 If the app will not start, use `./run.sh doctor` or `.\run.ps1 doctor` to check
 requirements. `help` shows common commands; `help --advanced` lists setup,
@@ -38,7 +38,9 @@ testing.
 
 Node 24.21.0 or newer is required. The runner installs the pinned Rust toolchain
 and locked npm dependencies in project-owned caches. It detects standard
-Homebrew paths and leaves shell profiles unchanged.
+Homebrew paths and leaves shell profiles unchanged. Desktop launch does not
+require or inspect Android tools. Missing desktop requirements are reported
+before dependencies are downloaded.
 
 ### Android
 

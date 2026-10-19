@@ -11,10 +11,10 @@ readonly node_dependency_stamp_name=".comms-lock-fingerprint"
 node_dependency_fingerprint() {
   {
     sha256sum "$tauri_app_dir/package.json" "$tauri_app_dir/package-lock.json" \
-      | awk '{ print $1 }'
-    node --version
-    npm --version
-    uname -s
+      | awk '{ print $1 }' || return
+    node --version || return
+    npm --version || return
+    uname -s || return
     uname -m
   } | sha256sum | awk '{ print $1 }'
 }
@@ -28,7 +28,7 @@ node_dependencies_match() {
 }
 
 recover_node_dependency_install() {
-  local expected="$1"
+  local expected="$1" path
   local stage="$tauri_app_dir/.comms-node-install"
   local backup="$tauri_app_dir/.comms-node-modules-backup"
   local current="$tauri_app_dir/node_modules"
@@ -43,12 +43,12 @@ recover_node_dependency_install() {
 
   if [[ -d "$backup" ]]; then
     if node_dependencies_match "$expected"; then
-      remove_cache_paths "$backup"
+      remove_cache_paths "$backup" || return
     else
       if [[ -e "$current" ]]; then
-        remove_cache_paths "$current"
+        remove_cache_paths "$current" || return
       fi
-      mv -- "$backup" "$current"
+      mv -- "$backup" "$current" || return
       echo "Recovered the previous npm dependency tree after an interrupted install."
     fi
   fi
@@ -63,20 +63,20 @@ recover_node_dependency_install() {
       echo "Another npm dependency install is still running as process $owner_pid." >&2
       return 1
     fi
-    remove_cache_paths "$stage"
+    remove_cache_paths "$stage" || return
     echo "Removed an incomplete npm dependency staging tree."
   fi
 }
 
 install_node_dependencies() {
   local expected stage backup current
-  check_node_toolchain
-  expected="$(node_dependency_fingerprint)"
+  check_node_toolchain || return
+  expected="$(node_dependency_fingerprint)" || return
   stage="$tauri_app_dir/.comms-node-install"
   backup="$tauri_app_dir/.comms-node-modules-backup"
   current="$tauri_app_dir/node_modules"
 
-  recover_node_dependency_install "$expected"
+  recover_node_dependency_install "$expected" || return
   if node_dependencies_match "$expected"; then
     echo "Exact npm dependencies already match package-lock.json; install skipped."
     return 0
@@ -86,32 +86,32 @@ install_node_dependencies() {
     echo "Could not reserve the npm dependency staging directory: $stage" >&2
     return 1
   fi
-  printf '%s\n' "$$" >"$stage/owner.pid"
-  cp -- "$tauri_app_dir/package.json" "$tauri_app_dir/package-lock.json" "$stage/"
+  printf '%s\n' "$$" >"$stage/owner.pid" || return
+  cp -- "$tauri_app_dir/package.json" "$tauri_app_dir/package-lock.json" "$stage/" || return
 
   if ! (cd "$stage" && npm ci --no-audit --no-fund); then
     echo "npm ci failed; the previous dependency tree was preserved." >&2
-    remove_cache_paths "$stage"
+    remove_cache_paths "$stage" || return
     return 1
   fi
   if [[ ! -d "$stage/node_modules" || ! -f "$stage/node_modules/.package-lock.json" ]]; then
     echo "npm ci did not produce a complete dependency tree; the previous tree was preserved." >&2
-    remove_cache_paths "$stage"
+    remove_cache_paths "$stage" || return
     return 1
   fi
-  printf '%s\n' "$expected" >"$stage/node_modules/$node_dependency_stamp_name"
+  printf '%s\n' "$expected" >"$stage/node_modules/$node_dependency_stamp_name" || return
 
   if [[ -e "$current" ]]; then
-    mv -- "$current" "$backup"
+    mv -- "$current" "$backup" || return
   fi
   if ! mv -- "$stage/node_modules" "$current"; then
     if [[ -d "$backup" && ! -e "$current" ]]; then
-      mv -- "$backup" "$current"
+      mv -- "$backup" "$current" || return
     fi
     echo "Could not activate the new npm dependency tree; the previous tree was restored." >&2
-    remove_cache_paths "$stage"
+    remove_cache_paths "$stage" || return
     return 1
   fi
-  remove_cache_paths "$stage" "$backup"
+  remove_cache_paths "$stage" "$backup" || return
   echo "Installed exact npm dependencies from apps/client/package-lock.json."
 }

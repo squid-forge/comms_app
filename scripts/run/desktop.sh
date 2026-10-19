@@ -34,21 +34,11 @@ default_browser_launcher() {
   esac
 }
 
-desktop_doctor() {
-  if [[ $# -ne 0 ]]; then
-    echo "Usage: ./run.sh doctor" >&2
-    return 2
-  fi
-
+desktop_host_doctor() {
   local failed=0 browser_launcher="" session_bus_socket=""
-  echo "Desktop Rust/browser check ($(uname -s))"
+  echo "Desktop host check ($(uname -s))"
   if check_node_toolchain; then
     echo "Node.js runtime: $(node --version)"
-  else
-    failed=1
-  fi
-  if check_rust_toolchain; then
-    echo "Rust compiler: $(rustc --version)"
   else
     failed=1
   fi
@@ -81,6 +71,17 @@ desktop_doctor() {
   esac
 
   [[ "$failed" -eq 0 ]] || return 1
+  echo "Desktop host requirements: ready"
+}
+
+desktop_doctor() {
+  [[ $# -eq 0 ]] || {
+    echo "Usage: ./run.sh doctor" >&2
+    return 2
+  }
+  desktop_host_doctor || return
+  check_rust_toolchain || return
+  echo "Rust compiler: $(rustc --version)"
   echo "Native Rust backend and system-browser runtime: ready"
 }
 

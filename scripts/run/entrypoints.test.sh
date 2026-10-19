@@ -17,6 +17,18 @@ export COMMS_APP_CACHE_ROOT="$entrypoint_test_root/cache"
 # environment pins a profile for normal app launches.
 unset COMMS_APP_STATE_ROOT COMMS_APP_RUNTIME_ROOT
 
+# Unrelated Android installations must not execute or affect desktop/help.
+mkdir -p "$entrypoint_test_root/java/bin"
+cat >"$entrypoint_test_root/java/bin/java" <<'EOF_JAVA'
+#!/usr/bin/env bash
+printf '%s\n' probed >>"$FAKE_JAVA_LOG"
+exit 23
+EOF_JAVA
+chmod +x "$entrypoint_test_root/java/bin/java"
+export FAKE_JAVA_LOG="$entrypoint_test_root/java.log"
+export COMMS_APP_JAVA_HOME="$entrypoint_test_root/java"
+export PATH="$entrypoint_test_root/java/bin:$PATH"
+
 help_output="$("$repo_source/run.sh" help)"
 
 grep -Fq './run.sh                   Prepare and open the app in your browser' <<<"$help_output"
@@ -99,6 +111,13 @@ XDG_STATE_HOME="$passive_state_home" \
   "$repo_source/run.sh" cache status >/dev/null
 if [[ -e "$passive_state_home/comms-app/profiles" ]]; then
   echo "A read-only diagnostic unexpectedly created persistent app state." >&2
+  exit 1
+fi
+
+# The host can fail diagnosis, but it must never probe Java for desktop use.
+"$repo_source/run.sh" doctor >/dev/null 2>&1 || true
+if [[ -e "$FAKE_JAVA_LOG" ]]; then
+  echo "A desktop or help command unexpectedly probed Android Java tools." >&2
   exit 1
 fi
 

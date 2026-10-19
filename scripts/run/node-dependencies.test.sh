@@ -89,4 +89,24 @@ install_node_dependencies
 [[ ! -e "$tauri_app_dir/.comms-node-install" ]]
 [[ ! -e "$tauri_app_dir/.comms-node-modules-backup" ]]
 
+# Rejected recovery must stop even if the current dependency tree matches.
+ln -s "$test_root" "$tauri_app_dir/.comms-node-install"
+if install_node_dependencies >/dev/null 2>&1; then
+  echo "Setup ignored an unsafe dependency recovery path." >&2
+  exit 1
+fi
+[[ -L "$tauri_app_dir/.comms-node-install" ]]
+unlink "$tauri_app_dir/.comms-node-install"
+
+# Missing fingerprint inputs must not trigger a refresh or replace usable files.
+previous_installs="$(wc -l <"$FAKE_NPM_LOG")"
+mv -- "$tauri_app_dir/package-lock.json" "$test_root/saved-package-lock.json"
+if install_node_dependencies >/dev/null 2>&1; then
+  echo "Setup accepted an incomplete dependency fingerprint." >&2
+  exit 1
+fi
+[[ "$(wc -l <"$FAKE_NPM_LOG")" == "$previous_installs" ]]
+[[ "$(<"$tauri_app_dir/node_modules/fixture.txt")" == installed ]]
+mv -- "$test_root/saved-package-lock.json" "$tauri_app_dir/package-lock.json"
+
 echo "npm dependency setup recovery tests passed."
