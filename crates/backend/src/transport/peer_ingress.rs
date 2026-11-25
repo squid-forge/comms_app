@@ -15,6 +15,7 @@ use crate::transport::peer::accept_peer_envelope;
 const MAX_CONCURRENT_CAPSULE_CONNECTIONS: usize = 16;
 const CAPSULE_ACCEPT_TIMEOUT: Duration = Duration::from_secs(20);
 const CAPSULE_STREAM_TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const PEER_BYTE_QUOTA_ERROR: &str = "authenticated peer exceeded its ingress byte quota";
 
 struct CapsuleAdmission {
     ingress_id: String,
@@ -150,7 +151,7 @@ async fn handle_capsule_connection(state: AppState, connection: iroh::endpoint::
             json!({
                 "accepted": false,
                 "status": StatusCode::TOO_MANY_REQUESTS.as_u16(),
-                "error": "authenticated peer exceeded its ingress byte quota",
+                "error": PEER_BYTE_QUOTA_ERROR,
             })
         }
         Ok(Ok(bytes)) => parse_and_accept_request(&state, &bytes).await,

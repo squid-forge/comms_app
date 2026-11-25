@@ -63,9 +63,10 @@ async fn send_payload_to_peer_for_pairing(
     expected_pairing_id: Option<&str>,
 ) -> Result<PeerDeliveryResponse, AppError> {
     let payload_kind = payload_kind(&payload).to_string();
+    let is_file_batch = matches!(payload_kind.as_str(), "file_chunk" | "file_chunk_batch");
     let (send_attempts, send_timeout) = if is_media_packet_payload(&payload) {
         (MEDIA_SEND_ATTEMPTS, MEDIA_SEND_TIMEOUT)
-    } else if matches!(payload_kind.as_str(), "file_chunk" | "file_chunk_batch") {
+    } else if is_file_batch {
         (CAPSULE_SEND_ATTEMPTS, FILE_SEND_TIMEOUT)
     } else {
         (CAPSULE_SEND_ATTEMPTS, CAPSULE_SEND_TIMEOUT)
@@ -113,17 +114,23 @@ async fn send_payload_to_peer_for_pairing(
         payload_kind = %payload_kind,
         "sending encrypted peer envelope over capsule"
     );
-    let response = send_capsule_with_retry(
-        state,
-        &capsule_addr,
-        &json!({
-            "pairingId": pairing_id,
-            "envelope": envelope,
-        }),
-        send_attempts,
-        send_timeout,
-    )
-    .await?;
+    let request = json!({
+        "pairingId": pairing_id,
+        "envelope": envelope,
+    });
+    let mut response =
+        send_capsule_with_retry(state, &capsule_addr, &request, send_attempts, send_timeout)
+            .await?;
+    if is_file_batch
+        && response["status"].as_u64() == Some(u64::from(StatusCode::TOO_MANY_REQUESTS.as_u16()))
+        && response["error"].as_str() == Some(super::peer_ingress::PEER_BYTE_QUOTA_ERROR)
+    {
+        // Retry this same envelope once after the verified receiver's
+        // byte budget has time to recover.
+        tokio::time::sleep(StdDuration::from_secs(1)).await;
+        response = send_capsule_with_retry(state, &capsule_addr, &request, 1, CAPSULE_SEND_TIMEOUT)
+            .await?;
+    }
     if response.get("accepted").and_then(Value::as_bool) != Some(true) {
         let message = response
             .get("error")

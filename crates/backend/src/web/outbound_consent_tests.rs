@@ -4,12 +4,12 @@ use axum::{
     extract::Path,
     http::{HeaderMap, HeaderValue, StatusCode, header},
 };
+use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 
 use crate::{
     applets::crypto::derive_invite_pairing,
     domain::config::CliOptions,
-    support::util::random_id,
     transport::{
         capsule::{CapsuleTransport, encode_endpoint_addr},
         file_consent::{ReceiveChoice, decide_incoming},
@@ -74,22 +74,42 @@ fn link(state: &AppState, remote: &AppState) -> SessionRecord {
 
 #[tokio::test]
 async fn verified_peers_exchange_only_metadata_until_the_recipient_accepts() {
-    verify_peer_receive(ReceiveChoice::EncryptedCache).await;
+    verify_peer_receive(ReceiveChoice::EncryptedCache, 1).await;
 }
 
 #[tokio::test]
 async fn verified_peers_receive_in_memory_without_creating_receiver_cache() {
-    verify_peer_receive(ReceiveChoice::SessionMemory).await;
+    verify_peer_receive(ReceiveChoice::SessionMemory, 1).await;
 }
 
 #[tokio::test]
 async fn selected_destination_stages_only_after_consent_and_serves_verified_bytes() {
-    verify_peer_receive(ReceiveChoice::SelectedDestination).await;
+    verify_peer_receive(ReceiveChoice::SelectedDestination, 1).await;
 }
 
-async fn verify_peer_receive(choice: ReceiveChoice) {
-    let root = std::env::temp_dir().join(random_id("outbound-consent"));
-    let (sender, receiver) = tokio::join!(fixture(&root, "sender"), fixture(&root, "receiver"));
+#[tokio::test]
+#[ignore = "release workload exercises 64 MiB at the production peer ingress rate"]
+async fn sustained_selected_destination_transfer_64_mib() {
+    verify_peer_receive(ReceiveChoice::SelectedDestination, 64).await;
+}
+
+fn fixture_body(batch: usize, sustained: bool) -> Bytes {
+    if !sustained {
+        return Bytes::from_static(b"consent fixture");
+    }
+    Bytes::from(vec![
+        batch as u8;
+        file_transfer::MAX_FILE_BATCH_CHUNKS
+            * file_transfer::MAX_FILE_CHUNK_BYTES
+    ])
+}
+
+async fn verify_peer_receive(choice: ReceiveChoice, batches: usize) {
+    let root = tempfile::tempdir().unwrap();
+    let (sender, receiver) = tokio::join!(
+        fixture(root.path(), "sender"),
+        fixture(root.path(), "receiver")
+    );
     for state in [&sender, &receiver] {
         assert!(state.is_temporary_profile());
         assert_eq!(
@@ -103,9 +123,14 @@ async fn verify_peer_receive(choice: ReceiveChoice) {
     let session = link(&sender, &receiver);
     let recipient_session = link(&receiver, &sender);
     let _ingress = start_capsule_accept_loop(receiver.clone());
-    let source = Bytes::from_static(b"consent fixture");
-    let size = source.len() as u64;
-    let digest: String = Sha256::digest(&source)
+    let sustained = batches > 1;
+    let size = (fixture_body(0, sustained).len() * batches) as u64;
+    let mut hash = Sha256::new();
+    for batch in 0..batches {
+        hash.update(fixture_body(batch, sustained));
+    }
+    let source_hash = hash.finalize();
+    let digest: String = source_hash
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
@@ -154,20 +179,23 @@ async fn verify_peer_receive(choice: ReceiveChoice) {
             }),
         )
     };
-    let stage = || {
+    let stage = |batch: usize| {
         upload(
             State(sender.clone()),
             Extension(session.clone()),
-            Path((transfer_id.clone(), 0)),
+            Path((
+                transfer_id.clone(),
+                batch * file_transfer::MAX_FILE_BATCH_CHUNKS,
+            )),
             HeaderMap::from_iter([(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("application/octet-stream"),
             )]),
-            source.clone(),
+            fixture_body(batch, sustained),
         )
     };
     assert_eq!(consent().await.unwrap(), FileConsentStatus::Pending);
-    assert_eq!(stage().await.err().unwrap().status, StatusCode::FORBIDDEN);
+    assert_eq!(stage(0).await.err().unwrap().status, StatusCode::FORBIDDEN);
     assert!(deliver().await.is_err());
     let cache = receiver.read_inner().receive_cache_context();
     let receiver_root = receiver.file_dir.as_deref().unwrap();
@@ -194,25 +222,54 @@ async fn verify_peer_receive(choice: ReceiveChoice) {
     .await
     .unwrap();
     assert_eq!(consent().await.unwrap(), FileConsentStatus::Declined);
-    assert!(stage().await.is_err());
+    assert!(stage(0).await.is_err());
     assert!(!transfer_dir.exists());
     assert!(file_transfer::list_outbound_spools(Some(sender_root), &sender_cache).is_empty());
     decide_incoming(&receiver, &offer_id, commitment, choice)
         .await
         .unwrap();
     assert_eq!(consent().await.unwrap(), FileConsentStatus::Accepted);
-    assert_eq!(stage().await.unwrap().0.transfer.staged_chunks, Some(1));
-    let Json(FileDeliveryResponse::Delivered(result)) = deliver().await.unwrap() else {
-        panic!("the peer did not receive the staged body");
+    let expiring = Instant::now() + Duration::from_millis(500);
+    sender
+        .write_inner()
+        .outbound_file_transfers
+        .get_mut(&transfer_id)
+        .unwrap()
+        .consent_confirmed_until = Some(expiring);
+    assert_eq!(consent().await.unwrap(), FileConsentStatus::Accepted);
+    assert!(
+        sender.read_inner().outbound_file_transfers[&transfer_id]
+            .consent_confirmed_until
+            .is_some_and(|end| end > expiring)
+    );
+    let workload_start = tokio::time::Instant::now();
+    let chunks_per_batch = if sustained {
+        file_transfer::MAX_FILE_BATCH_CHUNKS
+    } else {
+        1
     };
-    let delivered = result.delivery.transfer.unwrap();
-    assert!(delivered.complete);
+    for batch in 0..batches {
+        assert_eq!(consent().await.unwrap(), FileConsentStatus::Accepted);
+        let staged = stage(batch).await.unwrap().0.transfer;
+        assert_eq!(staged.staged_chunks, Some((batch + 1) * chunks_per_batch));
+    }
+    for batch in 0..batches {
+        let expected_chunks = (batch + 1) * chunks_per_batch;
+        let Json(FileDeliveryResponse::Delivered(result)) = deliver().await.unwrap() else {
+            panic!("the peer did not receive the staged body");
+        };
+        let delivered = result.delivery.transfer.unwrap();
+        assert_eq!(delivered.received_chunks, expected_chunks);
+        assert_eq!(delivered.complete, batch + 1 == batches);
+        if choice == ReceiveChoice::SessionMemory {
+            assert_eq!(delivered.storage_mode, file_transfer::SESSION_MEMORY_MODE);
+        }
+    }
     assert_eq!(
         transfer_dir.exists(),
         choice != ReceiveChoice::SessionMemory
     );
     if choice == ReceiveChoice::SessionMemory {
-        assert_eq!(delivered.storage_mode, file_transfer::SESSION_MEMORY_MODE);
         assert!(
             !receiver.read_inner().peer_messages[&cache.pairing_id][0].payload["complete"]
                 .as_bool()
@@ -229,17 +286,25 @@ async fn verify_peer_receive(choice: ReceiveChoice) {
         .unwrap();
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         if choice == ReceiveChoice::SessionMemory {
-            assert_eq!(
-                response.headers()[header::CONTENT_LENGTH],
-                source.len().to_string()
+            assert_eq!(response.headers()[header::CONTENT_LENGTH], size.to_string());
+        }
+        let mut stream = response.into_body().into_data_stream();
+        let mut received = 0;
+        let mut hash = Sha256::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.unwrap();
+            received += chunk.len() as u64;
+            assert!(received <= size);
+            hash.update(chunk);
+        }
+        assert_eq!(received, size);
+        assert_eq!(hash.finalize(), source_hash);
+        if sustained {
+            println!(
+                "verified transfer: {received} bytes across {batches} batches in {} ms",
+                workload_start.elapsed().as_millis()
             );
         }
-        assert_eq!(
-            axum::body::to_bytes(response.into_body(), source.len())
-                .await
-                .unwrap(),
-            source
-        );
         let _ = crate::web::files::file_remove(
             State(receiver.clone()),
             Extension(recipient_session.clone()),
@@ -275,7 +340,10 @@ async fn verify_peer_receive(choice: ReceiveChoice) {
     .await
     .unwrap();
     for label in ["sender", "receiver"] {
-        assert_eq!(std::fs::read_dir(root.join(label)).unwrap().count(), 0);
+        assert_eq!(
+            std::fs::read_dir(root.path().join(label)).unwrap().count(),
+            0
+        );
     }
-    tokio::fs::remove_dir_all(root).await.unwrap();
+    root.close().unwrap();
 }

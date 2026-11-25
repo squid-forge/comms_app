@@ -22,6 +22,7 @@ use crate::transport::{
 use crate::web::handlers::OutboundBatchLease;
 
 const CHECK_LIFETIME: Duration = Duration::from_secs(5);
+const CHECK_REFRESH_MARGIN: Duration = Duration::from_secs(1);
 
 #[derive(Serialize)]
 pub(crate) struct OutboundConsentResult {
@@ -68,7 +69,11 @@ pub(super) async fn check_outbound_consent(
     let (metadata, offer_sent, spooled, cache) = {
         let mut inner = state.write_inner();
         let transfer = scoped_transfer(&mut inner, session, transfer_id)?;
-        if require_outbound_consent(transfer).is_ok() {
+        if require_outbound_consent(transfer).is_ok()
+            && transfer.consent_confirmed_until.is_some_and(|end| {
+                end.saturating_duration_since(Instant::now()) > CHECK_REFRESH_MARGIN
+            })
+        {
             return Ok(FileConsentStatus::Accepted);
         }
         if transfer.batch_in_flight {
@@ -76,6 +81,7 @@ pub(super) async fn check_outbound_consent(
                 "a file operation is already in progress",
             ));
         }
+        transfer.consent_confirmed_until = None;
         transfer.owner_session_id.clone_from(&session.session_id);
         transfer.batch_in_flight = true;
         lease.arm();

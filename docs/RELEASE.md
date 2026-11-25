@@ -79,3 +79,18 @@ backend and Chromium through startup and 15 seconds of idle. Add
 reads. The harness ends the session and checks that the backend exits and
 removes its cache. Keep the JSON with the release evidence. Treat a peak above
 850 MB as a failed workload.
+
+## Verify a sustained transfer
+
+Run the optimized 64 MiB loopback workload to check recipient consent, encrypted
+staging, and the downloaded digest.
+
+```text
+cargo test --locked --release -p secure-comms-backend --features desktop-release --lib sustained_selected_destination_transfer_64_mib -- --ignored
+```
+
+On Windows, build the library tests with `--no-run` and pass the executable path
+printed by Cargo to
+`scripts/measure-transfer-backend.ps1 -TestExecutable <path> -Report <json>`.
+This captures the combined working set of two Rust peers in one process. Keep it
+with the packaged Chromium traces as separate evidence.

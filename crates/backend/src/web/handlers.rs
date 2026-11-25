@@ -218,6 +218,15 @@ pub(crate) async fn client_file_transfer_deliver(
         )));
     }
     let batch = ValidatedChunkBatch::new(batch).map_err(map_file_transfer_error)?;
+    // Disk reads and validation can outlast the cached approval. Refresh
+    // before claiming the network send without extending the consent lease.
+    if check_outbound_consent(&state, &session, &input.transfer_id).await?
+        != FileConsentStatus::Accepted
+    {
+        return Err(AppError::forbidden(
+            "the recipient has not approved this file",
+        ));
+    }
     deliver_outbound_batch(state, session, batch)
         .await
         .map(|response| Json(FileDeliveryResponse::Delivered(Box::new(response))))
