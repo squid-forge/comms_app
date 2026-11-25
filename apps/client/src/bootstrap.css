@@ -60,6 +60,21 @@ body {
   outline-offset: 3px;
 }
 
+.boot-profiles:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.boot-profiles button {
+  margin: 0;
+}
+
+.boot-profiles button.secondary {
+  color: #edf3fb;
+  background: #273442;
+}
+
 .boot-detail {
   max-height: 40vh;
   margin: 14px 0 0;

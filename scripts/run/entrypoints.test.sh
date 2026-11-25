@@ -3,10 +3,11 @@
 set -euo pipefail
 
 repo_source="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-entrypoint_test_root="$(mktemp -d -t comms-entrypoints-test.XXXXXXXX)"
+test_tmp_root="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+entrypoint_test_root="$(mktemp -d "$test_tmp_root/comms-entrypoints-test.XXXXXXXX")"
 
 cleanup() {
-  [[ "$entrypoint_test_root" == /tmp/comms-entrypoints-test.* ]] || return 1
+  [[ "$entrypoint_test_root" == "$test_tmp_root"/comms-entrypoints-test.* ]] || return 1
   rm -rf -- "$entrypoint_test_root"
 }
 trap cleanup EXIT

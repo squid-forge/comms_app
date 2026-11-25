@@ -292,7 +292,7 @@ EOF_HELP
 
 show_advanced_help() {
   cat <<'EOF_HELP'
-Comms App runner
+Secure Comms runner
 
 Usage:
   ./run.sh                            Set up, build, and launch the desktop app
@@ -391,6 +391,7 @@ build_web() {
 }
 
 verify_project() {
+  local script
   require_ripgrep
   check_required_toolchains
   command -v shellcheck >/dev/null 2>&1 || {
@@ -409,14 +410,15 @@ verify_project() {
   node scripts/check-schemas.mjs
   node scripts/check-runtime-network-policy.mjs
   node scripts/check-release-policy.mjs
-  node --test scripts/create-build-evidence.test.mjs
   node --test scripts/check-android-credential-context.test.mjs
   bash scripts/run/node-dependencies.test.sh
   bash scripts/run/cache.test.sh
   bash scripts/run/desktop.test.sh
   bash scripts/run/entrypoints.test.sh
   bash scripts/run/workflow.test.sh
-  bash -n run.sh scripts/run/*.sh
+  for script in run.sh scripts/run/*.sh; do
+    bash -n "$script" || return
+  done
   # Follow the declared sources from the entry point so helper contracts are
   # checked in the same variable and call context in which they execute.
   shellcheck -x run.sh

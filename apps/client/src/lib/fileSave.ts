@@ -66,11 +66,8 @@ export async function chooseBrowserSaveFile(
     throw error;
   }
 
-  let writable: BrowserWritableFile | null = null;
-  const open = async () => {
-    writable ??= await handle.createWritable();
-    return writable;
-  };
+  let writable: Promise<BrowserWritableFile> | null = null;
+  const open = () => (writable ??= handle.createWritable());
   return {
     status: "selected",
     sink: {
@@ -80,8 +77,10 @@ export async function chooseBrowserSaveFile(
         writable = null;
       },
       abort: async () => {
-        if (writable) await writable.abort();
+        const opened = writable;
         writable = null;
+        const output = await opened?.catch(() => null);
+        if (output) await output.abort();
       },
     },
   };
@@ -99,6 +98,10 @@ export function safeBrowserFileName(value: string): string {
     .replace(/^\.+|\.+$/gu, "")
     .slice(0, 180);
   return cleaned || "secure-comms-file";
+}
+
+export function supportsBrowserSavePicker(): boolean {
+  return browserSavePicker() !== null;
 }
 
 function browserSavePicker(): BrowserSavePicker | null {

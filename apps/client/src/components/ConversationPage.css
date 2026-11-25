@@ -525,7 +525,9 @@
 }
 
 @media (max-width: 520px) {
-  .app-shell .conversation-actions > .toolbar-button:not(.workspace-toggle) {
+  .app-shell
+    .conversation-actions
+    > .toolbar-button:disabled:not(.workspace-toggle) {
     display: none;
   }
 

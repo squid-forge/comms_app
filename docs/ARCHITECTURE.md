@@ -1,7 +1,8 @@
 # Architecture
 
-This is the canonical design, ownership, invariant, and risk reference for
-Secure Comms (nickname: Comms App).
+This guide describes the runtime, source ownership, and the invariants that
+changes must preserve. See [release status](../ISSUES.md) for open risks and
+verification evidence.
 
 ## Product requirements
 
@@ -65,9 +66,7 @@ visible for retry. Rust unsafe operations remain denied, with exceptions limited
 to the JNI symbol export declarations. Android native and visibility events
 release capture, including microphone grants that arrive after cancellation. The
 native content container reserves system bars, cutouts, and IME insets so the
-WebView receives the measured usable viewport. An unpaired conversation centers
-contact guidance/actions in its body instead of displaying a disabled composer
-with long clipped guidance.
+WebView receives the usable viewport.
 
 A one-use bootstrap grant is bound to its browser or Android runtime. Exchange
 creates an HttpOnly SameSite=Strict cookie and a per-session request proof.
@@ -113,12 +112,11 @@ App.svelte → AppRuntime → composed workflow controllers
 
 `AppRuntime` directly owns reactive state and context transitions. Composed
 contacts, messages, transfers, presentation, platform, media-actions and
-state-sync controllers use that one owner; no runtime inheritance chain remains.
-The sync controller owns socket/event reconciliation and mount/destroy cleanup.
-Transfers own bounded upload, preview/export and recovery scheduling. Contact
-changes and teardown cancel browser sender work, invalidate outstanding
-snapshots, and discard late message/preview responses. Rust remains the durable
-authority.
+state-sync controllers use that one owner. The sync controller owns socket/event
+reconciliation and mount/destroy cleanup. Transfers own bounded upload,
+preview/export and recovery scheduling. Contact changes and teardown cancel
+browser sender work, invalidate outstanding snapshots, and discard late
+message/preview responses. Rust remains the durable authority.
 
 ## Core flows
 
@@ -306,13 +304,11 @@ has no manual live caption control.
 
 Generated declarations come from the contract script and are not hand-edited.
 
-The desktop runner keeps requirements, builds, and browser launch in
-`scripts/run/desktop.sh`. `run.sh` and `run.ps1` launch with automatic setup by
-default. Basic help lists common user commands; `help --advanced` exposes
-maintenance and developer options. `doctor` checks desktop prerequisites on both
-platforms; `desktop-doctor` remains a Unix compatibility alias.
+Desktop launch logic lives in `scripts/run/desktop.sh` on Unix and
+`scripts/run/windows-desktop.ps1` on Windows. The platform entry points handle
+setup and command dispatch.
 
-On Android, Tao 0.37.1 initializes and retains the process application context
+On Android, Tao 0.37.3 initializes and retains the process application context
 before starting Rust. The keyring and Iroh consume that shared context;
 MainActivity delegates startup without calling a second NDK context initializer.
 The credential-context gate requires an ownership review when the locked runtime
@@ -323,58 +319,10 @@ fields remain tracked across component boundaries. Startup authentication has a
 15-second abort deadline. Recovery notices occupy a separate grid row above the
 conversation and leave toolbar actions accessible during connection failures.
 
-The conversation UI uses one header, message timeline, and composer. Settings
-use separated rows; accents identify actions, selection, and state. Appearance
-includes nine themes (including Rose), System, nine accent presets, custom base
-and accent colors, high contrast, and a 75–200% size slider. Custom palettes
-derive surface and foreground colors from the selected base; accent shades are
-adjusted for readable text. Hex colors are validated before persistence and
-application. Preferences are device-local and existing theme identifiers remain
-valid.
-
-Native focus, drawers, reduced motion, and touch targets are shared across
-themes. The source-policy gate limits source files to 800 lines and maintained
-prose to `README.md`, `docs/ARCHITECTURE.md`, and `ISSUES.md`. User instructions
-in `AGENT.md` or `AGENTS.md` are allowed separately. Split modules along
-ownership boundaries.
-
-## Unresolved risks
-
-Reviewed 2026-10-09. Actionable `REVIEW:<id>` markers and current verification
-are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
-
-- **Release and platform evidence:** there is no protected exact-tag run,
-  repeatable signed package set, or retained Linux/macOS/Windows/Android fault
-  matrix. Exit requires signed artifacts, checksums, manifests, audits,
-  upgrades, restarts, low-disk recovery, and independent review on the release
-  revision.
-- **Protocol lifecycle:** the peer protocol has no independently reviewed
-  forward secrecy, ongoing peer-key rotation, rollback resistance, durable clear
-  epochs, or provable erasure. Capability negotiation exists (see Core flows)
-  but mixed-version pairings are verified by unit-level simulation only, not by
-  two-device runs of old sender/new receiver and the reverse. Exit requires a
-  versioned key-rotation design, migration, and adversarial recovery tests.
-- **Large files:** completed local staging resumes after restart, but a partial
-  browser upload requires exact source reselection. Local uploads use bounded
-  binary bodies; peer chunks retain JSON/base64 compatibility and downloads lack
-  HTTP ranges. Multi-gigabyte, concurrent-transfer memory, actual disk-full,
-  cross-process interruption, and device throughput evidence remain unavailable.
-- **Maintainability:** runtime inheritance has been replaced by composition;
-  Rust fuzz/coverage gates and resolution or formal acceptance of GTK/glib
-  advisory constraints remain.
-- **Runtime and accessibility:** Chromium automation covers common layouts,
-  focus, themes, motion, and touch bounds, not default desktop browsers, Android
-  WebView hardware, screen readers, real zoom, decoders, or cross-process
-  faults.
-- **Media:** mixed camera/audio modes retain recorder-segment latency; Android
-  has no consent-bound MediaProjection foreground-service bridge. Exit requires
-  bounded two-device latency/loss evidence and native capture lifecycle tests.
-- **Credentials and recovery:** Android Keystore recreation/fallback and hosted
-  PowerShell recovery are not device-proven. A legacy profile moved before its
-  account sidecar cannot be relinked automatically.
-- **Performance attribution:** local metrics and cooperative large-file hashing
-  reduce blind spots, but no retained two-peer trace isolates renderer,
-  encoding, local HTTP, peer round trips, loss, and decode time.
+Appearance preferences are device-local. Custom palettes derive surface and
+foreground colors from the selected base and adjust accents for readable text.
+Hex colors are validated before persistence and application. Preserve existing
+theme identifiers so upgrades retain saved preferences.
 
 ## Change invariants
 
@@ -388,6 +336,6 @@ are maintained in `ISSUES.md`. These are claims the repository cannot yet make:
 - Keep content-free UI preferences separate from sensitive Rust-owned state.
 - Revalidate pairing scope and object identity after every asynchronous boundary
   that can outlive a contact switch.
-- Do not add another `AppRuntime` inheritance layer; compose a focused
-  controller when a workflow needs state or lifecycle ownership.
+- Compose a focused controller when a workflow needs state or lifecycle
+  ownership.
 - Do not infer platform/device/accessibility evidence from compilation.

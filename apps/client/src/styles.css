@@ -252,6 +252,12 @@ textarea {
   min-width: 0;
 }
 
+.history-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .recovery-banner strong,
 .recovery-banner span {
   display: block;

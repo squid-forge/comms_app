@@ -1,0 +1,81 @@
+# Release procedure
+
+The [verification workflow](../.github/workflows/verification.yml) builds a
+draft prerelease when a matching `v` tag is pushed. Repository checks and native
+backend tests must pass before desktop packaging. The draft includes the
+platform archives, `SHA256SUMS`, and `BUILD-REVISION` with the exact source
+commit.
+
+## Prepare a tag
+
+1. Set the same app version in the Cargo workspace, client package, npm
+   lockfile, and Tauri configuration. Refresh the Rust lockfile and increment
+   Android's `versionCode` for each new APK release.
+2. Review the [release status](../ISSUES.md) and run `./run.sh audit` with
+   cargo-audit installed. Record existing warnings with the release evidence.
+3. Tag the verified commit with the version prefixed by `v` and push the tag.
+4. Download the draft packages and verify the checksums. Check temporary startup
+   and explicit legacy-profile access on desktop. For an APK, verify
+   installation and an upgrade from the previous APK signed by the same key.
+5. Publish the reviewed draft as a prerelease. Desktop archives are unsigned.
+
+## Android signing
+
+Set the repository variable `RELEASE_ANDROID` to `true` to include a signed
+ARM64 APK. Configure the `android-release` GitHub environment with
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and
+`ANDROID_KEY_PASSWORD`. The job verifies the APK's signer and ZIP alignment.
+Keep the signing key available for future Android updates. With Android signing
+disabled, the draft contains the desktop packages.
+
+## Build a desktop archive locally
+
+On the target operating system, run these commands at the repository root.
+
+```text
+npm --prefix apps/client ci
+npm --prefix apps/client run build:web
+cargo build --locked --release -p secure-comms-backend --features desktop-release
+node scripts/package-desktop.mjs
+```
+
+Archives are written to `.cache/release/`. The packager verifies that the
+executable matches the application version and locates the built UI from outside
+the package directory. The Windows CI build sets
+`CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS` to
+`-C target-feature=+crt-static` to link the C runtime into the executable.
+
+Release builds choose a loopback port at startup and start a temporary session.
+Launch with `--open-previous-profile` to reopen a legacy default profile.
+Windows uses `%LOCALAPPDATA%\CommsApp\profiles\desktop-default`, macOS uses
+`~/Library/Application Support/CommsApp/profiles/desktop-default`, and Linux
+uses `$XDG_STATE_HOME/comms-app/profiles/desktop-default`, falling back to
+`~/.local/state/comms-app/profiles/desktop-default`.
+
+For a legacy profile at a different path, run the release executable with
+`--state-dir` pointing to the original profile directory. Continue using the
+same OS user account so the credential store retains access. A legacy profile
+continues to save changes as it runs. Opening an older profile applies the
+current history window of 100 entries and 512 KiB of estimated memory per
+conversation. Export any history you want to retain before upgrading the
+profile.
+
+## Measure Windows startup memory
+
+Use an unpacked release archive, the repository Rust toolchain, and a dedicated
+Chromium executable. The browser installer puts it under `.cache/playwright`.
+
+```powershell
+npm --prefix apps/client ci
+npm --prefix apps/client run browser:install
+.\scripts\measure-desktop-memory.ps1 -PackageDirectory "path\to\unpacked-package" `
+  -ChromiumExecutable "path\to\chrome.exe" -Report .cache/windows-startup.json
+```
+
+The harness starts the default temporary session and passes the one-use URL to
+isolated Chromium through private process streams. It samples the packaged Rust
+backend and Chromium through startup and 15 seconds of idle. Add
+`-Tabs 4 -SampleSeconds 20` for authenticated settings, timeline and file-index
+reads. The harness ends the session and checks that the backend exits and
+removes its cache. Keep the JSON with the release evidence. Treat a peak above
+850 MB as a failed workload.

@@ -15,15 +15,17 @@
   export let onconfirm: (options: FileSaveOptions) => Promise<boolean>;
   export let onclose: () => void = () => {};
 
-  let mode: FileSaveMode = "gpg";
+  const sessionOnly = transfer.storageMode === "sessionMemory";
+  let mode: FileSaveMode = sessionOnly ? "plaintext" : "gpg";
   let fingerprint = normalizeGpgFingerprint(initialFingerprint);
   let busy = false;
   let error = "";
   let dialogPanel: HTMLElement;
-  let firstControl: HTMLInputElement;
   const priorFocus = document.activeElement as HTMLElement | null;
 
-  void tick().then(() => firstControl?.focus());
+  void tick().then(() =>
+    dialogPanel?.querySelector<HTMLInputElement>("input:checked")?.focus(),
+  );
 
   $: normalizedFingerprint = normalizeGpgFingerprint(fingerprint);
   $: canSubmit = mode === "plaintext" || Boolean(normalizedFingerprint);
@@ -88,8 +90,10 @@
         class="icon-button ghost"
         aria-label="Close"
         title="Close"
-        onclick={close}><Icon name="close" /></button
+        onclick={close}
       >
+        <Icon name="close" />
+      </button>
     </header>
 
     <form
@@ -108,15 +112,19 @@
         <legend>Save format</legend>
         <label class:active={mode === "gpg"}>
           <input
-            bind:this={firstControl}
             bind:group={mode}
+            disabled={sessionOnly}
             type="radio"
             value="gpg"
           />
           <Icon name="shield" />
-          <span
-            ><strong>OpenPGP encrypted</strong><small>Recommended</small></span
-          >
+          <span>
+            <strong>OpenPGP encrypted</strong><small>
+              {sessionOnly
+                ? "Available for encrypted-cache files"
+                : "Recommended"}
+            </small>
+          </span>
         </label>
         <label class:active={mode === "plaintext"}>
           <input bind:group={mode} type="radio" value="plaintext" />
@@ -157,12 +165,12 @@
       {#if error}<p class="save-file-warning" role="alert">{error}</p>{/if}
 
       <div class="contact-dialog-actions">
-        <button type="button" class="ghost icon-label" onclick={close}
-          ><Icon name="close" />Cancel</button
-        >
-        <button class="primary icon-label" disabled={busy || !canSubmit}
-          ><Icon name="save" />{busy ? "Saving…" : "Save file"}</button
-        >
+        <button type="button" class="ghost icon-label" onclick={close}>
+          <Icon name="close" />Cancel
+        </button>
+        <button class="primary icon-label" disabled={busy || !canSubmit}>
+          <Icon name="save" />{busy ? "Saving…" : "Save file"}
+        </button>
       </div>
     </form>
   </section>

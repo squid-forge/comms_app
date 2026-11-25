@@ -18,10 +18,10 @@ pub(crate) fn print_boot_sheet(summary: &BootSummary, credentials_path: Option<&
     // identifiers in stdout, which launchers and terminals may retain.
     println!("  Client UI: {}", summary.client_url);
     match credentials_path {
-        Some(_) => println!("  Boot credentials: owner-only local file"),
-        None => println!(
-            "  Boot credentials: not written; use --launch-browser or set COMMS_APP_SECURE_STATE_DIR"
-        ),
+        Some(_) => {
+            println!("  Session: saved profile; boot credentials in an owner-only local file")
+        }
+        None => println!("  Session: temporary; ends when the local service stops"),
     }
     println!(
         "  Capsule addresses: {} direct, {} relay",

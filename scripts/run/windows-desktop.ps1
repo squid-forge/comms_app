@@ -76,7 +76,7 @@ function Start-CommsNativeProcess {
     $env:COMMS_APP_SECURE_STATE_DIR = $DataDirectory
     $env:COMMS_APP_DIAGNOSTICS_DIR = Join-Path $DataDirectory "diagnostics"
     $env:COMMS_APP_INSTANCE_LABEL = $ProfileName
-    return Start-Process -FilePath $Binary -ArgumentList "--launch-browser" -PassThru
+    return Start-Process -FilePath $Binary -ArgumentList "--launch-browser" -NoNewWindow -PassThru
   }
   finally {
     foreach ($name in $names) {
@@ -107,12 +107,12 @@ function Start-CommsDesktop {
   $stateRoot = Get-CommsNativeStateRoot
   if ($InstanceCount -eq 1) {
     $data = Initialize-CommsNativeDataDirectory $stateRoot "desktop-default"
-    Write-Host "Opening Comms App in the default browser. Close this terminal to stop it."
+    Write-Host "Opening Secure Comms in the default browser. Press Ctrl+C to stop it."
     $process = $null
     try {
       $process = Start-CommsNativeProcess $binary "desktop-default" $data
-      $process.WaitForExit()
-      if ($process.ExitCode -ne 0) { throw "Comms App exited with code $($process.ExitCode)." }
+      while (-not $process.WaitForExit(250)) {}
+      if ($process.ExitCode -ne 0) { throw "Secure Comms exited with code $($process.ExitCode)." }
     }
     finally {
       Stop-CommsNativeProcess $process
@@ -129,7 +129,7 @@ function Start-CommsDesktop {
     $peerA = Start-CommsNativeProcess $binary "desktop-peer-a" $dataA
     Write-Host "Opening isolated browser peer B..."
     $peerB = Start-CommsNativeProcess $binary "desktop-peer-b" $dataB
-    Write-Host "Both peers are running. Close this terminal to stop both local services."
+    Write-Host "Both peers are running. Press Ctrl+C to stop both local services."
     while (-not $peerA.HasExited -and -not $peerB.HasExited) {
       Start-Sleep -Milliseconds 250
       $peerA.Refresh()

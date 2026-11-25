@@ -301,6 +301,7 @@
     "/api/client/messages": {
       "get": {
         "operationId": "getMessages",
+        "summary": "List retained messages and the conversation history retention status",
         "responses": {
           "200": {
             "$ref": "#/components/responses/JsonSuccess"
@@ -537,6 +538,54 @@
         }
       }
     },
+    "/api/client/files/transfers/consent": {
+      "post": {
+        "operationId": "queryOutboundFileConsent",
+        "summary": "Announce file metadata and query the verified recipient's current decision",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["transferId"],
+                "properties": {
+                  "transferId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^file_consent_[A-Za-z0-9_-]+$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recipient's current choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status"],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["pending", "accepted", "declined"]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/client/files/transfers/deliver": {
       "post": {
         "operationId": "deliverStagedFileTransfer",
@@ -606,6 +655,70 @@
           "403": {
             "$ref": "#/components/responses/Error"
           }
+        }
+      }
+    },
+    "/api/client/files/receive-decision": {
+      "post": {
+        "operationId": "decideFileReceive",
+        "summary": "Select a save mode or decline a consent-required file offer",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["offerId", "commitment", "choice"],
+                "properties": {
+                  "offerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "commitment": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["transferId", "contentSha256", "size"],
+                    "properties": {
+                      "transferId": {
+                        "type": "string",
+                        "maxLength": 160,
+                        "pattern": "^file_consent_[A-Za-z0-9_-]*$"
+                      },
+                      "contentSha256": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "size": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 68719476736
+                      }
+                    }
+                  },
+                  "choice": {
+                    "type": "string",
+                    "maxLength": 19,
+                    "enum": [
+                      "sessionMemory",
+                      "encryptedCache",
+                      "selectedDestination",
+                      "decline"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/JsonSuccess" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" }
         }
       }
     },
@@ -714,6 +827,19 @@
         }
       }
     },
+    "/api/client/session/end": {
+      "post": {
+        "operationId": "endTemporarySession",
+        "summary": "End the authenticated temporary session and close its local backend",
+        "responses": {
+          "204": {
+            "description": "The session has been revoked and is closing"
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/client/forget": {
       "post": {
         "operationId": "forgetClientState",
@@ -724,6 +850,76 @@
           "401": {
             "$ref": "#/components/responses/Error"
           }
+        }
+      }
+    },
+    "/api/client/session/checkpoint": {
+      "get": {
+        "operationId": "inspectSessionCheckpoint",
+        "summary": "Read checkpoint status and show the summary only to the saved identity",
+        "responses": {
+          "200": { "$ref": "#/components/responses/JsonSuccess" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "saveSessionCheckpoint",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["history", "expectedRevision"],
+                "properties": {
+                  "history": {
+                    "type": "string",
+                    "enum": ["none", "active", "all"]
+                  },
+                  "pairingId": { "type": "string" },
+                  "expectedRevision": {
+                    "type": "string",
+                    "description": "Checkpoint replacement revision from the status response, or an empty string for a first save"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/JsonSuccess" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/client/session/checkpoint/history": {
+      "get": {
+        "operationId": "pageSavedSessionHistory",
+        "summary": "Read up to fifty saved messages from one checkpoint contact using the saved identity",
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "contact",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 0 }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/JsonSuccess" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
         }
       }
     },

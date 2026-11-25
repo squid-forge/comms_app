@@ -1,6 +1,6 @@
 [package]
 name = "secure-comms-client"
-version = "0.1.0-alpha"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -22,7 +22,7 @@ name = "secure_comms_client_tauri"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.1", features = [] }
+tauri-build = { version = "2.7.6", features = [] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21.1"
@@ -30,4 +30,4 @@ anyhow.workspace = true
 secure-comms-backend = { path = "../../../crates/backend" }
 serde.workspace = true
 sha2.workspace = true
-tauri = { version = "2.12.2", features = [] }
+tauri = { version = "2.12.7", features = [] }

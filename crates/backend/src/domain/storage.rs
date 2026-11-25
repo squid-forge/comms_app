@@ -30,8 +30,21 @@ pub(crate) fn file_settings(state: &AppState, cache: &ReceiveCacheContext) -> Fi
         cache,
     )
     .into_iter()
+    .filter(|spool| {
+        spool
+            .metadata
+            .transfer_id
+            .starts_with(applets::file_transfer::CONSENT_TRANSFER_PREFIX)
+    })
     .map(OutboundFileResumeEntry::from)
     .collect();
+    let mut resumes = applets::file_transfer::list_resumes(
+        state.file_dir.as_deref().map(|path| path.as_path()),
+        cache,
+    );
+    if let Ok(memory) = state.memory_receives.lock() {
+        resumes.extend(memory.entries(cache).cloned());
+    }
     FileSettings {
         save_dir: state
             .file_dir
@@ -47,10 +60,7 @@ pub(crate) fn file_settings(state: &AppState, cache: &ReceiveCacheContext) -> Fi
                 .display()
                 .to_string()
         }),
-        resumes: applets::file_transfer::list_resumes(
-            state.file_dir.as_ref().map(|path| path.as_path()),
-            cache,
-        ),
+        resumes,
         outgoing_resumes,
     }
 }

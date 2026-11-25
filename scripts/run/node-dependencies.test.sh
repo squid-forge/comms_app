@@ -2,10 +2,11 @@
 
 set -euo pipefail
 
-test_root="$(mktemp -d)"
+test_tmp_root="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+test_root="$(mktemp -d "$test_tmp_root/comms-node-dependencies-test.XXXXXXXX")"
 readonly test_root
 cleanup() {
-  if [[ "$test_root" == /tmp/* && -d "$test_root" && ! -L "$test_root" ]]; then
+  if [[ "$test_root" == "$test_tmp_root"/comms-node-dependencies-test.* && -d "$test_root" && ! -L "$test_root" ]]; then
     rm -rf -- "$test_root"
   fi
 }

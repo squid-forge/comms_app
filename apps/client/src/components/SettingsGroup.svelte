@@ -15,7 +15,7 @@
     | "privacy"
     | "diagnostics"
     | "about" = "accent";
-  let open = false;
+  export let open = false;
   export let badge = "";
   export let badgeLabel = "";
   export let children: Snippet | undefined = undefined;
@@ -32,9 +32,9 @@
       <small>{description}</small>
     </span>
     {#if badge}
-      <span class="issue-badge" aria-label={badgeLabel} title={badgeLabel}
-        >{badge}</span
-      >
+      <span class="issue-badge" aria-label={badgeLabel} title={badgeLabel}>
+        {badge}
+      </span>
     {/if}
     <span class="settings-group-chevron" aria-hidden="true">
       <Icon name="chevron-down" size={17} />

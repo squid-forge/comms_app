@@ -2,6 +2,19 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn serializing_a_state_snapshot_stops_at_its_plaintext_budget() {
+    let mut state = StateJson {
+        bytes: Zeroizing::new(Vec::new()),
+        limit: 8,
+    };
+    let error = serde_json::to_writer(&mut state, &json!({ "history": "large" }))
+        .expect_err("snapshot should exceed the byte budget");
+    assert!(error.is_io());
+    assert!(state.bytes.len() <= state.limit);
+    assert!(state.bytes.capacity() <= state.limit);
+}
+
+#[test]
 fn transient_credential_failures_are_recognized_for_retry() {
     let disconnected = "Platform failure: zbus error: org.freedesktop.DBus.Error.NoReply: Remote peer disconnected";
     assert!(is_transient_credential_failure(disconnected));

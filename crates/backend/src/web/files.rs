@@ -48,7 +48,7 @@ pub(crate) async fn file_transfer_control(
             || inner
                 .outbound_file_transfers
                 .get(&input.transfer_id)
-                .is_some_and(|transfer| transfer.offer_sent);
+                .is_some_and(|transfer| transfer.offer_sent && transfer.spooled);
         (
             incoming || usage.contains(&input.transfer_id) || outgoing,
             incoming || usage.contains(&input.transfer_id),
@@ -73,6 +73,9 @@ pub(crate) async fn file_transfer_control(
             .map_err(map_file_transfer_error)?;
         }
         usage.set_paused(&input.transfer_id, input.paused);
+        if let Ok(mut memory) = state.memory_receives.lock() {
+            memory.pause(&cache, &input.transfer_id, input.paused);
+        }
     }
     if outgoing
         && let Some(transfer) = state
@@ -85,16 +88,23 @@ pub(crate) async fn file_transfer_control(
     }
     if outgoing {
         let _spool_guard = state.outbound_file_lock.lock().await;
-        applets::file_transfer::mark_outbound_acknowledged(
-            state.file_dir.as_ref().map(|path| path.as_path()),
-            &cache,
-            &input.transfer_id,
-            &[],
-            false,
-            Some(input.paused),
-        )
-        .await
-        .map_err(map_file_transfer_error)?;
+        if state
+            .read_inner()
+            .outbound_file_transfers
+            .get(&input.transfer_id)
+            .is_some_and(|transfer| transfer.spooled)
+        {
+            applets::file_transfer::mark_outbound_acknowledged(
+                state.file_dir.as_ref().map(|path| path.as_path()),
+                &cache,
+                &input.transfer_id,
+                &[],
+                false,
+                Some(input.paused),
+            )
+            .await
+            .map_err(map_file_transfer_error)?;
+        }
     }
     drop(usage);
     if !should_notify_peer {
@@ -129,6 +139,9 @@ pub(crate) async fn file_transfer_control(
                 warn!(error = ?error, transfer_id = %input.transfer_id, "failed to restore durable receive pause state");
             }
             usage.set_paused(&input.transfer_id, !input.paused);
+            if let Ok(mut memory) = state.memory_receives.lock() {
+                memory.pause(&cache, &input.transfer_id, !input.paused);
+            }
         }
         if pairing_unchanged
             && outgoing
@@ -174,8 +187,10 @@ pub(crate) async fn save_conversation(
     Extension(_session): Extension<SessionRecord>,
     Json(input): Json<SaveConversationInput>,
 ) -> Result<Json<SaveConversationResponse>, AppError> {
-    let Some(file_dir) = state.file_dir.as_ref() else {
-        return Err(AppError::bad_request("file save folder is not configured"));
+    let Some(file_dir) = state.history_export_dir.as_ref() else {
+        return Err(AppError::bad_request(
+            "history export folder is not configured",
+        ));
     };
 
     let (save_mode, pairing_id, peer_label, messages) = {
@@ -297,6 +312,11 @@ pub(crate) async fn file_preview(
 ) -> Result<Response, AppError> {
     require_valid_transfer_id(&transfer_id)?;
     let cache = state.read_inner().receive_cache_context();
+    if let Some(response) =
+        crate::web::file_consent::memory_file_response(&state, &cache, &transfer_id, true)?
+    {
+        return Ok(response);
+    }
     let (bytes, mime_type) = applets::file_transfer::read_completed_transfer(
         state.file_dir.as_ref().map(|path| path.as_path()),
         &transfer_id,
@@ -319,6 +339,11 @@ pub(crate) async fn file_download(
 ) -> Result<Response, AppError> {
     require_valid_transfer_id(&transfer_id)?;
     let cache = state.read_inner().receive_cache_context();
+    if let Some(response) =
+        crate::web::file_consent::memory_file_response(&state, &cache, &transfer_id, false)?
+    {
+        return Ok(response);
+    }
     let (reader, _mime_type, file_name) = applets::file_transfer::open_completed_transfer_download(
         state.file_dir.as_ref().map(|path| path.as_path()),
         &transfer_id,
@@ -397,23 +422,30 @@ pub(crate) async fn file_remove(
     Path(transfer_id): Path<String>,
 ) -> Result<Json<FileRemoveResponse>, AppError> {
     require_valid_transfer_id(&transfer_id)?;
+    let _mutation = state.persistent_mutation_lock.lock().await;
     let mut receive_guard = state.inbound_file_lock.lock().await;
     let _spool_guard = state.outbound_file_lock.lock().await;
-    let cache = state.read_inner().receive_cache_context();
-    applets::file_transfer::remove_receive_cache_transfer(
-        state.file_dir.as_ref().map(|path| path.as_path()),
-        &transfer_id,
-        &cache,
-    )
-    .await
-    .map_err(map_file_transfer_error)?;
-    applets::file_transfer::remove_outbound_spool(
-        state.file_dir.as_ref().map(|path| path.as_path()),
-        &cache,
-        &transfer_id,
-    )
-    .await
-    .map_err(map_file_transfer_error)?;
+    let cache = {
+        let inner = state.read_inner();
+        crate::transport::file_consent::revoke_incoming(&state, &inner, &transfer_id)?;
+        inner.receive_cache_context()
+    };
+    if state.file_dir.is_some() {
+        applets::file_transfer::remove_receive_cache_transfer(
+            state.file_dir.as_ref().map(|path| path.as_path()),
+            &transfer_id,
+            &cache,
+        )
+        .await
+        .map_err(map_file_transfer_error)?;
+        applets::file_transfer::remove_outbound_spool(
+            state.file_dir.as_ref().map(|path| path.as_path()),
+            &cache,
+            &transfer_id,
+        )
+        .await
+        .map_err(map_file_transfer_error)?;
+    }
     state
         .write_inner()
         .outbound_file_transfers

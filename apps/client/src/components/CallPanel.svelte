@@ -133,8 +133,9 @@
         : "View presentation full screen"}
       title={fullscreen ? "Exit full screen" : "Full screen"}
       onclick={() => act("fullscreen", toggleFullscreen)}
-      ><Icon name={fullscreen ? "minimize" : "maximize"} size={16} /></button
     >
+      <Icon name={fullscreen ? "minimize" : "maximize"} size={16} />
+    </button>
     <video
       bind:this={remote}
       autoplay
@@ -153,8 +154,9 @@
       class="screen-frame progressive-frame"
       hidden
       aria-label="Incoming adaptive screen presentation"
-      >Incoming adaptive screen presentation</canvas
     >
+      Incoming adaptive screen presentation
+    </canvas>
     <video
       bind:this={local}
       class="local-preview"
@@ -177,67 +179,68 @@
       <div class="recovery-banner" role="alert">
         <div>
           <strong>Sharing permission is blocked</strong>
-          <span
-            >Allow the required screen, camera, or microphone access in your
-            device or browser settings, then try again.</span
-          >
+          <span>
+            Allow the required screen, camera, or microphone access in your
+            device or browser settings, then try again.
+          </span>
         </div>
         {#if canOpenPermissionSettings}
           <button
             class="icon-label"
             disabled={Boolean(busyAction)}
             onclick={() => act("permissions", onopenpermissions)}
-            ><Icon name="settings" />{busyAction === "permissions"
-              ? "Opening…"
-              : "Open app settings"}</button
           >
+            <Icon name="settings" />{busyAction === "permissions"
+              ? "Opening…"
+              : "Open app settings"}
+          </button>
         {/if}
       </div>
     {/if}
     <div class="call-summary">
-      <strong
-        >{state.remoteReady
+      <strong>
+        {state.remoteReady
           ? "Receiving a presentation"
           : sharingActive
             ? "Sharing"
-            : "Choose what to share"}</strong
-      >
+            : "Choose what to share"}
+      </strong>
     </div>
 
     <div class="call-row call-sources">
-      <label class="compact-toggle"
-        ><input
+      <label class="compact-toggle">
+        <input
           type="checkbox"
           disabled={!canShare || !capabilities.screen || Boolean(busyAction)}
           bind:checked={screen}
-        /> Screen</label
-      >
-      <label class="compact-toggle"
-        ><input
+        /> Screen
+      </label>
+      <label class="compact-toggle">
+        <input
           type="checkbox"
           disabled={!canShare || !capabilities.camera || Boolean(busyAction)}
           bind:checked={camera}
-        /> Camera</label
-      >
-      <label class="compact-toggle"
-        ><input
+        /> Camera
+      </label>
+      <label class="compact-toggle">
+        <input
           type="checkbox"
           disabled={!canShare ||
             !capabilities.microphone ||
             Boolean(busyAction)}
           bind:checked={microphone}
-        /> Mic</label
-      >
-      <label class="compact-toggle"
-        ><input
+        /> Mic
+      </label>
+      <label class="compact-toggle">
+        <input
           type="checkbox"
           disabled={!canShare ||
             !capabilities.systemAudio ||
             !screen ||
             Boolean(busyAction)}
           bind:checked={systemAudio}
-        /> System audio</label
-      >
+        /> System audio
+      </label>
       <select
         class="compact-quality"
         aria-label="Stream quality"
@@ -245,9 +248,11 @@
         bind:value={quality}
         onchange={() => void applyQuality()}
       >
-        <option value="low">Low · 480p / 10 fps</option><option value="balanced"
-          >Balanced · 480p / 15 fps</option
-        ><option value="high">High · 720p / 24 fps</option>
+        <option value="low">Low · 480p / 10 fps</option><option
+          value="balanced"
+        >
+          Balanced · 480p / 15 fps
+        </option><option value="high">High · 720p / 24 fps</option>
       </select>
       <button
         class="primary compact-share icon-label"
@@ -266,7 +271,8 @@
           act("share", () =>
             onshare({ screen, camera, microphone, systemAudio, quality }),
           )}
-        ><Icon name="monitor" />{busyAction === "share"
+      >
+        <Icon name="monitor" />{busyAction === "share"
           ? sharingActive
             ? "Updating…"
             : "Starting…"
@@ -274,17 +280,18 @@
             ? sourceChangesPending
               ? "Update sharing"
               : "Sharing active"
-            : "Start sharing"}</button
-      >
+            : "Start sharing"}
+      </button>
       {#if sharingActive}
         <button
           class="icon-label"
           disabled={Boolean(busyAction)}
           onclick={() => act("stop-share", onstopshare)}
-          ><Icon name="close" />{busyAction === "stop-share"
-            ? "Stopping…"
-            : "Stop sharing"}</button
         >
+          <Icon name="close" />{busyAction === "stop-share"
+            ? "Stopping…"
+            : "Stop sharing"}
+        </button>
       {/if}
     </div>
   </div>

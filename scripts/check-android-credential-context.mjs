@@ -9,10 +9,10 @@ const activityPath = join(
 );
 export function credentialContextFailures(activity, cargoLock) {
   const failures = [];
-  // Tao 0.37.1 retains a global application reference and initializes
+  // Tao 0.37.3 retains a global application reference and initializes
   // ndk-context in onCreate before invoking the Rust setup callback.
   // Older locked runtimes need a separately reviewed ownership strategy.
-  if (!/name = "tao"\s+version = "0\.37\.1"/u.test(cargoLock)) {
+  if (!/name = "tao"\s+version = "0\.37\.3"/u.test(cargoLock)) {
     failures.push(
       "review NDK context ownership when changing the locked Tao runtime",
     );

@@ -156,8 +156,10 @@
         class="icon-button ghost"
         aria-label="Close"
         title="Close"
-        onclick={close}><Icon name="close" /></button
+        onclick={close}
       >
+        <Icon name="close" />
+      </button>
     </header>
 
     {#if step === 1}
@@ -186,11 +188,11 @@
           />
         </label>
         <div class="link-box contact-link-box">
-          <code
-            >{handshake
+          <code>
+            {handshake
               ? "Your pairing link is ready · hidden"
-              : "Generating link…"}</code
-          >
+              : "Generating link…"}
+          </code>
           <button
             type="button"
             class="icon-label"
@@ -199,15 +201,19 @@
               oncopy(
                 handshake,
                 "Pairing link copied. Clear your clipboard after sharing.",
-              )}><Icon name="copy" />Copy link</button
+              )}
           >
+            <Icon name="copy" />Copy link
+          </button>
           {#if shareAvailable}
             <button
               type="button"
               class="icon-label"
               disabled={!handshake}
-              onclick={shareLink}><Icon name="share" />Share link</button
+              onclick={shareLink}
             >
+              <Icon name="share" />Share link
+            </button>
           {/if}
         </div>
         <label>
@@ -228,24 +234,27 @@
             type="button"
             class="ghost icon-label"
             disabled={busy}
-            onclick={ondiscard}><Icon name="trash" />Discard setup</button
+            onclick={ondiscard}
           >
-          <button type="button" class="ghost icon-label" onclick={close}
-            ><Icon name="close" />Finish later</button
-          >
+            <Icon name="trash" />Discard setup
+          </button>
+          <button type="button" class="ghost icon-label" onclick={close}>
+            <Icon name="close" />Finish later
+          </button>
           <button
             type="button"
             class="icon-label"
             disabled={busy}
-            onclick={pasteLink}><Icon name="paste" />Paste</button
+            onclick={pasteLink}
           >
+            <Icon name="paste" />Paste
+          </button>
           <button
             class="primary icon-label"
             disabled={busy || !contactName.trim() || !peerLink.trim()}
-            ><Icon name="user-plus" />{busy
-              ? "Pairing…"
-              : "Pair contact"}</button
           >
+            <Icon name="user-plus" />{busy ? "Pairing…" : "Pair contact"}
+          </button>
         </div>
       </form>
     {:else}
@@ -276,8 +285,10 @@
               oncopy(
                 handshake,
                 "Pairing link copied. Clear your clipboard after sharing.",
-              )}><Icon name="copy" />Copy my link</button
+              )}
           >
+            <Icon name="copy" />Copy my link
+          </button>
         </div>
         <div class="verification-code">
           <span>Identity verification code</span>
@@ -286,8 +297,9 @@
             class="icon-label"
             disabled={!verificationCode}
             onclick={() => oncopy(verificationCode, "Verification code copied")}
-            ><Icon name="copy" />Copy code</button
           >
+            <Icon name="copy" />Copy code
+          </button>
         </div>
         <div class="contact-dialog-actions">
           <button
@@ -295,18 +307,16 @@
             class="ghost icon-label"
             disabled={busy}
             onclick={onfinish}
-            ><Icon name="close" />{initialStep === 2
-              ? "Close"
-              : "Skip for now"}</button
           >
+            <Icon name="close" />{initialStep === 2 ? "Close" : "Skip for now"}
+          </button>
           <button
             class="primary icon-label"
             disabled={busy || !verificationCode}
             onclick={verify}
-            ><Icon name="shield" />{busy
-              ? "Saving…"
-              : "Verify matching codes"}</button
           >
+            <Icon name="shield" />{busy ? "Saving…" : "Verify matching codes"}
+          </button>
         </div>
       </div>
     {/if}

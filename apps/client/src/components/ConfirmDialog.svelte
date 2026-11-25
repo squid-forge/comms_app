@@ -74,13 +74,17 @@
             bind:this={cancelButton}
             type="button"
             class="ghost"
-            onclick={() => resolve(false)}>Cancel</button
+            onclick={() => resolve(false)}
           >
+            Cancel
+          </button>
           <button
             type="button"
             class="danger-button"
-            onclick={() => resolve(true)}>Confirm</button
+            onclick={() => resolve(true)}
           >
+            Confirm
+          </button>
         </div>
       </div>
     </section>

@@ -26,7 +26,7 @@ async fn binary_staging_rejects_bad_lengths_and_recovers_verified_peer_chunks() 
         size: bytes.len() as u64,
         total_chunks: 2,
     };
-    create_outbound_spool(Some(&root), &cache, &metadata)
+    create_outbound_spool(Some(&root), &cache, &metadata, false)
         .await
         .unwrap();
     let mut first = FileChunkInput {

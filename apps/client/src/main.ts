@@ -1,4 +1,4 @@
-import { mount } from "svelte";
+import { mount, unmount } from "svelte";
 import App from "./App.svelte";
 import { settleWithin } from "./lib/bootstrapDeadline.js";
 import { exchangeBootstrapSession } from "./lib/authBootstrap.js";
@@ -16,7 +16,23 @@ async function start() {
   const target = document.getElementById("app");
   if (!target) throw new Error("The application mount point is unavailable.");
   target.replaceChildren();
-  mount(App, { target });
+  const app = mount(App, {
+    target,
+    props: {
+      onsessionend: async () => {
+        await unmount(app);
+        const panel = document.createElement("section");
+        panel.className = "startup-failure";
+        const title = document.createElement("h1");
+        title.textContent = "Session ended";
+        const message = document.createElement("p");
+        message.textContent = "Reopen Secure Comms to start another session.";
+        panel.append(title, message);
+        target.replaceChildren(panel);
+        document.title = title.textContent;
+      },
+    },
+  });
 }
 
 void start().catch((error) => {

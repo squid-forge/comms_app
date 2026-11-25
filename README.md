@@ -1,134 +1,129 @@
 # Secure Comms
 
-Local-first encrypted one-to-one chat, resumable files, voice clips, and
-experimental screen/camera/audio presentation for desktop and Android.
+Secure Comms is a local-first messenger for one-to-one text, voice clips, and
+resumable file transfers. Screen, camera, and audio presentation are
+experimental.
 
-> Unaudited alpha. Forward secrecy and ongoing peer-key rotation are not
-> independently reviewed. Do not use for production or safety-critical
-> communication.
+> **Unaudited alpha.** Use test identities and non-sensitive data. See the
+> [release status](ISSUES.md) for open security and platform work.
 
-## Run
+## Get started
 
-Open a terminal in the project folder and run the command for your computer:
+Download the package for your device from
+[GitHub Releases](https://github.com/squid-forge/comms/releases). Release
+packages include the compiled app and its web interface.
 
-| Computer       | Command     |
-| -------------- | ----------- |
-| Linux or macOS | `./run.sh`  |
-| Windows        | `.\run.ps1` |
+| Platform                        | Download and run                                                      |
+| ------------------------------- | --------------------------------------------------------------------- |
+| Windows 10/11 (x64)             | Extract the ZIP and open `Secure Comms.exe`.                          |
+| Linux (x64, Ubuntu 24.04 build) | Extract the archive and run `./secure-comms` in that folder.          |
+| macOS (Apple silicon or Intel)  | Extract the matching archive and run `./secure-comms` in that folder. |
+| Android 7.0+ (ARM64)            | Install the signed APK when one is attached to the release.           |
 
-The app checks your desktop requirements, prepares its dependencies, builds, and
-opens in your default browser. First launch may take a few minutes. Use the same
-command every time; no separate setup command is needed. Keep the terminal open
-while using the app and press Ctrl+C to stop it. Your contacts, keys, and
-history are retained between launches.
+Desktop builds are unsigned. Verify the package against `SHA256SUMS` on the
+release page. Keep the executable next to the extracted `web` folder. The app
+opens in your default browser. On Linux, have `xdg-open` or `gio` available. Use
+`--browser-executable` with the absolute path to a trusted browser launcher to
+open the app in a different browser. The launcher receives the one-use local
+startup URL as its only argument. Leave the terminal open while using the app.
+Choose **Settings → Saved session → End session** to close a temporary session,
+or press Ctrl+C in the terminal.
 
-If the app will not start, use `./run.sh doctor` or `.\run.ps1 doctor` to check
-requirements. `help` shows common commands; `help --advanced` lists setup,
-maintenance, and developer options. `two` opens two separate local profiles for
-testing.
+Desktop starts a temporary session with a fresh identity each time. To reopen an
+earlier desktop profile, launch with `--open-previous-profile` or provide its
+directory with `--state-dir`. Android updates signed with the same key preserve
+existing app data.
 
-### Requirements
+Use **Settings → Saved session** to keep your identity and selected text history
+in a device-bound encrypted checkpoint. Launch with `--restore-session` on
+desktop or choose **Restore saved session** at Android startup. Pair and verify
+contacts again after restoring. Restore the saved session to view its history
+from a new session.
 
-- **Linux:** C/C++ build tools, Node/npm, rustup, and an unlocked GNOME Keyring
-  or Secret Service-enabled KWallet.
-- **macOS:** Xcode command-line tools, Node/npm, rustup, and Homebrew Bash,
-  coreutils, and findutils (`brew install bash coreutils findutils`).
-- **Windows:** PowerShell 5.1+, Node/npm, rustup, and Visual Studio C++ Build
-  Tools.
+## Pair with a contact
 
-Node 24.21.0 or newer is required. The runner installs the pinned Rust toolchain
-and locked npm dependencies in project-owned caches. It detects standard
-Homebrew paths and leaves shell profiles unchanged. Desktop launch does not
-require or inspect Android tools. Missing desktop requirements are reported
-before dependencies are downloaded.
+1. Both people open the app and choose a display name.
+2. Open **Add contact** on both devices. Privately exchange the pairing links
+   shown there. Enter a name for your contact, paste their link, and choose
+   **Pair contact**. The app creates a new invitation for the next contact.
+3. Compare the complete, case-sensitive identity code over a separate trusted
+   channel. If the codes match, both people can verify the contact and start
+   messaging.
 
-### Android
+Pairing links are sensitive. Share each link only with the intended contact.
 
-Connect an Android device with USB debugging enabled and approve its ADB prompt.
-On Linux or macOS, run:
+A file offer shows its size before any file bytes are sent. The recipient can
+open files up to 8 MiB for the current session, keep a file in the encrypted app
+cache, or decline. In a temporary session, **Save to a file** lets the recipient
+pick a destination before approval on browsers with a Save As picker and on
+Android. The app verifies the file in its temporary encrypted cache before
+saving it.
 
-```sh
-./run.sh android
-```
+Profiles and keys are stored locally. The app has no hosted accounts, telemetry,
+groups, or multi-device sync. Peer traffic uses encrypted Iroh connections
+through relays by default, so messaging requires relay connectivity. On desktop,
+keep the local service running to receive messages.
 
-This builds, installs or updates, and opens the app. Existing app data is
-retained. To build an APK without installing it, use `./run.sh android-apk` or,
-on Windows, `.\run.ps1 android-apk`. The default target is ARM64; `--target`
-also accepts `armv7`, `i686`, or `x86_64`. APKs are written under
-`apps/client/src-tauri/gen/android/app/build/outputs/apk/`.
+## Android
 
-Android builds require JDK 17, SDK platform 36, Build Tools 36.0.0, and NDK
-28.2.13676358. Install them through Android Studio's SDK Manager, then set
-`JAVA_HOME` and `ANDROID_HOME`. `./run.sh android-doctor` checks the setup;
-advanced help lists tool-path overrides. Automatic system-package installation
-is available only on Arch Linux.
+Android starts temporary sessions. If the app finds earlier saved data, startup
+offers **Start temporary session**, **Restore saved session**, or **Open
+previous profile** as applicable. Opening a previous profile uses its existing
+automatic-save behavior.
 
-Debug APKs are for local testing. Release distribution requires signed artifacts
-and release checks. Advanced Android reset options (`--clean` and
-`--clear-app-data`) erase keys and local history.
+Background messaging is opt-in under **Settings → Service and storage** and
+requires notification permission. Device power restrictions can interrupt
+delivery. File exports use the Android folder picker. Screen capture depends on
+WebView support, and Android has no native screen-sharing fallback.
 
-Background messaging is available in Settings → Service and storage. It requires
-notification permission, does not start at boot, and does not enable background
-capture. Delivery under device power restrictions remains unverified. Camera and
-microphone permissions are requested when capture starts. File exports use the
-system folder picker. Screenshots and Android backups are disabled.
+## Development
 
-## Features and appearance
+For source builds, install the Node.js version in `.node-version` and rustup.
+Use `./run.sh` on Linux or macOS, or `.\run.ps1` on Windows. These launchers
+prepare dependencies, build the app, and open the browser. Add `doctor` to check
+prerequisites or `two` to run two isolated test profiles on one computer. macOS
+builds need Xcode Command Line Tools and Homebrew Bash, coreutils, and
+findutils. Windows builds need Visual Studio C++ Build Tools.
 
-Compare pairing identity codes over a separate trusted channel before verifying
-a contact. The app supports up to 64 contacts, text/replies, deletion controls,
-voice clips, encrypted file staging, pause/resume, preview/export, and
-consent-driven presentation. One selected conversation owns outbound files and
-live presentation. Partial browser uploads require the exact source to resume.
+Use the [architecture guide](docs/ARCHITECTURE.md) to find the code responsible
+for a feature and [release status](ISSUES.md) to see what has been verified.
+Edit the contracts in [schemas/](schemas/) and regenerate frontend declarations
+with `npm run contracts:generate` from `apps/client`.
 
-Appearance includes nine themes, including Rose, a System option, nine accent
-presets, custom base and accent color pickers, high contrast, and a 75–200% size
-slider. Custom accent shades adjust for readable text. Select a theme or accent
-preset to replace its custom color, or use Reset to restore all defaults.
-Preferences stay on this device.
-
-No hosted accounts, telemetry, advertising, cloud profiles, groups, iOS, or
-multi-device sync. Screen sharing depends on the browser's picker; Android has
-no native MediaProjection fallback.
-
-## Development and verification
-
-Rust owns identity, authorization, encrypted persistence, replay protection,
-quotas, files, and media policy. Svelte owns presentation. Desktop uses
-HTTP/WebSocket in the system browser; Android retains a restricted Tauri/WebView
-shell.
+On Linux or macOS, install ripgrep, ShellCheck, and shfmt. From a fresh
+checkout, run the following commands from the repository root:
 
 ```sh
-./run.sh install-deps
-(cd apps/client && npm run browser:install)  # first setup or browser update
+./run.sh setup
 ./run.sh verify
-(cd apps/client && npm run test:browser)
-./run.sh audit
+(cd apps/client && npm run browser:install && npm run test:browser)
 ```
 
-Verification additionally requires ripgrep, ShellCheck, and shfmt; audit
-requires cargo-audit 0.22.2. Containers without a working Chromium sandbox may
-explicitly set `COMMS_APP_BROWSER_NO_SANDBOX=1`. Low-disk Rust verification can
-use `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`.
+For a headless verification environment, use the setup in
+[verification.yml](.github/workflows/verification.yml). On Windows, run the
+launcher setup and test the native backend with the same toolchain cache:
 
-[Architecture](docs/ARCHITECTURE.md) documents ownership and security
-invariants. [Issues](ISSUES.md) records unresolved risks and actual
-verification. Frontend checks use TypeScript 7's native checker; TypeScript 6
-remains for tooling APIs. Contracts are generated from `schemas/`, not edited by
-hand.
+```powershell
+.\run.ps1 setup
+$env:RUSTUP_HOME = Join-Path $PWD ".cache\rustup-home"
+$env:CARGO_HOME = Join-Path $PWD ".cache\cargo-home"
+cargo test --locked -p secure-comms-backend
+powershell -NoProfile -File scripts/run/windows-runner.test.ps1
+```
 
-After committing release source and building it,
-`node scripts/create-build-evidence.mjs` emits source/bundle hashes. Release
-work also requires protected exact-revision checks, signed artifacts, and
-retained platform/device evidence. Existing allowed Rust advisory warnings are
-unresolved even when the audit command succeeds.
+For Android development, use JDK 17 and install SDK platform 36, Build Tools
+36.0.0, NDK 28.2.13676358, and Platform Tools. Set `JAVA_HOME` and
+`ANDROID_HOME`. Use `./run.sh android` on Linux or macOS to build and install on
+a connected device. To build a local debug APK, use `./run.sh android-apk` or
+`.\run.ps1 android-apk`. The `--clean` and `--clear-app-data` options on the
+device installer erase the installed profile.
+
+See the [release procedure](docs/RELEASE.md) to build and publish packages.
 
 ## Security and license
 
-Report vulnerabilities privately through repository security advisories or to
-the owner. Include revision, platform, impact, and a minimal reproduction using
-test identities. Never publish credentials, live profiles, or exploitable
-details.
+Use the [security policy](SECURITY.md) for private vulnerability reports and the
+[issue tracker](https://github.com/squid-forge/comms/issues) for other bugs.
 
-[AGPL-3.0-or-later](LICENSE). Dependencies are locked; frontend builds emit
-`THIRD_PARTY_LICENSES.txt`.
+Secure Comms is licensed under [AGPL-3.0-or-later](LICENSE). The frontend build
+includes dependency notices in `THIRD_PARTY_LICENSES.txt`.

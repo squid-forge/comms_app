@@ -11,6 +11,7 @@ import {
   sanitizeFreeText,
 } from "./sanitize.ts";
 import { isRecord } from "./validation.ts";
+import { parseHistoryWindow } from "./historyWindow.ts";
 
 function isClientSettings(value: unknown): value is ClientSettings {
   if (!isRecord(value) || !isRecord(value.peer) || !isRecord(value.storage))
@@ -107,25 +108,21 @@ export function parseClientEvent(value: unknown): WebSocketEvent | null {
           }
         : null;
     case "peer_message":
-      return isMessage(value.message) &&
-        typeof value.pairingId === "string" &&
-        value.message.pairingId === value.pairingId
-        ? {
-            type: "peer_message",
-            pairingId: value.pairingId,
-            message: sanitizeMessage(value.message),
-          }
-        : null;
-    case "message_deleted":
-      return isMessage(value.message) &&
-        typeof value.pairingId === "string" &&
-        value.message.pairingId === value.pairingId
-        ? {
-            type: "message_deleted",
-            pairingId: value.pairingId,
-            message: sanitizeMessage(value.message),
-          }
-        : null;
+    case "message_deleted": {
+      if (
+        !isMessage(value.message) ||
+        typeof value.pairingId !== "string" ||
+        value.message.pairingId !== value.pairingId
+      )
+        return null;
+      const history = parseHistoryWindow(value.history);
+      return {
+        type: value.type,
+        pairingId: value.pairingId,
+        message: sanitizeMessage(value.message),
+        ...(history ? { history } : {}),
+      };
+    }
     case "file_transfer":
       return typeof value.pairingId === "string" &&
         isTransfer(value.transfer) &&

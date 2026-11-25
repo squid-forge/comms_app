@@ -5,3 +5,4 @@ pub(crate) mod browser;
 pub(crate) mod diagnostics;
 pub(crate) mod embedded;
 pub(crate) mod runtime;
+mod work_admission;

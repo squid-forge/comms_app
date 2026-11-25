@@ -7,10 +7,10 @@ members = [
 ]
 
 [workspace.package]
+version = "0.1.0-alpha"
 edition = "2024"
 rust-version = "1.97"
 license = "AGPL-3.0-or-later"
-description = "Local-first secure comms backend and cross-platform client."
 
 [workspace.dependencies]
 anyhow = "1"

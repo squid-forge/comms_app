@@ -158,11 +158,31 @@ export class MessagesController {
   };
   saveConversation = async () => {
     if (this.host.conversationBusy) return;
+    const pairingId = this.host.pairingId;
     this.host.conversationBusy = true;
     try {
       await this.host.run(async () => {
-        await api.saveConversation();
-        this.host.tell("Conversation saved with encryption.", "ok");
+        if (this.host.historyWindow?.canSaveCheckpoint) {
+          const status = await api.checkpointStatus();
+          if (
+            status.replacementRevision &&
+            !(await this.host.askConfirmation(
+              "Replace the saved session with your current identity and this conversation’s text history?",
+            ))
+          )
+            return;
+          if (this.host.stopped || this.host.pairingId !== pairingId) return;
+          await api.saveCheckpoint("active", {
+            pairingId,
+            expectedRevision: status.replacementRevision,
+          });
+        } else {
+          await api.saveConversation(pairingId);
+        }
+        if (!this.host.stopped && this.host.pairingId === pairingId) {
+          this.host.historyWarningMuted = true;
+          this.host.tell("History saved with encryption.", "ok");
+        }
       });
     } finally {
       this.host.conversationBusy = false;

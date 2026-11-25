@@ -76,7 +76,7 @@ fn navigation_allowed(url: &Url, backend_base_url: Option<&str>) -> bool {
     same_origin(url, &backend)
 }
 
-fn is_bundled_origin(url: &Url) -> bool {
+pub(super) fn is_bundled_origin(url: &Url) -> bool {
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     match url.scheme() {
         "tauri" | "asset" => host.is_empty() || matches!(host.as_str(), "localhost"),

@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  api,
-  isLocalApiPath,
-  observeApiRequests,
-  userMessageForRequestFailure,
-} from "./api.ts";
+import { api, isLocalApiPath, observeApiRequests } from "./api.ts";
+import { userMessageForRequestFailure } from "./apiErrors.ts";
 import { storeSessionProof } from "./sessionProof.ts";
 
 test("API requests are restricted to root-relative local routes", () => {
@@ -69,6 +65,26 @@ test("peer verification failures are not mistaken for browser authorization", ()
       serverMessage: "verify the active peer identity before sending peer data",
     }),
     /open contacts/i,
+  );
+});
+
+test("file consent compatibility and approval errors explain what the sender can do", () => {
+  const path = "/api/client/files/transfers/consent";
+  assert.match(
+    userMessageForRequestFailure({
+      path,
+      status: 400,
+      serverMessage: "both apps must support recipient approval for file transfers",
+    }),
+    /update both apps and exchange fresh handshake links/i,
+  );
+  assert.match(
+    userMessageForRequestFailure({
+      path,
+      status: 403,
+      serverMessage: "the recipient has not approved this file",
+    }),
+    /wait for the recipient to approve/i,
   );
 });
 

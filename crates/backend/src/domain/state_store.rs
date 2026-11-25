@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
+    io,
     path::{Path, PathBuf},
     sync::OnceLock,
     time::Duration,
@@ -21,6 +22,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::support::util::{random_nonce, secure_write_file_atomic};
 
+pub(crate) mod checkpoint;
 mod migration;
 mod ownership;
 
@@ -31,12 +33,46 @@ const ENCRYPTED_STATE_SCHEMA: u32 = 1;
 const ENCRYPTED_STATE_ALGORITHM: &str = "A256GCM";
 const ENCRYPTED_STATE_AAD_DOMAIN: &[u8] = b"secure-comms.app-state.v1";
 const MAX_STATE_FILE_BYTES: u64 = 16 * 1024 * 1024;
+// Base64 expands ciphertext by at least 4/3, before the envelope fields.
+const MAX_STATE_PLAINTEXT_BYTES: usize = (MAX_STATE_FILE_BYTES as usize / 4) * 3;
 const STATE_KEY_ENV: &str = "COMMS_APP_STATE_KEY";
 const STATE_KEY_SERVICE: &str = "app.securecomms.client";
 const STATE_ACCOUNT_SUFFIX: &str = "account";
 const STATE_KEY_ATTEMPTS: usize = 4;
 const STATE_KEY_RETRY_DELAY: Duration = Duration::from_millis(200);
 const STATE_KEY_RETRY_MAX_DELAY: Duration = Duration::from_millis(800);
+
+struct StateJson {
+    bytes: Zeroizing<Vec<u8>>,
+    limit: usize,
+}
+
+impl io::Write for StateJson {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
+            return Err(io::Error::other("persistent state exceeds its size limit"));
+        }
+        let len = self.bytes.len();
+        let required = len + bytes.len();
+        if required > self.bytes.capacity() {
+            let capacity = self
+                .bytes
+                .capacity()
+                .saturating_mul(2)
+                .max(required)
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(capacity - len)
+                .map_err(io::Error::other)?;
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 static NATIVE_STORE: OnceLock<std::result::Result<(), String>> = OnceLock::new();
 
@@ -198,10 +234,35 @@ impl StateStore {
     where
         T: Serialize,
     {
-        let plaintext = Zeroizing::new(
-            serde_json::to_vec(value).context("failed to serialize persistent app state")?,
-        );
-        let envelope = self.encrypt(&plaintext)?;
+        self.write_authenticated(value).await?;
+        // The migration marker is independent of an already committed write.
+        if let Err(error) = self.migration.record_encrypted().await {
+            warn!(
+                error = %error,
+                "state migration completion marker could not be recorded after a successful state write"
+            );
+        }
+        Ok(())
+    }
+
+    async fn write_authenticated<T: Serialize>(&self, value: &T) -> Result<()> {
+        let body = self.authenticated_body(value)?;
+        let path = self.path.clone();
+        tokio::task::spawn_blocking(move || secure_write_file_atomic(&path, body.as_bytes()))
+            .await
+            .context("encrypted state writer stopped")?
+            .with_context(|| format!("failed to persist encrypted state {}", self.path.display()))
+    }
+
+    fn authenticated_body<T: Serialize>(&self, value: &T) -> Result<String> {
+        let mut plaintext = StateJson {
+            bytes: Zeroizing::new(Vec::new()),
+            limit: MAX_STATE_PLAINTEXT_BYTES,
+        };
+        serde_json::to_writer(&mut plaintext, value)
+            .context("failed to serialize persistent app state")?;
+        let envelope = self.encrypt(&plaintext.bytes)?;
+        drop(plaintext);
         let body = format!(
             "{}\n",
             serde_json::to_string_pretty(&envelope)
@@ -210,25 +271,7 @@ impl StateStore {
         if body.len() as u64 > MAX_STATE_FILE_BYTES {
             bail!("encrypted persistent state exceeds the size limit");
         }
-        let path = self.path.clone();
-        tokio::task::spawn_blocking(move || secure_write_file_atomic(&path, body.as_bytes()))
-            .await
-            .context("encrypted state writer stopped")?
-            .with_context(|| {
-                format!("failed to persist encrypted state {}", self.path.display())
-            })?;
-        // The encrypted state is durably written at this point. The completion
-        // marker only authorizes legacy plaintext-backup cleanup and is
-        // retried on the next start, so its failure must not report the whole
-        // save as failed and trigger caller rollbacks of already-committed
-        // state.
-        if let Err(error) = self.migration.record_encrypted().await {
-            warn!(
-                error = %error,
-                "state migration completion marker could not be recorded after a successful state write"
-            );
-        }
-        Ok(())
+        Ok(body)
     }
 
     fn encrypt(&self, plaintext: &[u8]) -> Result<EncryptedStateFile> {
@@ -375,6 +418,10 @@ fn retry_transient_credential_failure<T>(
 }
 
 fn load_or_create_state_key_once(account: &str, rebuild_store: bool) -> Result<StateKey> {
+    native_state_key_once(account, rebuild_store, true)
+}
+
+fn native_state_key_once(account: &str, rebuild_store: bool, create: bool) -> Result<StateKey> {
     initialize_native_store(rebuild_store).map_err(anyhow::Error::msg)?;
     let entry = Entry::new(STATE_KEY_SERVICE, account)
         .context("failed to address native state-key entry")?;
@@ -383,7 +430,7 @@ fn load_or_create_state_key_once(account: &str, rebuild_store: bool) -> Result<S
             bytes,
             native_store: true,
         }),
-        Err(KeyringError::NoEntry) => {
+        Err(KeyringError::NoEntry) if create => {
             let key = crate::support::util::random_key_32();
             let encoded = Zeroizing::new(URL_SAFE_NO_PAD.encode(key));
             entry

@@ -15,6 +15,7 @@ mod cache_crypto;
 mod control;
 mod export;
 mod integrity;
+mod memory;
 mod outbound;
 mod protocol;
 mod quota;
@@ -36,24 +37,30 @@ pub(crate) use integrity::valid_content_sha256;
 use integrity::{
     decoded_base64url_len, manifest_content_sha256, verify_chunks_sha256, verify_sha256,
 };
+pub(crate) use memory::{MemoryReceives, SESSION_MEMORY_MODE};
 pub(crate) use outbound::{
     OutboundSpoolEntry, OutboundSpoolMetadata, clear_outbound_cache, create_outbound_spool,
     full_chunk_sizes, list_outbound_spools, mark_outbound_acknowledged, mark_outbound_peer_paused,
     outbound_spool_batch, remove_outbound_spool, stage_outbound_batch, stage_outbound_binary_batch,
 };
+#[cfg(test)]
+pub(crate) use protocol::chunk_payload;
 pub(crate) use protocol::{
     FileChunkBatchInput, FileChunkInput, FileChunkResponse, FileResumeEntry, ValidatedChunkBatch,
-    chunk_batch_payload, chunk_payload, offer_payload, parse_offer_payload,
+    chunk_batch_payload, chunk_matches_offer, offer_payload, parse_offer_payload,
 };
 pub(crate) use quota::ReceiveCacheUsage;
 use reader::{CachedChunks, all_chunks_present, read_chunk};
-pub(crate) use reader::{open_completed_transfer_download, read_completed_transfer};
+pub(crate) use reader::{
+    is_safe_preview_mime, open_completed_transfer_download, read_completed_transfer,
+};
+pub(crate) use receive::sanitize_path_component;
+use receive::saved_chunk_progress;
 pub(crate) use receive::{
     clean_startup_residue, clear_conversation_file_cache, clear_receive_cache, find_resume_entry,
     inspect_receive_cache_usage, list_resumes, persist_chunk_batch, remove_receive_cache_transfer,
     saved_files_dir, scoped_receive_cache_dir, set_receive_cache_paused, valid_transfer_id,
 };
-use receive::{sanitize_path_component, saved_chunk_progress};
 
 const ENCRYPTED_FILE_MAGIC: &[u8] = b"SCENC3\n";
 const RECEIVE_CACHE_DIR: &str = "receive-cache";
@@ -71,6 +78,7 @@ const MAX_ACTIVE_FILE_TRANSFERS: usize = 128;
 const MAX_RECEIVE_CACHE_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 pub(crate) const MAX_FILE_CHUNK_BYTES: usize = 512 * 1024;
 pub(crate) const MAX_FILE_TRANSFER_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+pub(crate) const CONSENT_TRANSFER_PREFIX: &str = "file_consent_";
 pub(crate) const MAX_FILE_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_FILE_BATCH_CHUNKS: usize = 2;
 const MAX_FILE_BATCH_BASE64_CHARS: usize = MAX_FILE_BATCH_CHUNKS * MAX_FILE_CHUNK_BASE64_CHARS;

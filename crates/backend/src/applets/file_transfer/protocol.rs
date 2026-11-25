@@ -81,6 +81,8 @@ struct FileOfferInput {
     caption: String,
     content_sha256: String,
     total_chunks: usize,
+    #[serde(default)]
+    size: Option<u64>,
 }
 
 fn default_mime_type() -> String {
@@ -246,9 +248,17 @@ pub(crate) fn offer_payload(input: &FileChunkInput, client_transfer_id: Option<&
     payload
 }
 
+pub(crate) fn chunk_matches_offer(chunk: &FileChunkInput, offer: &Value) -> bool {
+    offer.get("transferId").and_then(Value::as_str) == Some(&chunk.transfer_id)
+        && offer.get("fileName").and_then(Value::as_str) == Some(&chunk.file_name)
+        && offer.get("mimeType").and_then(Value::as_str) == Some(&chunk.mime_type)
+        && offer.get("contentSha256").and_then(Value::as_str) == Some(&chunk.content_sha256)
+        && offer.get("totalChunks").and_then(Value::as_u64) == Some(chunk.total_chunks as u64)
+}
+
 pub(crate) fn parse_offer_payload(
     payload: &Value,
-) -> Result<(FileChunkInput, Option<String>), FileTransferError> {
+) -> Result<(FileChunkInput, Option<String>, Option<u64>), FileTransferError> {
     let Some(mut fields) = payload.as_object().cloned() else {
         return Err(FileTransferError::BadRequest(
             "invalid file offer".to_string(),
@@ -282,9 +292,22 @@ pub(crate) fn parse_offer_payload(
         data_base64: String::new(),
     };
     validate_chunk(&input)?;
-    Ok((input, client_transfer_id))
+    if input
+        .transfer_id
+        .starts_with(super::CONSENT_TRANSFER_PREFIX)
+        != offer.size.is_some()
+        || offer.size.is_some_and(|size| {
+            super::file_chunk_count(size, MAX_FILE_CHUNK_BYTES) != Some(input.total_chunks)
+        })
+    {
+        return Err(FileTransferError::BadRequest(
+            "file offer has an invalid size commitment".to_string(),
+        ));
+    }
+    Ok((input, client_transfer_id, offer.size))
 }
 
+#[cfg(test)]
 pub(crate) fn chunk_payload(input: &FileChunkInput) -> Value {
     json!({
         "kind": "file_chunk",

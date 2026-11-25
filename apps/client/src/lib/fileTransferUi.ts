@@ -30,6 +30,7 @@ export function applyFileSendProgress(
 ): void {
   if (transfer.removed) return;
   const wasComplete = transfer.complete;
+  transfer.awaitingConsent = progress.phase === "awaitingConsent";
   transfer.transferId = progress.transferId || transfer.transferId;
   transfer.totalChunks = progress.total || transfer.totalChunks;
   transfer.receivedChunks = Math.min(
@@ -78,11 +79,13 @@ export function applyFileSendProgress(
       : progress.pausedBy === "error"
         ? "Connection interrupted · Resume to retry"
         : "Paused by sender"
-    : progress.phase === "staging"
-      ? "Preparing file…"
-      : transfer.inFlightEnd > transfer.receivedChunks
-        ? `Sending ${transfer.receivedChunks + 1}–${transfer.inFlightEnd} of ${transfer.totalChunks}…`
-        : "Sending…";
+    : progress.phase === "awaitingConsent"
+      ? "Waiting for recipient approval"
+      : progress.phase === "staging"
+        ? "Preparing file…"
+        : transfer.inFlightEnd > transfer.receivedChunks
+          ? `Sending ${transfer.receivedChunks + 1}–${transfer.inFlightEnd} of ${transfer.totalChunks}…`
+          : "Sending…";
 }
 
 export function transferPauseReasons(transfer: Transfer): Set<FilePauseReason> {

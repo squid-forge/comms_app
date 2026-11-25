@@ -9,6 +9,117 @@ use axum::{
     response::Response,
 };
 
+#[tokio::test]
+async fn ending_a_temporary_session_stops_the_listener_and_removes_its_cache() {
+    use crate::domain::config::CliOptions;
+    use std::{net::SocketAddr, time::Duration};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+        sync::oneshot,
+    };
+
+    async fn post(address: SocketAddr, path: &str, headers: &str, body: &str) -> String {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\n\
+             X-Secure-Comms-Client-Instance: end-fixture\r\nConnection: close\r\n\
+             Content-Length: {}\r\n{headers}\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        tokio::time::timeout(Duration::from_secs(5), stream.read_to_string(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
+        response
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let exports = root.path().join("exports");
+    let caches = root.path().join("cache");
+    std::fs::create_dir(&exports).unwrap();
+    std::fs::create_dir(&caches).unwrap();
+    let checkpoint_path = exports.join("session-checkpoint.json");
+    std::fs::write(&checkpoint_path, b"existing checkpoint").unwrap();
+    let (ready, info) = oneshot::channel();
+    let runtime = tokio::spawn(super::serve_with_shutdown(
+        CliOptions {
+            host: "127.0.0.1".into(),
+            port: 0,
+            public_dir: root.path().to_path_buf(),
+            public_asset_hashes: None,
+            state_dir: None,
+            file_dir: None,
+            temporary_file_root: Some(caches.clone()),
+            history_export_dir: Some(exports),
+            restore_checkpoint: false,
+            storage: Default::default(),
+            diagnostics_dir: None,
+            instance_label: "end-fixture".into(),
+            native_bootstrap: true,
+            android_app_private_profile: false,
+            launch_browser: false,
+            browser_executable: None,
+        },
+        std::future::pending(),
+        move |info| ready.send(info).expect("runtime waiter is available"),
+    ));
+    let info = tokio::time::timeout(Duration::from_secs(10), info)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(std::fs::read_dir(&caches).unwrap().count(), 1);
+    let issuer = info.bootstrap_issuer.unwrap();
+    let url = issuer.issue_url("browser").unwrap();
+    let (grant, _) = url
+        .split_once("#grant=")
+        .unwrap()
+        .1
+        .split_once('&')
+        .unwrap();
+    let exchange = post(
+        info.bind_addr,
+        "/auth/exchange",
+        "Content-Type: application/json\r\nX-Secure-Comms-Bootstrap: 1\r\n",
+        &serde_json::json!({ "grant": grant, "runtime": "browser" }).to_string(),
+    )
+    .await;
+    assert!(exchange.starts_with("HTTP/1.1 200"));
+    let (headers, json) = exchange.split_once("\r\n\r\n").unwrap();
+    let cookie = headers
+        .lines()
+        .find_map(|line| line.strip_prefix("set-cookie: "))
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let credentials: serde_json::Value = serde_json::from_str(json).unwrap();
+    let proof = credentials["requestProof"].as_str().unwrap();
+    let ended = post(
+        info.bind_addr,
+        "/api/client/session/end",
+        &format!("Cookie: {cookie}\r\nX-Secure-Comms-Session-Proof: {proof}\r\n"),
+        "",
+    )
+    .await;
+    assert!(ended.starts_with("HTTP/1.1 204"));
+    assert!(ended.contains("Max-Age=0"));
+    assert!(issuer.issue_url("browser").is_err());
+    tokio::time::timeout(Duration::from_secs(10), runtime)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(TcpStream::connect(info.bind_addr).await.is_err());
+    assert_eq!(std::fs::read_dir(&caches).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read(checkpoint_path).unwrap(),
+        b"existing checkpoint"
+    );
+}
+
 #[test]
 fn browser_origin_must_match_loopback_host_and_port() {
     assert!(origin_matches_host(

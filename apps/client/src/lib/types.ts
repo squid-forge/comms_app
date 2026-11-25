@@ -1,5 +1,6 @@
 import type { Contact } from "./contacts";
 import type { SecureCommsPeerPayloadProtocol } from "./generated/protocol";
+import type { FileConsentStatus } from "./fileConsent";
 
 type PeerPayloadKind = SecureCommsPeerPayloadProtocol["kind"];
 
@@ -23,6 +24,7 @@ export interface MessagePayload {
   receivedChunks?: number;
   size?: number;
   complete?: boolean;
+  receiveConsent?: FileConsentStatus;
   [key: string]: unknown;
 }
 
@@ -37,6 +39,8 @@ export interface Message {
 }
 
 export interface Transfer {
+  storageMode?: string;
+  awaitingConsent?: boolean;
   transferId: string;
   clientTransferId?: string;
   fileName: string;
@@ -165,7 +169,7 @@ export interface MediaStateSnapshot {
 
 export interface FileSendProgress {
   transferId: string;
-  phase?: "staging" | "delivering";
+  phase?: "awaitingConsent" | "staging" | "delivering";
   stagedChunks?: number;
   active: boolean;
   sent: number;
@@ -215,8 +219,12 @@ export interface PlatformInfo {
 
 export type WebSocketEvent =
   | { type: "settings"; settings: ClientSettings }
-  | { type: "peer_message"; pairingId: string; message: Message }
-  | { type: "message_deleted"; pairingId: string; message: Message }
+  | {
+      type: "peer_message" | "message_deleted";
+      pairingId: string;
+      message: Message;
+      history?: import("./historyWindow").HistoryWindow;
+    }
   | {
       type: "file_transfer";
       pairingId: string;

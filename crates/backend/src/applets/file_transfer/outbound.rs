@@ -83,6 +83,7 @@ pub(crate) async fn create_outbound_spool(
     file_dir: Option<&Path>,
     cache: &ReceiveCacheContext,
     metadata: &OutboundSpoolMetadata,
+    offer_sent: bool,
 ) -> Result<(), FileTransferError> {
     let file_dir = file_dir.ok_or_else(|| {
         FileTransferError::BadRequest("file staging folder is not configured".to_string())
@@ -125,7 +126,7 @@ pub(crate) async fn create_outbound_spool(
             acknowledged_indices: HashSet::new(),
             acknowledged_bytes: 0,
             content_verified: false,
-            offer_sent: false,
+            offer_sent,
             paused: false,
             paused_by_peer: false,
         },
@@ -673,7 +674,7 @@ mod tests {
             size: 5,
             total_chunks: 1,
         };
-        create_outbound_spool(Some(&root), &cache, &metadata)
+        create_outbound_spool(Some(&root), &cache, &metadata, false)
             .await
             .unwrap();
         let batch = FileChunkBatchInput {

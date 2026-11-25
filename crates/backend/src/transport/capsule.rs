@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 pub(crate) const ALPN: &[u8] = b"comms-app/capsule/1";
 pub(crate) const MAX_CAPSULE_JSON_BYTES: usize = 2 * 1024 * 1024;
-// Peer acknowledgements echo the decrypted request payload (media batches are
+// Some peer acknowledgements echo the decrypted payload (media batches are
 // commonly around one MiB after JSON and base64 framing), so the response
 // stream window must cover a maximum-size request plus envelope metadata.
 const MAX_CAPSULE_RESPONSE_JSON_BYTES: usize = MAX_CAPSULE_JSON_BYTES + 64 * 1024;
@@ -46,6 +46,21 @@ pub(crate) struct CapsuleTransport {
 }
 
 impl CapsuleTransport {
+    #[cfg(test)]
+    pub(crate) async fn bind_local_test() -> Result<Self> {
+        let secret_key = SecretKey::generate();
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(secret_key.clone())
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await?;
+        Ok(Self {
+            endpoint,
+            relay_only: false,
+            secret_key,
+        })
+    }
+
     pub(crate) async fn bind(relay_only: bool, secret_key: Option<SecretKey>) -> Result<Self> {
         let secret_key = secret_key.unwrap_or_else(SecretKey::generate);
         let mut builder = Endpoint::builder(presets::N0)

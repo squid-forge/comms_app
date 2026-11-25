@@ -34,6 +34,12 @@
 }
 
 .message-head > div,
+.file-consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .file-copy {
   min-width: 0;
 }

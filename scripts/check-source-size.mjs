@@ -7,7 +7,10 @@ const allowedDocuments = new Set([
   "AGENT.md",
   "AGENTS.md",
   "README.md",
+  "SECURITY.md",
   "docs/ARCHITECTURE.md",
+  "docs/RELEASE.md",
+  "docs/SECURITY_REVIEW.md",
   "ISSUES.md",
 ]);
 const sourceExtensions = new Set([

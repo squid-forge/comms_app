@@ -167,6 +167,7 @@ mod tests {
 
     fn delivery() -> PeerDeliveryResponse {
         PeerDeliveryResponse {
+            file_consent: None,
             accepted: true,
             pairing_id: "pairing-1".to_string(),
             envelope_id: Some("envelope-1".to_string()),
@@ -251,6 +252,7 @@ mod tests {
     fn file_resume_variant_remains_available_to_delivered_responses() {
         let response = DeliveredFileResponse {
             delivery: PeerDeliveryResponse {
+                file_consent: None,
                 accepted: true,
                 pairing_id: "pairing-1".to_string(),
                 envelope_id: Some("envelope-1".to_string()),

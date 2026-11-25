@@ -40,6 +40,8 @@ fn outbound_transfer(transfer_id: &str, total_chunks: usize, size: u64) -> Outbo
         caption: Some(String::new()),
         last_activity_at_unix: 1,
         offer_sent: true,
+        spooled: true,
+        consent_confirmed_until: None,
         batch_in_flight: false,
         paused_locally: false,
         paused_by_peer: false,

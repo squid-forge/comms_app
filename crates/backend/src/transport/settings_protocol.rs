@@ -10,7 +10,6 @@ use crate::domain::config::*;
 use crate::domain::identity::{IDENTITY_ALGORITHM, PublicIdentity};
 use crate::domain::state::*;
 use crate::domain::storage::*;
-use crate::server::runtime::*;
 use crate::transport::capsule::CapsuleSettings;
 
 pub(crate) const MAX_HANDSHAKE_LINK_BYTES: usize = 8 * 1024;
@@ -40,21 +39,24 @@ struct HandshakeIdentity {
     fingerprint: String,
 }
 
-pub(crate) fn push_peer_message_locked(inner: &mut InnerState, entry: PeerMessageEntry) {
-    let messages = inner
-        .peer_messages
-        .entry(entry.pairing_id.clone())
-        .or_default();
+pub(crate) fn push_peer_message_locked(
+    inner: &mut InnerState,
+    entry: PeerMessageEntry,
+) -> Vec<PeerMessageEntry> {
+    let pairing_id = entry.pairing_id.clone();
+    let messages = inner.peer_messages.entry(pairing_id.clone()).or_default();
     if messages
         .iter()
         .any(|message| message.message_id == entry.message_id)
     {
-        return;
+        return Vec::new();
     }
     messages.push(entry);
-    while messages.len() > HISTORY_LIMIT {
-        messages.remove(0);
+    let evicted = crate::domain::history_window::trim(messages);
+    if !evicted.is_empty() {
+        inner.history_trimmed.insert(pairing_id);
     }
+    evicted
 }
 
 #[cfg(test)]

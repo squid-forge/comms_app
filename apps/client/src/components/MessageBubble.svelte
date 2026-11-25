@@ -6,11 +6,17 @@
     type ReplyPreview,
   } from "../lib/replyState";
   import type { Message, Transfer } from "../lib/types";
+  import {
+    incomingConsentOffer,
+    type FileReceiveChoice,
+    type FileReceiveDecision,
+  } from "../lib/fileConsent";
   import { transferEtaLabel } from "../lib/transferEta";
   import { authoritativeTransferProgress } from "../lib/transferProgress";
   import { previewMediaKind } from "../lib/outgoingPreview";
   import { formatClipDuration } from "../lib/voiceRecorder";
   import Icon from "./Icon.svelte";
+  import IncomingFileConsent from "./IncomingFileConsent.svelte";
 
   export let message: Message | null = null;
   export let transfer: Transfer | null = null;
@@ -21,6 +27,8 @@
     paused: boolean,
   ) => void | Promise<unknown> = () => {};
   export let onview: (transfer: Transfer) => void = () => {};
+  export let onreceive:
+    ((decision: FileReceiveDecision) => void | Promise<unknown>) | null = null;
   export let oncopy: (
     value: string,
     message?: string,
@@ -38,6 +46,7 @@
   export let authorLabel = "";
   export let replyAuthorLabel = "";
   export let canPeerActions = true;
+  export let canChooseDestination = false;
   export let timestamp = "";
   let busyAction = "";
   let noteEditing = false;
@@ -64,6 +73,13 @@
     (transfer.previewUrl || transfer.previewAvailable),
   );
   $: transferMediaKind = previewMediaKind(transfer?.mimeType || "");
+  $: consentOffer =
+    !transfer?.removed && !transfer?.complete
+      ? incomingConsentOffer(message)
+      : undefined;
+  $: waitingForConsent = Boolean(
+    consentOffer && message?.payload.receiveConsent !== "accepted",
+  );
   $: timestampDetails = formatTimestamp(message?.receivedAt || timestamp);
   $: messageDeliveryPending =
     message?.deliveryStatus === "sending" ||
@@ -293,8 +309,10 @@
           {/if}
           {#if timestampDetails}<time
               datetime={timestampDetails.iso}
-              title={timestampDetails.full}>{timestampDetails.short}</time
-            >{/if}
+              title={timestampDetails.full}
+            >
+              {timestampDetails.short}
+            </time>{/if}
         </span>
       </div>
 
@@ -303,9 +321,9 @@
         bind:this={fileOptionsMenu}
         ontoggle={positionFileOptions}
       >
-        <summary aria-label="Message options" title="Message options"
-          ><Icon name="more" /></summary
-        >
+        <summary aria-label="Message options" title="Message options">
+          <Icon name="more" />
+        </summary>
         <div
           class="menu-popover file-options-popover"
           bind:this={fileOptionsPopover}
@@ -314,16 +332,19 @@
             <button
               class="icon-label"
               disabled={!canPeerActions || messageDeliveryPending}
-              onclick={beginReply}><Icon name="reply" />Reply</button
+              onclick={beginReply}
             >
+              <Icon name="reply" />Reply
+            </button>
           {/if}
           <button
             class="icon-label"
             disabled={Boolean(busyAction)}
             onclick={() =>
               fileAction("copy", () => copy(message.payload.body || ""))}
-            ><Icon name="copy" />Copy text</button
           >
+            <Icon name="copy" />Copy text
+          </button>
           {#if ondelete}
             <button
               class="danger-menu-item icon-label"
@@ -332,10 +353,11 @@
                 Boolean(busyAction)}
               onclick={() =>
                 fileAction("delete", () => ondelete?.(message.messageId))}
-              ><Icon name="trash" />{busyAction === "delete"
-                ? "Deleting…"
-                : "Delete for both"}</button
             >
+              <Icon name="trash" />{busyAction === "delete"
+                ? "Deleting…"
+                : "Delete for both"}
+            </button>
           {/if}
         </div>
       </details>
@@ -365,25 +387,31 @@
   >
     <header class="message-head">
       <div>
-        <strong
-          >{visibleAuthor || (transfer.outgoing ? "You" : "Contact")}</strong
-        >
+        <strong>
+          {visibleAuthor || (transfer.outgoing ? "You" : "Contact")}
+        </strong>
         <span>
           {transfer.removed
             ? "Removed file"
-            : transfer.status ||
-              (transfer.savedPath
-                ? "Saved file"
-                : transfer.complete
-                  ? transfer.outgoing
-                    ? "Sent file"
-                    : "Received file"
-                  : `${transfer.receivedChunks}/${transfer.totalChunks}`)}
+            : waitingForConsent
+              ? message?.payload.receiveConsent === "declined"
+                ? "Declined"
+                : "Waiting for your approval"
+              : transfer.status ||
+                (transfer.savedPath
+                  ? "Saved file"
+                  : transfer.complete
+                    ? transfer.outgoing
+                      ? "Sent file"
+                      : "Received file"
+                    : `${transfer.receivedChunks}/${transfer.totalChunks}`)}
           {#if timestampDetails}
             · <time
               datetime={timestampDetails.iso}
-              title={timestampDetails.full}>{timestampDetails.short}</time
-            >{/if}
+              title={timestampDetails.full}
+            >
+              {timestampDetails.short}
+            </time>{/if}
         </span>
       </div>
 
@@ -392,9 +420,9 @@
         bind:this={fileOptionsMenu}
         ontoggle={positionFileOptions}
       >
-        <summary aria-label="File options" title="File options"
-          ><Icon name="more" /></summary
-        >
+        <summary aria-label="File options" title="File options">
+          <Icon name="more" />
+        </summary>
         <div
           class="menu-popover file-options-popover"
           bind:this={fileOptionsPopover}
@@ -403,8 +431,10 @@
             <button
               class="icon-label"
               disabled={!canPeerActions}
-              onclick={beginReply}><Icon name="reply" />Reply</button
+              onclick={beginReply}
             >
+              <Icon name="reply" />Reply
+            </button>
           {/if}
           <button
             class="icon-label"
@@ -412,8 +442,10 @@
             onclick={() =>
               fileAction("copy", () =>
                 copy(transfer?.fileName || "", "File name copied."),
-              )}><Icon name="copy" />Copy filename</button
+              )}
           >
+            <Icon name="copy" />Copy filename
+          </button>
           {#if transfer.complete && transfer.downloadUrl && !transfer.outgoing && !transfer.removed}
             <button
               class="icon-label"
@@ -430,10 +462,9 @@
               class="icon-label"
               disabled={!canPeerActions || Boolean(busyAction)}
               onclick={beginNote}
-              ><Icon name="edit" />{transfer.caption
-                ? "Edit note"
-                : "Add note"}</button
             >
+              <Icon name="edit" />{transfer.caption ? "Edit note" : "Add note"}
+            </button>
           {/if}
           {#if transfer.complete && !transfer.outgoing && !transfer.removed}
             <button
@@ -441,10 +472,11 @@
               disabled={Boolean(busyAction)}
               onclick={() =>
                 fileAction("remove", () => onremove(transfer.transferId))}
-              ><Icon name="trash" />{busyAction === "remove"
-                ? "Removing…"
-                : "Remove local copy"}</button
             >
+              <Icon name="trash" />{busyAction === "remove"
+                ? "Removing…"
+                : "Remove local copy"}
+            </button>
           {/if}
           {#if message && ondeletefile}
             <button
@@ -456,10 +488,11 @@
                     message.payload.transferId || transfer.transferId,
                   ),
                 )}
-              ><Icon name="trash" />{busyAction === "delete"
-                ? "Deleting…"
-                : "Delete for both"}</button
             >
+              <Icon name="trash" />{busyAction === "delete"
+                ? "Deleting…"
+                : "Delete for both"}
+            </button>
           {/if}
         </div>
       </details>
@@ -487,15 +520,17 @@
             class="ghost icon-label"
             disabled={busyAction === "note"}
             onclick={() => (noteEditing = false)}
-            ><Icon name="close" />Cancel</button
           >
+            <Icon name="close" />Cancel
+          </button>
           <button
             class="primary icon-label"
             disabled={busyAction === "note" || !noteDraft.trim()}
-            ><Icon name="save" />{busyAction === "note"
-              ? "Saving…"
-              : "Save note"}</button
           >
+            <Icon name="save" />{busyAction === "note"
+              ? "Saving…"
+              : "Save note"}
+          </button>
         </div>
       </form>
     {/if}
@@ -540,10 +575,10 @@
           <i class="play-icon" aria-hidden="true">▶</i>
         {/if}
       {:else}
-        <i aria-hidden="true"
-          >{transfer.fileName.split(".").pop()?.slice(0, 5).toUpperCase() ||
-            "FILE"}</i
-        >
+        <i aria-hidden="true">
+          {transfer.fileName.split(".").pop()?.slice(0, 5).toUpperCase() ||
+            "FILE"}
+        </i>
       {/if}
 
       <div class="file-copy">
@@ -553,25 +588,39 @@
           </p>{/if}
         {#if transfer.savedPath}
           <span>Saved with encrypted storage</span>
-        {:else if !transfer.removed && !transfer.complete}
+        {:else if !transfer.removed && !transfer.complete && !waitingForConsent && !transfer.awaitingConsent}
           <span>Transfer in progress</span>
         {:else if transfer.complete && !transfer.outgoing}
-          <span>Ready to save</span>
+          <span>
+            {transfer.storageMode === "sessionMemory"
+              ? "Available for this session"
+              : "Ready to save"}
+          </span>
         {/if}
 
-        {#if !transfer.removed && !transfer.complete}
+        {#if waitingForConsent}
+          {#if consentOffer && onreceive && message?.payload.receiveConsent !== "declined"}
+            <IncomingFileConsent
+              offer={consentOffer}
+              {canChooseDestination}
+              disabled={!canPeerActions || Boolean(busyAction)}
+              onchoose={(choice: FileReceiveChoice) =>
+                act(choice, () => onreceive?.({ ...consentOffer, choice }))}
+            />
+          {/if}
+        {:else if !transfer.removed && !transfer.complete && !transfer.awaitingConsent}
           <div class="transfer-stats">
-            <span
-              >{transfer.complete
+            <span>
+              {transfer.complete
                 ? "Complete"
                 : transfer.outgoing
                   ? `${progress}% confirmed by contact`
-                  : `${progress}% received`}</span
-            >
-            <span
-              >{transferProgress.acknowledgedChunks} of {transferProgress.totalChunks}
-              chunks</span
-            >
+                  : `${progress}% received`}
+            </span>
+            <span>
+              {transferProgress.acknowledgedChunks} of {transferProgress.totalChunks}
+              chunks
+            </span>
             {#if etaLabel}<span class="transfer-eta">{etaLabel}</span>{/if}
           </div>
           <progress
@@ -612,13 +661,14 @@
                   ? "Resume this file transfer"
                   : "Pause this file transfer"}
               onclick={() => act("pause", () => onpause(transfer, !canResume))}
-              ><Icon name={canResume ? "play" : "pause"} />{remotePause &&
+            >
+              <Icon name={canResume ? "play" : "pause"} />{remotePause &&
               !canResume
                 ? transfer.status
                 : canResume
                   ? "Resume"
-                  : "Pause"}</button
-            >
+                  : "Pause"}
+            </button>
           {/if}
         {/if}
       </div>

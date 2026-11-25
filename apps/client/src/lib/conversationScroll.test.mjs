@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CONVERSATION_SCROLL_STORAGE_KEY,
   conversationDistanceFromBottom,
   createConversationScrollSnapshot,
   isNearConversationBottom,
   newReceivedMessageCount,
-  parseConversationScrollSnapshot,
-  readConversationScrollSnapshot,
   restoredConversationScrollTop,
   shouldFollowConversationTail,
-  writeConversationScrollSnapshot,
 } from "./conversationScroll.ts";
 
 test("measures and recognizes the tail with bounded scroll metrics", () => {
@@ -41,7 +37,7 @@ test("measures and recognizes the tail with bounded scroll metrics", () => {
 });
 
 test("restores the saved reading offset when newer content arrived", () => {
-  const snapshot = createConversationScrollSnapshot("pair-a", {
+  const snapshot = createConversationScrollSnapshot({
     scrollTop: 1_000,
     scrollHeight: 2_200,
     clientHeight: 300,
@@ -59,7 +55,7 @@ test("restores the saved reading offset when newer content arrived", () => {
 });
 
 test("restoration follows the latest message or falls back safely", () => {
-  const atBottom = createConversationScrollSnapshot("pair-a", {
+  const atBottom = createConversationScrollSnapshot({
     scrollTop: 1_820,
     scrollHeight: 2_000,
     clientHeight: 200,
@@ -74,8 +70,6 @@ test("restoration follows the latest message or falls back safely", () => {
   );
 
   const shortened = {
-    version: 1,
-    scope: "pair-a",
     scrollTop: 1_000,
     distanceFromBottom: 900,
     atBottom: false,
@@ -87,65 +81,6 @@ test("restoration follows the latest message or falls back safely", () => {
     ),
     300,
   );
-});
-
-test("stored positions are scoped and malformed restored state fails closed", () => {
-  const raw = JSON.stringify({
-    version: 1,
-    scope: "pair-a",
-    scrollTop: 120,
-    distanceFromBottom: 400,
-    atBottom: false,
-  });
-  assert.deepEqual(parseConversationScrollSnapshot(raw, "pair-a"), {
-    version: 1,
-    scope: "pair-a",
-    scrollTop: 120,
-    distanceFromBottom: 400,
-    atBottom: false,
-  });
-  assert.equal(parseConversationScrollSnapshot(raw, "pair-b"), null);
-  assert.equal(parseConversationScrollSnapshot("{broken", "pair-a"), null);
-  assert.equal(
-    parseConversationScrollSnapshot(
-      JSON.stringify({
-        version: 1,
-        scope: "pair-a",
-        scrollTop: -1,
-        distanceFromBottom: 0,
-        atBottom: true,
-      }),
-      "pair-a",
-    ),
-    null,
-  );
-});
-
-test("storage failures do not break the conversation UI", () => {
-  const values = new Map();
-  const storage = {
-    getItem: (key) => values.get(key) ?? null,
-    setItem: (key, value) => values.set(key, value),
-  };
-  const snapshot = createConversationScrollSnapshot("pair-a", {
-    scrollTop: 100,
-    scrollHeight: 1_000,
-    clientHeight: 300,
-  });
-  assert.equal(writeConversationScrollSnapshot(storage, snapshot), true);
-  assert.equal(values.has(CONVERSATION_SCROLL_STORAGE_KEY), true);
-  assert.deepEqual(readConversationScrollSnapshot(storage, "pair-a"), snapshot);
-
-  const blocked = {
-    getItem() {
-      throw new Error("blocked");
-    },
-    setItem() {
-      throw new Error("blocked");
-    },
-  };
-  assert.equal(readConversationScrollSnapshot(blocked, "pair-a"), null);
-  assert.equal(writeConversationScrollSnapshot(blocked, snapshot), false);
 });
 
 test("new-message policy follows sent messages and counts received messages", () => {

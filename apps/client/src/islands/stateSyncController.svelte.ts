@@ -1,12 +1,14 @@
 import { ClientRequestError, api, observeApiRequests } from "../lib/api";
 import { SyncPolicy } from "../lib/syncPolicy";
 import type { WebSocketEvent } from "../lib/types";
+import { applyHistoryBoundary, type HistoryWindow } from "../lib/historyWindow";
 import * as messageDelivery from "../lib/messageDelivery";
 import { SvelteDate } from "svelte/reactivity";
 import { readAppearance } from "../lib/appearance";
 import { settleWithin } from "../lib/bootstrapDeadline";
 import { upsertContact } from "../lib/contacts";
 import { readFilePrivacyPreferences } from "../lib/filePrivacy";
+import { incomingConsentOffer } from "../lib/fileConsent";
 import {
   recoverNativeSession,
   shouldAttemptNativeSessionRecovery,
@@ -38,6 +40,7 @@ export class StateSyncController {
         this.host.infrastructureMetrics.recordSocketOpen(durationMs),
       onEvent: this.handleClientEvent,
       onConnected: () => void this.resyncClientState(),
+      onSessionEnded: () => this.host.completeSessionEnd(),
       onInvalidEvent: () =>
         this.host.tell("An invalid app update was ignored.", "error"),
       onLog: (level, message, detail) =>
@@ -117,6 +120,7 @@ export class StateSyncController {
           this.host.messages,
         );
         this.host.messagesReady = true;
+        this.applyHistoryWindow(messagesResult.value.history);
         if (
           this.host.replyingTo &&
           !this.host.messages.some(
@@ -356,6 +360,7 @@ export class StateSyncController {
       );
       if (authoritative.complete)
         this.host.logUi("info", "files", "Incoming transfer completed");
+      this.host.transferActions.saveToReceiveDestination(authoritative);
     }
     if (data.type === "peer_message" && data.message) {
       const kind =
@@ -402,7 +407,11 @@ export class StateSyncController {
             ),
           );
       } else {
-        if (kind === "file_offer" && data.message.direction === "received") {
+        if (
+          kind === "file_offer" &&
+          data.message.direction === "received" &&
+          !incomingConsentOffer(data.message)
+        ) {
           this.host.transferActions.applyIncomingOffer(data.message.payload);
           void this.host.transferActions
             .refreshFiles()
@@ -431,7 +440,26 @@ export class StateSyncController {
     }
     if (data.type === "message_deleted" && data.message?.messageId)
       this.host.messageActions.applyMessageDeletion(data.message);
+    if ("history" in data && data.history)
+      this.applyHistoryWindow(data.history);
   };
+
+  private applyHistoryWindow(next: HistoryWindow | undefined) {
+    if (!next) return;
+    const previous = this.host.historyWindow;
+    if (!next.nearLimit) this.host.historyWarningMuted = false;
+    if (next.nearLimit && !previous?.nearLimit)
+      this.host.transferActions.releaseIdlePreviews();
+    this.host.historyWindow = next;
+    this.host.messages = applyHistoryBoundary(this.host.messages, next);
+    if (
+      this.host.replyingTo &&
+      !this.host.messages.some(
+        (entry) => entry.messageId === this.host.replyingTo?.messageId,
+      )
+    )
+      this.host.replyingTo = null;
+  }
   connection: ClientConnectionController;
   mount = () => {
     this.host.metricsCleanup = observeApiRequests((metric) =>
@@ -524,6 +552,10 @@ export class StateSyncController {
       "secure-comms-background",
       this.stopBackgroundCapture,
     );
+    window.addEventListener(
+      "pagehide",
+      this.host.transferActions.cancelReceiveDestinations,
+    );
   };
   private stopBackgroundCapture = () => {
     void this.host.media?.hangup().catch(() => {});
@@ -555,9 +587,15 @@ export class StateSyncController {
       "secure-comms-background",
       this.stopBackgroundCapture,
     );
+    window.removeEventListener(
+      "pagehide",
+      this.host.transferActions.cancelReceiveDestinations,
+    );
     this.host.media?.destroy?.();
     this.host.diagnosticsCleanup();
     this.host.appearanceMediaCleanup();
+    this.host.transferActions.closeMediaViewer();
+    this.host.transferActions.cancelReceiveDestinations();
     for (const transfer of this.host.transfers) {
       if (transfer.outgoing)
         this.host.transferActions.fileTransfers.cancel(transfer.transferId);

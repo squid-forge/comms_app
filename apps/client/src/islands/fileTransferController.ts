@@ -218,6 +218,7 @@ export class FileTransferController {
         (error as Error | undefined)?.name === "FileSendCancelledError"
       )
         return;
+      transfer.awaitingConsent = false;
       transfer.status = "Resume failed";
       this.options.onChange(transfer);
       this.options.onError(

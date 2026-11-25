@@ -20,9 +20,9 @@
   aria-label={statusLabel}
   title={`${statusLabel} Bottleneck: ${metrics.bottleneck}`}
 >
-  <span class="connection-icon" aria-hidden="true"
-    ><Icon name="activity" size={15} /></span
-  >
+  <span class="connection-icon" aria-hidden="true">
+    <Icon name="activity" size={15} />
+  </span>
   <svg class="connection-sparkline" viewBox="0 0 64 20" aria-hidden="true">
     <path d="M0 18.5H64" class="sparkline-baseline" />
     {#if chart.download}

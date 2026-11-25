@@ -16,7 +16,7 @@ mod web;
 pub use server::{
     embedded::{
         EmbeddedBackend, EmbeddedBackendController, EmbeddedBackendInfo, EmbeddedBackendPhase,
-        EmbeddedBackendStatus, spawn_embedded_backend,
+        EmbeddedBackendStatus, EmbeddedProfile, spawn_embedded_backend,
     },
     runtime::run_from_env,
 };

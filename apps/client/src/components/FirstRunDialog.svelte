@@ -70,7 +70,6 @@
       <Icon name="save" />{busy ? "Saving…" : "Continue"}
     </button>
   </form>
-  <small>Your name is saved in your encrypted profile on this device.</small>
 </div>
 
 <style>
@@ -88,6 +87,8 @@
     top: 50%;
     left: 50%;
     width: min(430px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    overflow-y: auto;
     padding: clamp(24px, 5vw, 36px);
     transform: translate(-50%, -50%);
     box-shadow: var(--shadow-app);
@@ -130,12 +131,6 @@
   }
   button {
     margin-top: 5px;
-  }
-  small {
-    display: block;
-    margin-top: 16px;
-    color: var(--muted);
-    line-height: 1.4;
   }
   .welcome-error {
     color: var(--danger-text);

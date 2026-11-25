@@ -199,6 +199,11 @@ pub(crate) fn apply_peer_settings_locked(
     {
         inner.pairings.remove(&previous.pairing_id);
         inner.allowed_pairing_ids.remove(&previous.pairing_id);
+        if inner.history_trimmed.remove(&previous.pairing_id) {
+            inner
+                .history_trimmed
+                .insert(inner.settings.peer.pairing_id.clone());
+        }
         if let Some(mut history) = inner.peer_messages.remove(&previous.pairing_id) {
             for message in &mut history {
                 message.pairing_id = inner.settings.peer.pairing_id.clone();
@@ -293,6 +298,7 @@ pub(crate) fn remove_relationship_locked(inner: &mut InnerState, relationship_id
     inner.pairings.remove(&peer.pairing_id);
     inner.allowed_pairing_ids.remove(&peer.pairing_id);
     inner.peer_messages.remove(&peer.pairing_id);
+    inner.history_trimmed.remove(&peer.pairing_id);
     inner
         .outbound_file_transfers
         .retain(|_, transfer| transfer.pairing_id != peer.pairing_id);

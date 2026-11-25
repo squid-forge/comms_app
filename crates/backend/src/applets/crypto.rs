@@ -259,7 +259,8 @@ pub(crate) fn decrypt_payload(secret: &[u8; 32], envelope: &Value) -> Result<Val
             )
             .map_err(|_| "failed to decrypt payload".to_string())?,
     );
-    let value = serde_json::from_slice::<Value>(&plaintext).map_err(|error| error.to_string())?;
+    let mut value =
+        serde_json::from_slice::<Value>(&plaintext).map_err(|error| error.to_string())?;
     // Check time only after GCM authentication so unauthenticated metadata
     // cannot select a distinct rejection path. The encrypted copy must match
     // the authenticated outer timestamp exactly.
@@ -268,8 +269,8 @@ pub(crate) fn decrypt_payload(secret: &[u8; 32], envelope: &Value) -> Result<Val
         return Err("secure envelope timestamps do not match".to_string());
     }
     value
-        .get("payload")
-        .cloned()
+        .get_mut("payload")
+        .map(std::mem::take)
         .ok_or_else(|| "secure payload was empty".to_string())
 }
 

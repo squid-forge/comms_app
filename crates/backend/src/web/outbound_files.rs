@@ -10,10 +10,10 @@ use time::OffsetDateTime;
 
 use crate::applets;
 use crate::domain::state::*;
-use crate::domain::storage::map_file_transfer_error;
 use crate::server::boot::AppError;
 use crate::support::util::token;
 use crate::transport::settings_protocol::protocol_config;
+use crate::web::outbound_consent::require_compatible_peer;
 use crate::web::responses::FileTransferStatusResponse;
 
 pub(crate) async fn client_file_transfer_start(
@@ -23,16 +23,16 @@ pub(crate) async fn client_file_transfer_start(
 ) -> Result<Json<FileTransferStartResponse>, AppError> {
     let protocol = protocol_config().file;
     let total_chunks = validate_source(&input, protocol.chunk_bytes)?;
-    if !state.read_inner().settings.peer.verified {
-        return Err(AppError::forbidden(
-            "verify the active peer identity before sending files",
+    if state.file_dir.is_none() {
+        return Err(AppError::bad_request(
+            "file staging folder is not configured",
         ));
     }
-
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
     let (pairing_id, cache) = {
         let mut inner = state.write_inner();
+        require_compatible_peer(&inner)?;
         prune_outbound_file_transfers(&mut inner, now);
         let pairing_id = inner
             .pairing
@@ -75,7 +75,7 @@ pub(crate) async fn client_file_transfer_start(
         }));
     }
 
-    let transfer_id = token("file", 18);
+    let transfer_id = token("file_consent", 18);
     {
         let mut inner = state.write_inner();
         while inner.outbound_file_transfers.len() >= MAX_OUTBOUND_FILE_TRANSFERS {
@@ -100,24 +100,6 @@ pub(crate) async fn client_file_transfer_start(
         }
     }
 
-    applets::file_transfer::create_outbound_spool(
-        state.file_dir.as_ref().map(|path| path.as_path()),
-        &cache,
-        &applets::file_transfer::OutboundSpoolMetadata {
-            transfer_id: transfer_id.clone(),
-            client_transfer_id: input.client_transfer_id.clone(),
-            owner_session_id: session.session_id.clone(),
-            pairing_id: pairing_id.clone(),
-            file_name: input.file_name.clone(),
-            mime_type: input.mime_type.clone(),
-            caption: input.caption.clone(),
-            content_sha256: input.content_sha256.clone(),
-            size: input.size,
-            total_chunks,
-        },
-    )
-    .await
-    .map_err(map_file_transfer_error)?;
     state.write_inner().outbound_file_transfers.insert(
         transfer_id.clone(),
         OutboundFileTransfer {
@@ -132,6 +114,8 @@ pub(crate) async fn client_file_transfer_start(
             caption: Some(input.caption),
             last_activity_at_unix: now,
             offer_sent: false,
+            spooled: false,
+            consent_confirmed_until: None,
             batch_in_flight: false,
             paused_locally: false,
             paused_by_peer: false,
@@ -227,7 +211,10 @@ fn source_matches(
     input: &FileTransferStartInput,
     total_chunks: usize,
 ) -> bool {
-    metadata.pairing_id == pairing_id
+    metadata
+        .transfer_id
+        .starts_with(applets::file_transfer::CONSENT_TRANSFER_PREFIX)
+        && metadata.pairing_id == pairing_id
         && metadata.client_transfer_id == input.client_transfer_id
         && metadata.file_name == input.file_name
         && metadata.mime_type == input.mime_type
@@ -241,9 +228,11 @@ pub(crate) fn prune_outbound_file_transfers(inner: &mut InnerState, now_unix: i6
     inner.outbound_file_transfers.retain(|_, transfer| {
         let complete = transfer.acknowledged_indices.len() == transfer.total_chunks
             && transfer.acknowledged_bytes == transfer.size;
-        !complete
-            || now_unix.saturating_sub(transfer.last_activity_at_unix)
-                <= OUTBOUND_FILE_TRANSFER_TTL_SECONDS
+        let inactive_seconds = now_unix.saturating_sub(transfer.last_activity_at_unix);
+        transfer.batch_in_flight
+            || (transfer.spooled
+                && (!complete || inactive_seconds <= OUTBOUND_FILE_TRANSFER_TTL_SECONDS))
+            || (!transfer.spooled && inactive_seconds <= 15 * 60)
     });
 }
 
@@ -266,7 +255,7 @@ mod tests {
     fn source_reattachment_requires_every_committed_identity_field() {
         let input = source_input();
         let metadata = applets::file_transfer::OutboundSpoolMetadata {
-            transfer_id: "file-a".to_string(),
+            transfer_id: "file_consent_a".to_string(),
             client_transfer_id: input.client_transfer_id.clone(),
             owner_session_id: "old-session".to_string(),
             pairing_id: "pair-a".to_string(),

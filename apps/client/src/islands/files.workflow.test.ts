@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   fileUpload: vi.fn(),
   fileDeliver: vi.fn(),
   fileTransfer: vi.fn(),
+  fileOutboundConsent: vi.fn(),
 }));
 
 vi.mock("../lib/api.js", () => ({
@@ -14,6 +15,7 @@ vi.mock("../lib/api.js", () => ({
   },
   api: {
     fileTransfer: mocks.fileTransfer,
+    fileOutboundConsent: mocks.fileOutboundConsent,
     fileUpload: mocks.fileUpload,
     fileDeliver: mocks.fileDeliver,
   },
@@ -29,6 +31,9 @@ describe("FileBatchSender durable workflow", () => {
   beforeEach(() => {
     mocks.events.length = 0;
     mocks.delivered = 0;
+    mocks.fileOutboundConsent
+      .mockReset()
+      .mockResolvedValue({ status: "accepted" });
     mocks.fileTransfer.mockReset().mockResolvedValue({
       transferId: "file-workflow",
       protocol: { chunkBytes: 2, batchChunks: 2 },
@@ -63,15 +68,26 @@ describe("FileBatchSender durable workflow", () => {
     });
   });
 
-  it("fully stages and verifies locally before asking the peer to receive", async () => {
+  it("waits for approval, then stages and verifies before delivering", async () => {
+    let decide!: (result: { status: string }) => void;
+    mocks.fileOutboundConsent.mockImplementationOnce(
+      () => new Promise((resolve) => (decide = resolve)),
+    );
     const sender = new FileBatchSender({ getProtocol: () => undefined });
     const progress = vi.fn();
-    const result = await sender.send(
+    const sending = sender.send(
       new File(["abcdef"], "example.txt", { type: "text/plain" }),
       "client-file-workflow",
       "release notes",
       progress,
     );
+    await vi.waitFor(() =>
+      expect(mocks.fileOutboundConsent).toHaveBeenCalledOnce(),
+    );
+    expect(mocks.fileUpload).not.toHaveBeenCalled();
+    expect(mocks.fileDeliver).not.toHaveBeenCalled();
+    decide({ status: "accepted" });
+    const result = await sending;
 
     expect(mocks.fileTransfer).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -94,6 +110,16 @@ describe("FileBatchSender durable workflow", () => {
     expect(progress).toHaveBeenLastCalledWith(
       expect.objectContaining({ active: false, sent: 3, total: 3 }),
     );
+  });
+
+  it("never uploads a declined file", async () => {
+    mocks.fileOutboundConsent.mockResolvedValueOnce({ status: "declined" });
+    const sender = new FileBatchSender({ getProtocol: () => undefined });
+    await expect(
+      sender.send(new File(["abcdef"], "test.bin"), "client-declined"),
+    ).rejects.toThrow("The recipient declined the file.");
+    expect(mocks.fileUpload).not.toHaveBeenCalled();
+    expect(mocks.fileDeliver).not.toHaveBeenCalled();
   });
 
   it("resumes a verified backend spool without needing the original File", async () => {

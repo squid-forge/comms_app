@@ -3,9 +3,11 @@ use iroh::EndpointId;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
+use tokio::task::{JoinHandle, JoinSet};
 use tracing::{debug, warn};
 
 use crate::domain::state::{AppState, PeerEnvelopeInput};
+use crate::domain::work_budget::Work;
 use crate::transport::capsule;
 use crate::transport::connection_policy::ConnectionPolicy;
 use crate::transport::peer::accept_peer_envelope;
@@ -54,16 +56,19 @@ fn capsule_admission(state: &AppState, remote_id: &EndpointId) -> Option<Capsule
     Some(admission)
 }
 
-pub(crate) fn start_capsule_accept_loop(state: AppState) {
-    tokio::spawn(async move {
-        capsule_accept_loop(state).await;
-    });
+pub(crate) fn start_capsule_accept_loop(state: AppState) -> JoinHandle<()> {
+    tokio::spawn(capsule_accept_loop(state))
 }
 
 async fn capsule_accept_loop(state: AppState) {
     let endpoint = state.capsule.endpoint();
     let connection_limit = Arc::new(Semaphore::new(MAX_CONCURRENT_CAPSULE_CONNECTIONS));
+    let mut connections = JoinSet::new();
     while let Some(connecting) = endpoint.accept().await {
+        if state.session_is_ending() {
+            break;
+        }
+        while connections.try_join_next().is_some() {}
         let Ok(permit) = connection_limit.clone().try_acquire_owned() else {
             warn!(
                 limit = MAX_CONCURRENT_CAPSULE_CONNECTIONS,
@@ -72,7 +77,7 @@ async fn capsule_accept_loop(state: AppState) {
             continue;
         };
         let state = state.clone();
-        tokio::spawn(async move {
+        connections.spawn(async move {
             let _permit = permit;
             match tokio::time::timeout(CAPSULE_ACCEPT_TIMEOUT, connecting).await {
                 Ok(Ok(connection)) => handle_capsule_connection(state, connection).await,
@@ -88,6 +93,7 @@ async fn capsule_accept_loop(state: AppState) {
             }
         });
     }
+    connections.shutdown().await;
 }
 
 fn is_expected_capsule_accept_error(message: &str) -> bool {
@@ -110,6 +116,30 @@ async fn handle_capsule_connection(state: AppState, connection: iroh::endpoint::
                 return;
             }
         };
+    if !admission.verified {
+        write_response(
+            &mut send,
+            &json!({
+                "accepted": false,
+                "status": StatusCode::FORBIDDEN.as_u16(),
+                "error": "peer identity is not verified on the receiving device",
+            }),
+        )
+        .await;
+        return;
+    }
+    let Some(_budget) = state.work_budget.try_admit(Work::PeerEnvelope) else {
+        write_response(
+            &mut send,
+            &json!({
+                "accepted": false,
+                "status": StatusCode::TOO_MANY_REQUESTS.as_u16(),
+                "error": "peer is busy processing other requests",
+            }),
+        )
+        .await;
+        return;
+    };
     let response = match tokio::time::timeout(
         CAPSULE_STREAM_TIMEOUT,
         recv.read_to_end(capsule::MAX_CAPSULE_JSON_BYTES),
@@ -123,17 +153,7 @@ async fn handle_capsule_connection(state: AppState, connection: iroh::endpoint::
                 "error": "authenticated peer exceeded its ingress byte quota",
             })
         }
-        Ok(Ok(bytes)) => {
-            if !admission.verified {
-                json!({
-                    "accepted": false,
-                    "status": StatusCode::FORBIDDEN.as_u16(),
-                    "error": "peer identity is not verified on the receiving device",
-                })
-            } else {
-                parse_and_accept_request(&state, &bytes).await
-            }
-        }
+        Ok(Ok(bytes)) => parse_and_accept_request(&state, &bytes).await,
         Ok(Err(error)) => {
             debug!(error = %error, "failed to read malformed capsule request");
             json!({

@@ -55,6 +55,17 @@ async fn persist_test_batch(
 }
 
 #[test]
+fn received_chunk_must_match_the_announced_commitment() {
+    let mut input = chunk(0);
+    let mut offer = offer_payload(&input, None);
+    offer["complete"] = json!(false);
+    offer["caption"] = json!("Edited file note");
+    assert!(chunk_matches_offer(&input, &offer));
+    input.content_sha256 = sha256_hex(b"ab");
+    assert!(!chunk_matches_offer(&input, &offer));
+}
+
+#[test]
 fn rejects_unsafe_transfer_ids() {
     let mut input = chunk(0);
     input.transfer_id = "../other-transfer".to_string();
@@ -208,6 +219,15 @@ async fn completed_non_preview_file_can_be_downloaded() {
     persist_test_batch(&root, vec![chunk(0), chunk(1)], &cache, &mut usage)
         .await
         .expect("completed file should persist");
+
+    let mut retry = chunk(1);
+    retry.data_base64 = "Yg".to_string();
+    assert!(
+        persist_test_batch(&root, vec![retry], &cache, &mut usage)
+            .await
+            .expect("retry should report the unchanged transfer")
+            .complete
+    );
 
     let (mut reader, mime_type, file_name) =
         open_completed_transfer_download(Some(&root), "file_test-1", &cache)

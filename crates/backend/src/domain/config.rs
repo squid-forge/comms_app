@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -6,13 +6,14 @@ use std::{
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::support::util::{capped, token};
+use crate::support::util::capped;
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 9311;
 
 pub(crate) const STORAGE_MODE_EPHEMERAL: &str = "ephemeralEncrypted";
 pub(crate) const STORAGE_MODE_GPG: &str = "permanentGpg";
 pub(crate) const MAX_CONTACTS: usize = 64;
+pub(crate) const PERSISTED_STATE_FILE: &str = "app-state.json";
 
 #[derive(Debug, Clone)]
 pub(crate) struct CliOptions {
@@ -22,17 +23,22 @@ pub(crate) struct CliOptions {
     pub(crate) public_asset_hashes: Option<HashMap<String, [u8; 32]>>,
     pub(crate) state_dir: Option<PathBuf>,
     pub(crate) file_dir: Option<PathBuf>,
+    pub(crate) temporary_file_root: Option<PathBuf>,
+    pub(crate) history_export_dir: Option<PathBuf>,
+    pub(crate) restore_checkpoint: bool,
     pub(crate) storage: StorageSettings,
     pub(crate) diagnostics_dir: Option<PathBuf>,
     pub(crate) instance_label: String,
     pub(crate) native_bootstrap: bool,
     pub(crate) android_app_private_profile: bool,
     pub(crate) launch_browser: bool,
+    pub(crate) browser_executable: Option<PathBuf>,
 }
 
 impl CliOptions {
     pub(crate) fn from_env() -> Result<Self> {
         let args = std::env::args().skip(1).collect::<Vec<_>>();
+        let packaged = cfg!(feature = "desktop-release");
         let host = arg_value(&args, "--host")
             .or_else(|| std::env::var("COMMS_APP_SECURE_HOST").ok())
             .filter(|value| !value.trim().is_empty())
@@ -40,21 +46,58 @@ impl CliOptions {
         let port = arg_value(&args, "--port")
             .or_else(|| std::env::var("COMMS_APP_SECURE_PORT").ok())
             .and_then(|value| value.parse::<u16>().ok())
-            .unwrap_or(DEFAULT_PORT);
-        let state_dir = arg_value(&args, "--state-dir")
+            .unwrap_or(if packaged { 0 } else { DEFAULT_PORT });
+        let mut state_dir = arg_value(&args, "--state-dir")
             .or_else(|| std::env::var("COMMS_APP_SECURE_STATE_DIR").ok())
             .filter(|value| !value.trim().is_empty())
             .map(PathBuf::from);
+        if args.iter().any(|arg| arg == "--open-previous-profile") {
+            ensure!(
+                state_dir.is_none(),
+                "use either --open-previous-profile or --state-dir"
+            );
+            state_dir = Some(default_desktop_state_dir()?);
+            ensure!(
+                state_dir
+                    .as_ref()
+                    .is_some_and(|path| path.join(PERSISTED_STATE_FILE).is_file()),
+                "no previous default profile was found; use --state-dir for a different profile"
+            );
+        }
         let file_dir = arg_value(&args, "--file-dir")
             .or_else(|| std::env::var("COMMS_APP_SECURE_FILE_DIR").ok())
             .filter(|value| !value.trim().is_empty())
             .map(PathBuf::from)
             .or_else(|| state_dir.as_ref().map(|path| path.join("file-chunks")));
+        let temporary_file_root = (packaged && file_dir.is_none()).then(std::env::temp_dir);
+        let history_export_dir = if temporary_file_root.is_some() {
+            desktop_data_root().ok().map(|path| path.join("exports"))
+        } else {
+            None
+        };
+        let restore_checkpoint = args.iter().any(|arg| arg == "--restore-session");
+        ensure!(
+            !restore_checkpoint || history_export_dir.is_some(),
+            "--restore-session requires a temporary desktop session in the OS user profile"
+        );
         let public_dir = arg_value(&args, "--public-dir")
             .or_else(|| std::env::var("COMMS_APP_SECURE_PUBLIC_DIR").ok())
             .filter(|value| !value.trim().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("apps/client/dist"));
+            .map(PathBuf::from);
+        let public_dir = match public_dir {
+            Some(path) => path,
+            None if packaged => std::env::current_exe()
+                .context("could not locate the Secure Comms executable")?
+                .with_file_name("web"),
+            None => PathBuf::from("apps/client/dist"),
+        };
+        if packaged {
+            ensure!(
+                public_dir.join("app.html").is_file() && public_dir.join("index.html").is_file(),
+                "Secure Comms web files are missing from {}. Extract the complete release archive.",
+                public_dir.display()
+            );
+        }
         let storage = StorageSettings::from_env_args(&args).map_err(anyhow::Error::msg)?;
         let diagnostics_dir = if args.iter().any(|arg| arg == "--no-diagnostics")
             || std::env::var("COMMS_APP_DIAGNOSTICS_DIR")
@@ -63,18 +106,49 @@ impl CliOptions {
         {
             None
         } else {
-            Some(
-                arg_value(&args, "--diagnostics-dir")
-                    .or_else(|| std::env::var("COMMS_APP_DIAGNOSTICS_DIR").ok())
-                    .filter(|value| !value.trim().is_empty())
-                    .map(PathBuf::from)
-                    .unwrap_or_else(default_diagnostics_dir),
-            )
+            arg_value(&args, "--diagnostics-dir")
+                .or_else(|| std::env::var("COMMS_APP_DIAGNOSTICS_DIR").ok())
+                .filter(|value| !value.trim().is_empty())
+                .map(PathBuf::from)
         };
         let instance_label = arg_value(&args, "--instance-label")
             .or_else(|| std::env::var("COMMS_APP_INSTANCE_LABEL").ok())
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| default_instance_label(port));
+            .unwrap_or_else(|| {
+                if packaged {
+                    "desktop-default".to_string()
+                } else {
+                    default_instance_label(port)
+                }
+            });
+        let no_browser = args.iter().any(|arg| arg == "--no-browser");
+        let browser_executable = if args.iter().any(|arg| arg == "--browser-executable") {
+            ensure!(
+                !no_browser,
+                "--browser-executable conflicts with --no-browser"
+            );
+            let path = arg_value(&args, "--browser-executable")
+                .map(PathBuf::from)
+                .context("--browser-executable requires an absolute path")?;
+            ensure!(
+                path.is_absolute() && path.is_file(),
+                "--browser-executable requires an existing absolute file path"
+            );
+            #[cfg(windows)]
+            ensure!(
+                path.extension()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("exe")),
+                "--browser-executable requires an .exe file on Windows"
+            );
+            Some(path)
+        } else {
+            None
+        };
+        let launch_browser = !no_browser
+            && (packaged
+                || browser_executable.is_some()
+                || args.iter().any(|arg| arg == "--launch-browser"));
         Ok(Self {
             host,
             port,
@@ -82,24 +156,41 @@ impl CliOptions {
             public_asset_hashes: None,
             state_dir,
             file_dir,
+            temporary_file_root,
+            history_export_dir,
+            restore_checkpoint,
             storage,
             diagnostics_dir,
             instance_label,
             native_bootstrap: false,
             android_app_private_profile: false,
-            launch_browser: args.iter().any(|arg| arg == "--launch-browser"),
+            launch_browser,
+            browser_executable,
         })
     }
 }
 
-fn default_diagnostics_dir() -> PathBuf {
-    if let Ok(cache_home) = std::env::var("XDG_CACHE_HOME") {
-        return PathBuf::from(cache_home).join("comms-app/diagnostics");
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join(".cache/comms-app/diagnostics");
-    }
-    std::env::temp_dir().join(token("comms-app-diagnostics", 12))
+fn default_desktop_state_dir() -> Result<PathBuf> {
+    Ok(desktop_data_root()?.join("profiles/desktop-default"))
+}
+
+fn desktop_data_root() -> Result<PathBuf> {
+    let environment_path = |name| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let root = if cfg!(target_os = "windows") {
+        environment_path("LOCALAPPDATA").map(|path| path.join("CommsApp"))
+    } else if cfg!(target_os = "macos") {
+        environment_path("HOME").map(|path| path.join("Library/Application Support/CommsApp"))
+    } else {
+        environment_path("XDG_STATE_HOME")
+            .or_else(|| environment_path("HOME").map(|path| path.join(".local/state")))
+            .map(|path| path.join("comms-app"))
+    };
+    root.context("could not locate the user profile directory; provide an absolute --state-dir")
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -12,6 +12,7 @@ export type SecureCommsPeerPayloadProtocol =
   | FileTransferControl
   | FileTransferStatus
   | FileStatusQuery
+  | FileConsentQuery
   | MediaControlPayload
   | MediaPacketPayload
   | MediaPacketBatchPayload;
@@ -23,6 +24,10 @@ export type FileOffer = FileMetadata & {
   caption?: unknown;
   contentSha256?: unknown;
   totalChunks?: unknown;
+  /**
+   * Exact byte commitment for a consent-required offer
+   */
+  size?: number;
   clientTransferId?: string;
 };
 export type FileChunk = FileMetadata & {
@@ -128,6 +133,12 @@ export interface FileStatusQuery {
    * Sender-recovery query for the receiver's durable transfer status
    */
   transferId: string;
+}
+export interface FileConsentQuery {
+  kind: "file_consent_query";
+  transferId: string;
+  contentSha256: string;
+  size: number;
 }
 export interface MediaControlPayload {
   kind: "iroh_media_control";

@@ -344,25 +344,74 @@ impl Drop for BackendThreadCompletion {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EmbeddedProfile {
+    Temporary,
+    SavedSession,
+    Legacy,
+}
+
+impl EmbeddedProfile {
+    pub fn is_available(self, base_dir: &std::path::Path) -> bool {
+        match self {
+            Self::Temporary => true,
+            Self::SavedSession => {
+                crate::domain::state_store::checkpoint::exists_in(&base_dir.join("exports"))
+            }
+            Self::Legacy => {
+                let state = base_dir.join("state");
+                state.join(PERSISTED_STATE_FILE).is_file()
+                    || state
+                        .join(format!(".{PERSISTED_STATE_FILE}.backup"))
+                        .is_file()
+            }
+        }
+    }
+}
+
 pub fn spawn_embedded_backend(
     base_dir: PathBuf,
     public_dir: PathBuf,
     public_asset_hashes: HashMap<String, [u8; 32]>,
+    profile: EmbeddedProfile,
 ) -> Result<EmbeddedBackend> {
-    spawn_backend_thread(CliOptions {
+    anyhow::ensure!(
+        profile.is_available(&base_dir),
+        "the selected embedded profile is unavailable"
+    );
+    spawn_backend_thread(embedded_options(
+        base_dir,
+        public_dir,
+        public_asset_hashes,
+        profile,
+    ))
+}
+
+fn embedded_options(
+    base_dir: PathBuf,
+    public_dir: PathBuf,
+    public_asset_hashes: HashMap<String, [u8; 32]>,
+    profile: EmbeddedProfile,
+) -> CliOptions {
+    let legacy = profile == EmbeddedProfile::Legacy;
+    CliOptions {
         host: "127.0.0.1".to_string(),
         port: EMBEDDED_BACKEND_PORT,
         public_dir,
         public_asset_hashes: Some(public_asset_hashes),
-        state_dir: Some(base_dir.join("state")),
-        file_dir: Some(base_dir.join("files")),
+        state_dir: legacy.then(|| base_dir.join("state")),
+        file_dir: legacy.then(|| base_dir.join("files")),
+        temporary_file_root: (!legacy).then(|| base_dir.clone()),
+        history_export_dir: (!legacy).then(|| base_dir.join("exports")),
+        restore_checkpoint: profile == EmbeddedProfile::SavedSession,
         storage: StorageSettings::default(),
         diagnostics_dir: None,
         instance_label: "tauri-embedded".to_string(),
         native_bootstrap: true,
         android_app_private_profile: cfg!(target_os = "android"),
         launch_browser: false,
-    })
+        browser_executable: None,
+    }
 }
 
 pub(crate) fn spawn_backend_thread(options: CliOptions) -> Result<EmbeddedBackend> {
@@ -416,6 +465,58 @@ pub(crate) fn spawn_backend_thread(options: CliOptions) -> Result<EmbeddedBacken
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn temporary_embedded_start_leaves_legacy_and_checkpoint_files_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let public_dir = dir.join("web");
+        std::fs::create_dir_all(&public_dir).unwrap();
+        let state_dir = dir.join("state");
+        let exports = dir.join("exports");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::fs::create_dir_all(&exports).unwrap();
+        let legacy_path = state_dir.join(PERSISTED_STATE_FILE);
+        let checkpoint_path = exports.join("session-checkpoint.json");
+        std::fs::write(&legacy_path, b"legacy profile fixture").unwrap();
+        std::fs::write(&checkpoint_path, b"checkpoint fixture").unwrap();
+        assert!(EmbeddedProfile::Legacy.is_available(dir));
+        assert!(EmbeddedProfile::SavedSession.is_available(dir));
+        let options = |profile| {
+            embedded_options(
+                dir.to_path_buf(),
+                public_dir.clone(),
+                HashMap::new(),
+                profile,
+            )
+        };
+        let legacy = options(EmbeddedProfile::Legacy);
+        assert_eq!(legacy.state_dir.as_deref(), Some(state_dir.as_path()));
+        assert!(legacy.temporary_file_root.is_none());
+        let restored = options(EmbeddedProfile::SavedSession);
+        assert!(restored.restore_checkpoint);
+        assert!(restored.state_dir.is_none());
+        let temporary = options(EmbeddedProfile::Temporary);
+        assert!(!temporary.restore_checkpoint);
+        let state = crate::domain::state::AppState::new(temporary)
+            .await
+            .unwrap();
+        let scratch = state.file_dir.as_deref().unwrap().clone();
+        assert!(state.is_temporary_profile());
+        assert!(scratch.starts_with(dir));
+        assert_eq!(state.checkpoint_directory(), Some(exports.as_path()));
+        assert_eq!(
+            std::fs::read(&legacy_path).unwrap(),
+            b"legacy profile fixture"
+        );
+        assert_eq!(
+            std::fs::read(&checkpoint_path).unwrap(),
+            b"checkpoint fixture"
+        );
+        state.capsule.close().await;
+        drop(state);
+        assert!(!scratch.exists());
+    }
 
     #[test]
     fn lifecycle_phases_keep_unresolved_owner_distinct() {

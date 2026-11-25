@@ -1,5 +1,96 @@
 import { expect, test } from "@playwright/test";
 
+test("Android startup opens a profile only after a choice and can recover with a temporary session", async ({
+  page,
+}) => {
+  await page.route("http://tauri.localhost/**", async (route) => {
+    const requested = new URL(route.request().url());
+    const response = await route.fetch({
+      url: new URL(
+        `${requested.pathname}${requested.search}`,
+        "http://127.0.0.1:4174",
+      ).href,
+    });
+    await route.fulfill({ response });
+  });
+  await page.addInitScript(() => {
+    let phase = "idle";
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        invoke: (command: string, args: { mode?: string }) => {
+          if (command === "platform_info") {
+            return Promise.resolve({
+              backendPhase: phase,
+              savedSessionAvailable: true,
+              legacyProfileAvailable: true,
+              backendError:
+                phase === "failed"
+                  ? "The saved session could not be opened."
+                  : null,
+            });
+          }
+          if (command !== "start_session")
+            return Promise.reject(new Error("Unexpected startup command"));
+          phase = args.mode === "temporary" ? "starting" : "failed";
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  await page.goto("http://tauri.localhost/");
+  await expect(
+    page.getByText("Choose how to start this session."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open previous profile" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Restore saved session" }).click();
+  await expect(
+    page.getByText("The saved session could not be opened."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Start temporary session" }).click();
+  await expect(page.getByText("Starting Secure Comms…")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open previous profile" }),
+  ).toBeHidden();
+});
+
+test("first-run form stays usable when the viewport is short", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 250 });
+  await page.route("**/api/**", (route) =>
+    route.fulfill({ status: 503, json: { error: "Unavailable" } }),
+  );
+  await page.route("**/api/client/settings", (route) =>
+    route.fulfill({
+      json: {
+        settings: {
+          identityConfigured: false,
+          displayName: "",
+          peer: {
+            label: "Not paired",
+            relationshipId: "",
+            pairingId: "",
+            verified: false,
+          },
+          storage: { mode: "", gpgRecipient: "" },
+          contacts: [],
+        },
+      },
+    }),
+  );
+  await page.goto("/app.html");
+  const dialog = page.getByRole("dialog", { name: "Set your display name" });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole("textbox", { name: "Your name" }).fill("Casey");
+  const continueButton = dialog.getByRole("button", { name: "Continue" });
+  await continueButton.scrollIntoViewIfNeeded();
+  await expect(continueButton).toBeInViewport({ ratio: 1 });
+  await expect(continueButton).toBeEnabled();
+});
+
 test("real app remains interactive when its local service is unavailable", async ({
   page,
 }) => {
@@ -137,6 +228,242 @@ test("real app loads settings and preserves reactive appearance changes after re
     .click();
   await page.screenshot({ path: test.info().outputPath("settings.png") });
   expect(errors).toEqual([]);
+});
+
+test("history pressure offers a dismissible save action on a narrow screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const checkpointWrites: string[] = [];
+  let endRequests = 0;
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/client/session/end") {
+      expect(route.request().method()).toBe("POST");
+      endRequests += 1;
+      return route.fulfill({ status: 204 });
+    }
+    const responses: Record<string, unknown> = {
+      "/api/client/settings": {
+        settings: {
+          displayName: "Local user",
+          identityConfigured: true,
+          peer: {
+            label: "Contact",
+            relationshipId: "contact",
+            pairingId: "pair",
+            verified: true,
+          },
+          storage: { mode: "", gpgRecipient: "" },
+          contacts: [],
+        },
+        protocol: { file: { chunkBytes: 524288, batchChunks: 2 } },
+      },
+      "/api/client/messages": {
+        pairingId: "pair",
+        messages: [
+          {
+            messageId: "recent",
+            direction: "received",
+            fromDisplayName: "Contact",
+            receivedAt: "2026-11-24T12:00:00Z",
+            payload: { kind: "chat", body: "Recent message" },
+          },
+        ],
+        history: {
+          nearLimit: true,
+          trimmed: true,
+          oldestMessageId: "recent",
+          canSaveCheckpoint: true,
+        },
+      },
+      "/api/client/media-state": { callState: "idle" },
+      "/api/files/resume": { resumes: [], outgoingResumes: [] },
+      "/api/client/session/checkpoint": {
+        available: true,
+        replacementRevision: "",
+        checkpoint: null,
+      },
+    };
+    if (
+      path === "/api/client/session/checkpoint" &&
+      route.request().method() === "POST"
+    )
+      checkpointWrites.push(route.request().postData() || "");
+    return route.fulfill({
+      status: path in responses ? 200 : 503,
+      contentType: "application/json",
+      body: JSON.stringify(responses[path] ?? { error: "Unavailable" }),
+    });
+  });
+  await page.goto("/app.html");
+  const warning = page.getByRole("region", { name: "Conversation history" });
+  await expect(
+    warning.getByRole("button", { name: "Save history" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Earlier messages were cleared from this conversation."),
+  ).toBeVisible();
+  await warning.getByRole("button", { name: "Dismiss" }).click();
+  await expect(warning).toHaveCount(0);
+  expect(checkpointWrites).toEqual([]);
+  await page.getByRole("button", { name: "Save history" }).click();
+  await expect
+    .poll(() => checkpointWrites)
+    .toEqual([
+      JSON.stringify({
+        history: "active",
+        pairingId: "pair",
+        expectedRevision: "",
+      }),
+    ]);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByText("Saved session", { exact: true }).click();
+  await page.getByRole("button", { name: "End session", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "Confirm action" });
+  await confirmation
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  expect(endRequests).toBe(0);
+  await page.getByRole("button", { name: "End session", exact: true }).click();
+  await confirmation
+    .getByRole("button", { name: "Confirm", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Session ended" }),
+  ).toBeVisible();
+  expect(endRequests).toBe(1);
+  await expect(page.getByText("Recent message")).toHaveCount(0);
+});
+
+test("selects a destination before approval and writes only the completed file", async ({
+  page,
+}) => {
+  const id = "file_consent_destination";
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", {
+      configurable: true,
+      value: async () =>
+        new Promise((resolve) => {
+          document.documentElement.dataset.saved = "";
+          document.documentElement.dataset.picker = "open";
+          window.addEventListener(
+            "select-destination",
+            () => {
+              resolve({
+                createWritable: () =>
+                  Promise.resolve({
+                    write: (bytes: Uint8Array) => {
+                      document.documentElement.dataset.saved +=
+                        new TextDecoder().decode(bytes);
+                      return Promise.resolve();
+                    },
+                    close: () => {
+                      document.documentElement.dataset.committed = "true";
+                      return Promise.resolve();
+                    },
+                    abort: () => Promise.resolve(),
+                  }),
+              });
+            },
+            { once: true },
+          );
+        }),
+    });
+  });
+  let approved = 0;
+  let downloads = 0;
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/client/files/receive-decision") {
+      expect(route.request().postData()).toContain(
+        '"choice":"selectedDestination"',
+      );
+      approved += 1;
+      return route.fulfill({ json: { status: "accepted" } });
+    }
+    if (path === `/api/files/download/${id}`) {
+      expect(approved).toBe(1);
+      downloads += 1;
+      return route.fulfill({ body: "abc" });
+    }
+    const responses: Record<string, unknown> = {
+      "/api/client/settings": {
+        settings: {
+          displayName: "Local user",
+          identityConfigured: true,
+          peer: {
+            label: "Contact",
+            pairingId: "pair",
+            relationshipId: "peer",
+            verified: true,
+          },
+          storage: { mode: "", gpgRecipient: "" },
+          contacts: [],
+        },
+        protocol: { file: { chunkBytes: 524288, batchChunks: 2 } },
+      },
+      "/api/client/messages": {
+        pairingId: "pair",
+        messages: [
+          {
+            messageId: "file-offer",
+            direction: "received",
+            fromDisplayName: "Contact",
+            receivedAt: "2026-11-24T12:00:00Z",
+            payload: {
+              kind: "file_offer",
+              transferId: id,
+              fileName: "report.txt",
+              mimeType: "text/plain",
+              size: 3,
+              totalChunks: 1,
+              contentSha256: "a".repeat(64),
+              receiveConsent: approved ? "accepted" : "pending",
+            },
+          },
+        ],
+        history: {
+          nearLimit: false,
+          trimmed: false,
+          oldestMessageId: null,
+          canSaveCheckpoint: true,
+        },
+      },
+      "/api/client/media-state": { callState: "idle" },
+      "/api/files/resume": {
+        resumes: approved
+          ? [
+              {
+                transferId: id,
+                fileName: "report.txt",
+                mimeType: "text/plain",
+                receivedChunks: 1,
+                totalChunks: 1,
+                complete: true,
+              },
+            ]
+          : [],
+        outgoingResumes: [],
+      },
+    };
+    return route.fulfill({
+      status: path in responses ? 200 : 503,
+      json: responses[path] ?? { error: "Unavailable" },
+    });
+  });
+  await page.goto("/app.html");
+  const root = page.locator("html");
+  await page.getByRole("button", { name: "Save to a file…" }).click();
+  await expect(root).toHaveAttribute("data-picker", "open");
+  expect(approved).toBe(0);
+  expect(downloads).toBe(0);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("select-destination")),
+  );
+  await expect(root).toHaveAttribute("data-committed", "true");
+  await expect(root).toHaveAttribute("data-saved", "abc");
+  expect(downloads).toBe(1);
 });
 
 test("real app opens panels while loading and reports a stalled service", async ({

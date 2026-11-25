@@ -1,6 +1,9 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
-use secure_comms_backend::EmbeddedBackendController;
+use secure_comms_backend::{EmbeddedBackendController, EmbeddedBackendPhase, EmbeddedProfile};
 use serde::Serialize;
 
 pub(crate) mod navigation;
@@ -23,6 +26,8 @@ pub struct PlatformInfo {
     backend_phase: &'static str,
     backend_base_url: Option<String>,
     backend_error: Option<String>,
+    saved_session_available: bool,
+    legacy_profile_available: bool,
 }
 
 pub struct BackendState {
@@ -40,16 +45,32 @@ impl BackendState {
 }
 
 #[tauri::command]
-pub fn platform_info(backend: tauri::State<'_, Arc<Mutex<BackendState>>>) -> PlatformInfo {
+pub fn platform_info<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    backend: tauri::State<'_, Arc<Mutex<BackendState>>>,
+) -> PlatformInfo {
     match backend.lock() {
         Ok(state) => {
             let snapshot = state.controller.status();
+            let root = super::resolve_app_data_dir(&app).ok();
+            let can_choose = matches!(
+                snapshot.phase,
+                EmbeddedBackendPhase::Idle | EmbeddedBackendPhase::Failed
+            );
             PlatformInfo {
                 os: PLATFORM_OS,
                 family: PLATFORM_FAMILY,
                 backend_phase: snapshot.phase.as_str(),
                 backend_base_url: snapshot.info.map(|info| info.base_url),
                 backend_error: public_backend_error(snapshot.error),
+                saved_session_available: can_choose
+                    && root
+                        .as_deref()
+                        .is_some_and(|path| EmbeddedProfile::SavedSession.is_available(path)),
+                legacy_profile_available: can_choose
+                    && root
+                        .as_deref()
+                        .is_some_and(|path| EmbeddedProfile::Legacy.is_available(path)),
             }
         }
         Err(_) => PlatformInfo {
@@ -58,8 +79,54 @@ pub fn platform_info(backend: tauri::State<'_, Arc<Mutex<BackendState>>>) -> Pla
             backend_phase: "failed",
             backend_base_url: None,
             backend_error: Some("embedded backend state is unavailable".to_string()),
+            saved_session_available: false,
+            legacy_profile_available: false,
         },
     }
+}
+
+pub(super) fn has_saved_profiles(root: &Path) -> bool {
+    EmbeddedProfile::SavedSession.is_available(root) || EmbeddedProfile::Legacy.is_available(root)
+}
+
+#[tauri::command]
+pub async fn start_session<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::webview::Webview<R>,
+    backend: tauri::State<'_, Arc<Mutex<BackendState>>>,
+    mode: String,
+) -> Result<(), String> {
+    if webview.label() != "main"
+        || !webview
+            .url()
+            .is_ok_and(|url| navigation::is_bundled_origin(&url))
+    {
+        return Err("Session selection is available at app startup.".into());
+    }
+    let profile = match mode.as_str() {
+        "temporary" => EmbeddedProfile::Temporary,
+        "savedSession" => EmbeddedProfile::SavedSession,
+        "legacy" => EmbeddedProfile::Legacy,
+        _ => return Err("Unknown session choice.".into()),
+    };
+    let controller = backend
+        .lock()
+        .map_err(|_| "The app session is unavailable.")?
+        .controller
+        .clone();
+    if !matches!(
+        controller.status().phase,
+        EmbeddedBackendPhase::Idle | EmbeddedBackendPhase::Failed
+    ) {
+        return Err("A session is already starting or running.".into());
+    }
+    let root =
+        super::resolve_app_data_dir(&app).map_err(|_| "The app data directory is unavailable.")?;
+    if !profile.is_available(&root) {
+        return Err("The selected saved session is unavailable.".into());
+    }
+    super::start_embedded_backend_supervisor(&app, controller, profile);
+    Ok(())
 }
 
 fn public_backend_error(error: Option<String>) -> Option<String> {

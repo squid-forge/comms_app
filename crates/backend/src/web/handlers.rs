@@ -3,6 +3,7 @@
 pub(crate) struct MessagesResponse {
     pairing_id: String,
     messages: Vec<PeerMessageEntry>,
+    history: crate::domain::history_window::HistoryWindow,
 }
 
 pub(crate) async fn client_messages(
@@ -10,7 +11,7 @@ pub(crate) async fn client_messages(
     Extension(_session): Extension<SessionRecord>,
 ) -> Result<Json<MessagesResponse>, AppError> {
     let inner = state.read_inner();
-    let messages = inner
+    let mut messages: Vec<_> = inner
         .settings
         .peer
         .pairing_id
@@ -26,9 +27,21 @@ pub(crate) async fn client_messages(
                 .filter(is_conversation_message)
                 .collect()
         });
+    for message in &mut messages {
+        crate::transport::file_consent::annotate_incoming_offer(
+            &state,
+            &inner.receive_cache_generation,
+            message,
+        )?;
+    }
     Ok(Json(MessagesResponse {
         pairing_id: inner.settings.peer.pairing_id.clone(),
         messages,
+        history: crate::domain::history_window::window(
+            &inner,
+            &inner.settings.peer.pairing_id,
+            state.checkpoint_directory().is_some(),
+        ),
     }))
 }
 
@@ -97,6 +110,7 @@ pub(super) fn claim_outbound_batch(
                 "a file batch is already being staged for this transfer",
             ));
         }
+        require_outbound_consent(transfer)?;
         if transfer.paused_locally {
             return Err(AppError::bad_request(
                 "file transfer is paused by the sender",
@@ -135,6 +149,7 @@ pub(super) fn validate_staging_scope(
         first,
         chunk_sizes,
     )?;
+    require_outbound_consent(transfer)?;
     if transfer.paused_locally {
         return Err(AppError::bad_request(
             "file transfer is paused by the sender",
@@ -169,6 +184,12 @@ pub(crate) async fn client_file_transfer_deliver(
     Extension(session): Extension<SessionRecord>,
     Json(input): Json<FileTransferDeliverInput>,
 ) -> Result<Json<FileDeliveryResponse>, AppError> {
+    let status = check_outbound_consent(&state, &session, &input.transfer_id).await?;
+    if status != FileConsentStatus::Accepted {
+        return Err(AppError::bad_request(
+            "the recipient has not approved this file",
+        ));
+    }
     let cache = state.read_inner().receive_cache_context();
     let (spool, batch) = applets::file_transfer::outbound_spool_batch(
         state.file_dir.as_ref().map(|path| path.as_path()),
@@ -215,7 +236,7 @@ async fn deliver_outbound_batch(
         "client file chunk batch send requested"
     );
     let mut batch_lease = OutboundBatchLease::new(state.clone(), first.transfer_id.clone());
-    let (pairing_id, should_send_offer, cache, client_transfer_id) = {
+    let (pairing_id, cache) = {
         let mut inner = state.write_inner();
         prune_outbound_file_transfers(&mut inner, OffsetDateTime::now_utc().unix_timestamp());
         let current_pairing_id = inner
@@ -261,108 +282,13 @@ async fn deliver_outbound_batch(
         } else {
             transfer.caption = Some(first.caption.clone());
         }
-        if !transfer.offer_sent && !input.chunks().iter().any(|chunk| chunk.index == 0) {
-            return Err(AppError::bad_request(
-                "the first file batch must include chunk zero",
-            ));
-        }
+        require_outbound_consent(transfer)?;
         transfer.last_activity_at_unix = OffsetDateTime::now_utc().unix_timestamp();
         batch_lease.arm();
         transfer.batch_in_flight = true;
-        let (pairing_id, should_send_offer, client_transfer_id) = (
-            transfer.pairing_id.clone(),
-            !transfer.offer_sent,
-            transfer.client_transfer_id.clone(),
-        );
-        let cache = inner.receive_cache_context();
-        (pairing_id, should_send_offer, cache, client_transfer_id)
+        let pairing_id = transfer.pairing_id.clone();
+        (pairing_id, inner.receive_cache_context())
     };
-
-    let mut offer_message = None;
-    if should_send_offer {
-        let offer_payload = applets::file_transfer::offer_payload(
-            &first,
-            (!client_transfer_id.is_empty()).then_some(client_transfer_id.as_str()),
-        );
-        let _ = send_payload_to_expected_peer(&state, offer_payload.clone(), &pairing_id).await?;
-        {
-            let _spool_guard = state.outbound_file_lock.lock().await;
-            applets::file_transfer::mark_outbound_acknowledged(
-                state.file_dir.as_ref().map(|path| path.as_path()),
-                &cache,
-                &first.transfer_id,
-                &[],
-                true,
-                None,
-            )
-            .await
-            .map_err(map_file_transfer_error)?;
-        }
-        let _mutation_guard = state.persistent_mutation_lock.lock().await;
-        let (candidate, entry) = {
-            let inner = state.read_inner();
-            let (from_peer_id, from_display_name) = (
-                inner.client_identity.client_id.clone(),
-                inner.client_identity.display_name.clone(),
-            );
-            let mut candidate = inner.clone();
-            let transfer = candidate
-                .outbound_file_transfers
-                .get_mut(&first.transfer_id)
-                .ok_or_else(|| {
-                    AppError::bad_request("active peer changed during the file transfer")
-                })?;
-            if transfer.pairing_id != pairing_id {
-                return Err(AppError::bad_request(
-                    "active peer changed during the file transfer",
-                ));
-            }
-            transfer.offer_sent = true;
-            let mut history_payload = offer_payload;
-            history_payload["complete"] = json!(false);
-            history_payload["receivedChunks"] = json!(0);
-            history_payload["size"] = json!(transfer.size);
-            let entry = PeerMessageEntry {
-                message_id: format!("file-offer-{}", first.transfer_id),
-                direction: "sent".to_string(),
-                received_at: format_time(OffsetDateTime::now_utc()),
-                pairing_id: pairing_id.clone(),
-                from_peer_id,
-                from_display_name,
-                payload: history_payload,
-            };
-            push_peer_message_locked(&mut candidate, entry.clone());
-            (candidate, entry)
-        };
-        if let Err(error) = persist_before_commit(state.persist_snapshot(&candidate), || {
-            let messages = candidate
-                .peer_messages
-                .get(&pairing_id)
-                .cloned()
-                .unwrap_or_default();
-            let mut inner = state.write_inner();
-            if let Some(transfer) = inner.outbound_file_transfers.get_mut(&first.transfer_id) {
-                transfer.offer_sent = true;
-            }
-            inner.peer_messages.insert(pairing_id.clone(), messages);
-        })
-        .await
-        {
-            warn!(error = %error, transfer_id = %first.transfer_id, "peer accepted file offer but local history persistence failed");
-            return Err(AppError::internal(
-                "the peer accepted the file offer, but local history could not be written; retry delivery",
-            ));
-        }
-        state.broadcast(WsEvent {
-            event_type: "peer_message".to_string(),
-            direction: None,
-            pairing_id: Some(pairing_id.clone()),
-            settings: None,
-            message: Some(entry.clone()),
-            transfer: None,
-        });
-        offer_message = Some(entry);
-    }
 
     let delivery = send_payload_to_expected_peer(
         &state,
@@ -453,9 +379,6 @@ async fn deliver_outbound_batch(
                 transfer: None,
             });
         }
-        offer_message = Some(message);
-    }
-    if let Some(message) = offer_message {
         response.message = Some(message);
     }
     if peer_acknowledgement.complete {
@@ -488,7 +411,7 @@ pub(super) struct OutboundBatchLease {
 }
 
 impl OutboundBatchLease {
-    fn new(state: AppState, transfer_id: String) -> Self {
+    pub(super) fn new(state: AppState, transfer_id: String) -> Self {
         Self {
             state,
             transfer_id,
@@ -496,7 +419,7 @@ impl OutboundBatchLease {
         }
     }
 
-    fn arm(&mut self) {
+    pub(super) fn arm(&mut self) {
         self.armed = true;
     }
 }
@@ -521,6 +444,9 @@ pub(super) fn clear_receive_cache(
     state: &AppState,
     usage: &mut ReceiveCacheUsage,
 ) -> Result<(), AppError> {
+    if let Ok(mut memory) = state.memory_receives.lock() {
+        memory.clear();
+    }
     if let Some(file_dir) = state.file_dir.as_ref() {
         applets::file_transfer::clear_receive_cache(file_dir.as_path())
             .map_err(|error| AppError::internal(error.to_string()))?;
@@ -632,18 +558,18 @@ mod file_allocation_tests;
 use anyhow::Result;
 use axum::{Extension, Json, extract::State};
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::json;
 use time::OffsetDateTime;
 use tracing::{debug, warn};
 
 use crate::applets;
 use crate::applets::file_transfer::{FileChunkBatchInput, ReceiveCacheUsage, ValidatedChunkBatch};
-use crate::domain::durable_commit::persist_before_commit;
 use crate::domain::state::*;
 use crate::domain::storage::*;
 use crate::server::boot::*;
-use crate::support::util::*;
+use crate::transport::file_consent::FileConsentStatus;
 use crate::transport::peer::*;
-use crate::transport::settings_protocol::*;
+use crate::web::outbound_consent::{check_outbound_consent, require_outbound_consent};
 use crate::web::outbound_files::prune_outbound_file_transfers;
 use crate::web::responses::*;

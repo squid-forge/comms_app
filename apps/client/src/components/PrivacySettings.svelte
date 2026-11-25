@@ -56,8 +56,9 @@
         ? "Clearing data…"
         : "Clear data on this device"}
     </button>
-    <small>Keeps the contact, identity verification, and current session.</small
-    >
+    <small>
+      Keeps the contact, identity verification, and current session.
+    </small>
     <button
       class="danger-button icon-label"
       disabled={!canClearBoth || Boolean(clearBusy) || unpairBusy}

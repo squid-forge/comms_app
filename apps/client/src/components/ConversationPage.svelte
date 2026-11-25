@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import "./ConversationPage.css";
   import "./ConversationNotifications.css";
   import CallPanel from "./CallPanel.svelte";
@@ -7,6 +7,7 @@
   import ConversationHeader from "./ConversationHeader.svelte";
   import ContactsSidebar from "./ContactsSidebar.svelte";
   import FirstRunDialog from "./FirstRunDialog.svelte";
+  import type { FileReceiveDecision } from "../lib/fileConsent";
   import Icon from "./Icon.svelte";
   import MessageBubble from "./MessageBubble.svelte";
   import SettingsSidebar from "./SettingsSidebar.svelte";
@@ -23,10 +24,8 @@
     createConversationScrollSnapshot,
     isNearConversationBottom,
     newReceivedMessageCount,
-    readConversationScrollSnapshot,
     restoredConversationScrollTop,
     shouldFollowConversationTail,
-    writeConversationScrollSnapshot,
     type ConversationScrollSnapshot,
   } from "../lib/conversationScroll";
   import {
@@ -57,6 +56,8 @@
   export let mediaState: MediaView = { callState: "idle" };
   export let capabilities: Partial<CaptureCapabilities> = {};
   export let storageConfigured = false;
+  export let canChooseDestination = false;
+  export let historyTrimmed = false;
   export let messages: Message[] = [];
   export let messagesReady = false;
   export let fileTransferPresentation: FileTransferPresentation = {
@@ -113,6 +114,8 @@
   export let onclearlocalchat: () => void | Promise<unknown> = () => {};
   export let onclearbothchat: () => void | Promise<unknown> = () => {};
   export let onclearkeys: () => void | Promise<unknown> = () => {};
+  export let onendsession: (() => Promise<void>) | undefined = undefined;
+  export let endingSession = false;
   export let onsaveconversation: () => void | Promise<unknown> = () => {};
   export let onstartcall: () => void | Promise<unknown> = () => {};
   export let onready: (
@@ -134,6 +137,8 @@
   export let onopenpermissions: () => void | Promise<unknown> = () => {};
   export let onretry: () => void | Promise<unknown> = () => {};
   export let onview: (transfer: Transfer) => void = () => {};
+  export let onreceivefile:
+    ((decision: FileReceiveDecision) => void | Promise<unknown>) | null = null;
   export let oncopy: (
     value: string,
     message?: string,
@@ -170,11 +175,11 @@
   let incomingCallAction = "";
   let ongoingCallAction = "";
   let activeScrollScope = "";
+  const scrollPositions = new Map<string, ConversationScrollSnapshot>();
   let storedScroll: ConversationScrollSnapshot | null = null;
   let scrollRestorePending = false;
   let renderedMessageIds = new Set<string>();
   let scrollRenderSequence = 0;
-  let scrollSaveTimer = 0;
   let atLatestMessage = true;
   let showJumpToLatest = false;
   let newMessagesBelow = 0;
@@ -218,23 +223,6 @@
       clientHeight: messagesElement?.clientHeight || 0,
     };
   }
-
-  function persistScrollPosition(scope = activeScrollScope) {
-    if (!scope || !messagesElement || scrollRestorePending) return;
-    writeConversationScrollSnapshot(
-      localStorage,
-      createConversationScrollSnapshot(scope, scrollMetrics()),
-    );
-  }
-
-  function scheduleScrollPositionSave() {
-    if (scrollSaveTimer || scrollRestorePending) return;
-    scrollSaveTimer = window.setTimeout(() => {
-      scrollSaveTimer = 0;
-      persistScrollPosition();
-    }, 120);
-  }
-
   function refreshScrollControls() {
     if (!messagesElement) return;
     atLatestMessage = isNearConversationBottom(scrollMetrics());
@@ -243,7 +231,6 @@
       !atLatestMessage;
     if (atLatestMessage) newMessagesBelow = 0;
   }
-
   function setScrollTop(top: number, smooth = false) {
     if (!messagesElement) return;
     const boundedTop = Math.max(
@@ -260,28 +247,29 @@
     }
     handleMessagesScroll();
   }
-
   function jumpToLatest() {
     newMessagesBelow = 0;
     setScrollTop(messagesElement?.scrollHeight || 0, true);
   }
-
   function handleMessagesScroll() {
     refreshScrollControls();
-    scheduleScrollPositionSave();
   }
 
   function activateScrollScope(scope: string) {
     if (scope === activeScrollScope) return false;
-    if (scrollSaveTimer) {
-      clearTimeout(scrollSaveTimer);
-      scrollSaveTimer = 0;
+    if (activeScrollScope && messagesElement && !scrollRestorePending) {
+      scrollPositions.delete(activeScrollScope);
+      scrollPositions.set(
+        activeScrollScope,
+        createConversationScrollSnapshot(scrollMetrics()),
+      );
+      if (scrollPositions.size > 64) {
+        const oldest = scrollPositions.keys().next().value;
+        if (oldest !== undefined) scrollPositions.delete(oldest);
+      }
     }
-    persistScrollPosition(activeScrollScope);
     activeScrollScope = scope;
-    storedScroll = scope
-      ? readConversationScrollSnapshot(localStorage, scope)
-      : null;
+    storedScroll = scrollPositions.get(scope) ?? null;
     scrollRestorePending = Boolean(scope);
     renderedMessageIds = new Set();
     newMessagesBelow = 0;
@@ -350,7 +338,6 @@
         newMessagesBelow + newReceivedMessageCount(addedMessages),
       );
       refreshScrollControls();
-      scheduleScrollPositionSave();
     });
   }
 
@@ -395,6 +382,11 @@
   }
 
   onMount(() => {
+    try {
+      localStorage.removeItem("secure-comms-conversation-scroll-v1");
+    } catch {
+      // The browser can disable local storage.
+    }
     const media = window.matchMedia(DRAWER_VIEWPORT_QUERY);
     const sync = () => (drawerViewport = media.matches);
     sync();
@@ -413,11 +405,6 @@
       media.removeEventListener("change", sync);
       resizeObserver?.disconnect();
     };
-  });
-
-  onDestroy(() => {
-    if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
-    persistScrollPosition();
   });
 </script>
 
@@ -486,11 +473,9 @@
                 ? "Identity verification"
                 : "Contact pairing setup"}
             >
-              <span class="pairing-notification-icon" aria-hidden="true"
-                ><Icon
-                  name={pairingSetupStep === 2 ? "shield" : "user-plus"}
-                /></span
-              >
+              <span class="pairing-notification-icon" aria-hidden="true">
+                <Icon name={pairingSetupStep === 2 ? "shield" : "user-plus"} />
+              </span>
               <div class="conversation-notification__copy">
                 <strong>
                   {pairingSetupStep === 2
@@ -511,13 +496,15 @@
                     oncopy(
                       pairingSetupHandshake,
                       "Pairing link copied. Clear your clipboard after sharing.",
-                    )}><Icon name="copy" />Copy my link</button
+                    )}
                 >
-                <button class="primary icon-label" onclick={onresumepairing}
-                  ><Icon name="user-plus" />{pairingSetupStep === 2
+                  <Icon name="copy" />Copy my link
+                </button>
+                <button class="primary icon-label" onclick={onresumepairing}>
+                  <Icon name="user-plus" />{pairingSetupStep === 2
                     ? "Verify identity"
-                    : "Continue pairing"}</button
-                >
+                    : "Continue pairing"}
+                </button>
               </div>
             </section>
           {/if}
@@ -538,18 +525,20 @@
                   class="primary icon-label"
                   disabled={Boolean(incomingCallAction)}
                   onclick={() => actOnIncomingCall("accept", onaccept)}
-                  ><Icon name="monitor" />{incomingCallAction === "accept"
-                    ? "Accepting…"
-                    : "Accept"}</button
                 >
+                  <Icon name="monitor" />{incomingCallAction === "accept"
+                    ? "Accepting…"
+                    : "Accept"}
+                </button>
                 <button
                   class="icon-label"
                   disabled={Boolean(incomingCallAction)}
                   onclick={() => actOnIncomingCall("reject", onreject)}
-                  ><Icon name="close" />{incomingCallAction === "reject"
-                    ? "Declining…"
-                    : "Reject"}</button
                 >
+                  <Icon name="close" />{incomingCallAction === "reject"
+                    ? "Declining…"
+                    : "Reject"}
+                </button>
               </div>
             </section>
           {:else if callLive}
@@ -572,18 +561,20 @@
                   aria-pressed={callPanelOpen}
                   disabled={Boolean(ongoingCallAction)}
                   onclick={() => (callPanelOpen = !callPanelOpen)}
-                  ><Icon name="monitor" />{callPanelOpen
-                    ? "Hide stream panel"
-                    : "Show stream panel"}</button
                 >
+                  <Icon name="monitor" />{callPanelOpen
+                    ? "Hide stream panel"
+                    : "Show stream panel"}
+                </button>
                 <button
                   class="danger-button icon-label"
                   disabled={Boolean(ongoingCallAction)}
                   onclick={() => actOnOngoingCall("hangup", onhangup)}
-                  ><Icon name="close" />{ongoingCallAction === "hangup"
-                    ? "Ending…"
-                    : "End presentation"}</button
                 >
+                  <Icon name="close" />{ongoingCallAction === "hangup"
+                    ? "Ending…"
+                    : "End presentation"}
+                </button>
               </div>
             </section>
           {/if}
@@ -614,30 +605,32 @@
           aria-relevant="additions"
           onscroll={handleMessagesScroll}
         >
+          {#if historyTrimmed && contextAvailable}
+            <p class="empty">
+              Earlier messages were cleared from this conversation.
+            </p>
+          {/if}
           {#if localServiceState === "starting"}
             <p class="empty">Loading conversation…</p>
           {:else if !contextAvailable}
             <div class="empty-state">
-              <span class="empty-state-icon" aria-hidden="true"
-                ><Icon name="refresh" size={24} /></span
-              >
+              <span class="empty-state-icon" aria-hidden="true">
+                <Icon name="refresh" size={24} />
+              </span>
               <strong>Conversation unavailable</strong>
               <span>Reconnect to the local service to load messages.</span>
-              <button class="icon-label" onclick={onretry}
-                ><Icon name="refresh" />Retry connection</button
-              >
+              <button class="icon-label" onclick={onretry}>
+                <Icon name="refresh" />Retry connection
+              </button>
             </div>
           {:else if messages.length === 0 && fileTransferPresentation.unlinked.length === 0}
             <div class="empty-state">
-              <span class="empty-state-icon" aria-hidden="true"
-                ><Icon
-                  name={pairingId ? "message" : "user-plus"}
-                  size={24}
-                /></span
-              >
-              <strong
-                >{pairingId ? "No messages yet" : "Choose a contact"}</strong
-              >
+              <span class="empty-state-icon" aria-hidden="true">
+                <Icon name={pairingId ? "message" : "user-plus"} size={24} />
+              </span>
+              <strong>
+                {pairingId ? "No messages yet" : "Choose a contact"}
+              </strong>
               <span>
                 {pairingId
                   ? "Write a message or attach a file to begin."
@@ -645,15 +638,17 @@
               </span>
               {#if !pairingId}
                 <div class="empty-state-actions">
-                  <button class="primary icon-label" onclick={onaddcontact}
-                    ><Icon name="user-plus" />Add contact</button
-                  >
+                  <button class="primary icon-label" onclick={onaddcontact}>
+                    <Icon name="user-plus" />Add contact
+                  </button>
                   <button
                     class="icon-label"
                     onclick={() => {
                       if (!contactsOpen) ontogglecontacts();
-                    }}><Icon name="user" />View contacts</button
+                    }}
                   >
+                    <Icon name="user" />View contacts
+                  </button>
                 </div>
               {/if}
             </div>
@@ -673,8 +668,9 @@
                 transfer={fileTransferPresentation.byMessageId.get(
                   message.messageId,
                 ) || null}
-                timestamp={message.receivedAt}
                 {onview}
+                onreceive={onreceivefile}
+                {canChooseDestination}
                 {oncopy}
                 canPeerActions={peerActionsReady}
                 onsave={onsavefile}
@@ -727,9 +723,9 @@
             onclick={jumpToLatest}
           >
             <Icon name="chevron-down" />
-            {#if newMessagesBelow > 0}<span aria-hidden="true"
-                >{newMessagesBelow}</span
-              >{/if}
+            {#if newMessagesBelow > 0}<span aria-hidden="true">
+                {newMessagesBelow}
+              </span>{/if}
           </button>
         {/if}
       </section>
@@ -782,6 +778,8 @@
         {onclearlocalchat}
         {onclearbothchat}
         {onclearkeys}
+        {onendsession}
+        {endingSession}
         {infrastructureMetrics}
         onclear={onclearlogs}
         {oncopylogs}

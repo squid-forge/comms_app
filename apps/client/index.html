@@ -13,6 +13,15 @@
       <p id="bootstrapStatus" role="status" aria-live="polite">
         Starting Secure Comms…
       </p>
+      <div id="bootstrapProfiles" class="boot-profiles" hidden>
+        <button id="bootstrapTemporary">Start temporary session</button>
+        <button id="bootstrapSaved" class="secondary" hidden>
+          Restore saved session
+        </button>
+        <button id="bootstrapLegacy" class="secondary" hidden>
+          Open previous profile
+        </button>
+      </div>
       <button id="bootstrapRetry" hidden>Retry startup</button>
       <pre id="bootstrapDetail" class="boot-detail" hidden></pre>
     </main>

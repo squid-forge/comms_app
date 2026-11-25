@@ -374,9 +374,9 @@ function Start-CommsApp {
     [ValidateSet(1, 2)]
     [int]$InstanceCount = 1
   )
-  Write-Host "Preparing Comms App. Setup is automatic and safe to rerun."
+  Write-Host "Preparing Secure Comms..."
   Install-ProjectTools -ForLaunch
-  Write-Host "Starting $InstanceCount localhost/browser Comms App instance(s)..."
+  Write-Host "Starting Secure Comms..."
   Start-CommsDesktop $InstanceCount
 }
 
@@ -646,14 +646,14 @@ Keep this terminal open while using the app. Press Ctrl+C to stop it.
 
 function Show-AdvancedHelp {
   Write-Host @"
-Comms App Windows runner
+Secure Comms Windows runner
 
 Usage:
   .\run.ps1                     Set up, build, and launch the desktop app
   .\run.ps1 two                 Launch two isolated localhost/browser peers
 
 Additional options:
-  .\run.ps1 setup              Prepare this computer for Comms App
+  .\run.ps1 setup              Prepare this computer for Secure Comms
   .\run.ps1 doctor             Check Windows build prerequisites without setup
   .\run.ps1 android-apk [--target aarch64|armv7|i686|x86_64]
                                 Build and verify an Android debug APK

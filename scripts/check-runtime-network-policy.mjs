@@ -99,7 +99,11 @@ const runtimeCspLiteral = runtime.match(
   /format!\(\s*"([^"]*connect-src[^"]*)"/su,
 )?.[1];
 const runtimeCsp = parseCsp(runtimeCspLiteral?.replaceAll("\\\n", " ") ?? "");
-const tauriAppCommands = ["platform_info", "issue_bootstrap"];
+const tauriRemoteCommands = ["platform_info", "issue_bootstrap"];
+const tauriRemotePermissions = new Set(
+  tauriRemoteCommands.map((command) => `allow-${command.replaceAll("_", "-")}`),
+);
+const tauriAppCommands = [...tauriRemoteCommands, "start_session"];
 const tauriAppPermissions = new Set(
   tauriAppCommands.map((command) => `allow-${command.replaceAll("_", "-")}`),
 );
@@ -268,9 +272,7 @@ const assertions = [
           capability.windows[0] === "main" &&
           capability.remote?.urls?.length === 1 &&
           capability.remote.urls[0] === "http://127.0.0.1:*" &&
-          capability.permissions?.every((permission) =>
-            tauriAppPermissions.has(permission),
-          ),
+          sameSet(new Set(capability.permissions), tauriRemotePermissions),
       ),
     "remote Android Tauri IPC must stay limited to the main window, literal embedded-loopback origins, and allowlisted lifecycle commands",
   ],
@@ -318,10 +320,16 @@ const assertions = [
   ],
   [
     backendConfig.includes("launch_browser") &&
-      runtime.includes("browser::open_default_browser") &&
-      browserLauncher.includes(
-        "Command::new(program).args(&arguments).status()",
+      runtime.includes("browser::open_browser") &&
+      backendConfig.includes("path.is_absolute() && path.is_file()") &&
+      backendConfig.includes('extension.eq_ignore_ascii_case("exe")') &&
+      /Command::new\(system_launcher\(program\)\?\)\s*\.args\(&arguments\)\s*\.status\(\)/u.test(
+        browserLauncher,
       ) &&
+      /Command::new\(executable\)\s*\.arg\(url\)\s*\.status\(\)/u.test(
+        browserLauncher,
+      ) &&
+      browserLauncher.includes('root.join("System32").join(program)') &&
       !browserLauncher.includes("sh -c") &&
       !browserLauncher.includes("cmd /c") &&
       browserLauncher.includes("valid_browser_bootstrap_url(url)"),

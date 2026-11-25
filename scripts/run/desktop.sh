@@ -183,7 +183,7 @@ launch_desktop_browser_instances() {
   if [[ "$instance_count" == 1 ]]; then
     local data_default
     data_default="$(prepare_desktop_profile_dir desktop-default)"
-    echo "Opening Comms App in the default browser. Press Ctrl+C here to stop it."
+    echo "Opening Secure Comms in the default browser. Press Ctrl+C here to stop it."
     run_desktop_backend "$binary" desktop-default "$data_default"
     return
   fi

@@ -10,7 +10,11 @@ interface TauriPlatformInfo {
     "idle" | "starting" | "running" | "stopping" | "failed" | "unresolved";
   backendBaseUrl?: string;
   backendError?: string;
+  savedSessionAvailable?: boolean;
+  legacyProfileAvailable?: boolean;
 }
+
+export type AndroidSessionChoice = "temporary" | "savedSession" | "legacy";
 
 interface AndroidStorageDirectory {
   configured: boolean;
@@ -58,6 +62,12 @@ export async function tauriIssueBootstrap() {
   return invoke<string>("issue_bootstrap");
 }
 
+export async function tauriStartSession(mode: AndroidSessionChoice) {
+  const command = tauriInvoke();
+  if (!command) throw new Error("The Android session control is unavailable.");
+  await command<void>("start_session", { mode });
+}
+
 export async function bindAndroidBackendOrigin(backendClientUrl: string) {
   if (!androidBridge()) return true;
   const result = await nativeBridgeRequest<
@@ -86,6 +96,22 @@ export function clearAndroidStorageDirectory() {
   return nativeBridgeRequest<NativeBridgeEvent>("clearStorageDirectory");
 }
 
+export async function chooseAndroidReceiveDestination(transferId: string) {
+  const result = await nativeBridgeRequest<
+    NativeBridgeEvent & { token?: string; cancelled?: boolean }
+  >("pickReceiveDestination", { transferId });
+  if (result.cancelled) return null;
+  if (!result.token || !/^[0-9a-f-]{36}$/u.test(result.token))
+    throw new Error("Android could not keep the selected folder.");
+  return result.token;
+}
+
+export function cancelAndroidReceiveDestination(token: string) {
+  return nativeBridgeRequest<NativeBridgeEvent>("cancelReceiveDestination", {
+    token,
+  });
+}
+
 export function androidBackgroundMessaging(enabled?: boolean) {
   return nativeBridgeRequest<NativeBridgeEvent & { enabled: boolean }>(
     enabled === undefined ? "backgroundMessaging" : "setBackgroundMessaging",
@@ -98,6 +124,7 @@ export function exportFileToAndroidDirectory(
   fileName: string,
   mimeType = "application/octet-stream",
   requestHeaders: Record<string, string> = {},
+  receive?: { destinationToken: string; expectedBytes: number },
 ) {
   const sourceUrl = new URL(downloadUrl, window.location.href);
   return nativeBridgeRequest<NativeBridgeEvent>(
@@ -108,8 +135,9 @@ export function exportFileToAndroidDirectory(
       mimeType,
       requestProof: requestHeaders["x-secure-comms-session-proof"] || "",
       clientInstance: requestHeaders["x-secure-comms-client-instance"] || "",
+      ...receive,
     },
-    90_000,
+    receive ? 6 * 60 * 60 * 1000 : 90_000,
   );
 }
 

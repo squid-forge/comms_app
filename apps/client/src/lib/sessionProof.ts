@@ -3,6 +3,15 @@ const SESSION_PROOF_PATTERN = /^proof_[A-Za-z0-9_-]{32,256}$/;
 
 let inMemoryProof = "";
 
+export function clearSessionProof(): void {
+  inMemoryProof = "";
+  try {
+    sessionStorage.removeItem(SESSION_PROOF_KEY);
+  } catch {
+    // The in-memory proof has already been cleared.
+  }
+}
+
 /** Retain the non-cookie half of local API authentication for this tab. */
 export function storeSessionProof(value: unknown): boolean {
   if (typeof value !== "string" || !SESSION_PROOF_PATTERN.test(value)) {

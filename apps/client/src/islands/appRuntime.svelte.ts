@@ -1,4 +1,8 @@
-import { ClientRequestError } from "../lib/api";
+import { api, clearClientInstance, ClientRequestError } from "../lib/api";
+import { clearSessionProof } from "../lib/sessionProof";
+import { androidBackgroundMessaging } from "../platform/tauri";
+import { clearMediaCallSession } from "./mediaCallSession";
+import { SvelteMap } from "svelte/reactivity";
 import * as actionError from "../lib/actionError";
 import {
   type LocalServiceState,
@@ -47,6 +51,8 @@ import { TransfersController } from "./transfersController.svelte.js";
 import { StateSyncController } from "./stateSyncController.svelte.js";
 
 export class AppRuntime {
+  constructor(private readonly onSessionEnded = () => {}) {}
+
   context: Context | null = $state<Context | null>(null);
   messages: Message[] = $state<Message[]>([]);
   messagesReady = $state(false);
@@ -76,6 +82,8 @@ export class AppRuntime {
   fileRefreshQueued = $state(false);
   noticeTimer = $state(0);
   stopped = $state(false);
+  sessionEnded = $state(false);
+  endingSession = $state(false);
   identityName = $state("");
   contacts: Contact[] = $state<Contact[]>([]);
   contactsOpen = $state(false);
@@ -113,6 +121,28 @@ export class AppRuntime {
     "",
   );
   conversationBusy = $state(false);
+  historyWindow = $state<
+    import("../lib/historyWindow").HistoryWindow | undefined
+  >();
+  private readonly historyDismissals = new SvelteMap<string, boolean>();
+  get historyWarningMuted() {
+    return (
+      Boolean(this.historyWindow) &&
+      this.historyDismissals.get(this.pairingId) === this.historyWindow?.trimmed
+    );
+  }
+  set historyWarningMuted(muted: boolean) {
+    if (!muted || !this.historyWindow) {
+      this.historyDismissals.delete(this.pairingId);
+      return;
+    }
+    this.historyDismissals.delete(this.pairingId);
+    this.historyDismissals.set(this.pairingId, this.historyWindow.trimmed);
+    if (this.historyDismissals.size > 64) {
+      const oldest = this.historyDismissals.keys().next().value;
+      if (oldest !== undefined) this.historyDismissals.delete(oldest);
+    }
+  }
   callBusy = $state(false);
   storageBusy = $state("");
   confirmDialog = $state<{ ask: (message: string) => Promise<boolean> } | null>(
@@ -120,6 +150,48 @@ export class AppRuntime {
   );
   askConfirmation = (message: string) =>
     this.confirmDialog?.ask(message) ?? Promise.resolve(false);
+  endSession = async () => {
+    if (this.endingSession || this.sessionEnded) return;
+    this.endingSession = true;
+    try {
+      if (
+        !(await this.askConfirmation(
+          "End this session? Unsaved chats, files, and pairings will be cleared. Saved checkpoints and exported files stay on this device.",
+        ))
+      )
+        return;
+      await this.run(async () => {
+        if (this.platform?.family === "android")
+          await androidBackgroundMessaging(false);
+        await api.endSession();
+        this.completeSessionEnd();
+      });
+    } finally {
+      this.endingSession = false;
+    }
+  };
+  completeSessionEnd = () => {
+    if (this.sessionEnded) return;
+    this.sessionEnded = true;
+    this.sync.destroy();
+    clearMediaCallSession();
+    clearSessionProof();
+    clearClientInstance();
+    this.context = null;
+    this.contacts = [];
+    this.messages = [];
+    this.transfers = [];
+    this.historyDismissals.clear();
+    this.historyWindow = undefined;
+    this.media = null;
+    this.pendingMediaSnapshot = null;
+    this.replyingTo = null;
+    this.savingFile = null;
+    this.handshake = "";
+    this.identityName = "";
+    this.uiLogs = [];
+    this.onSessionEnded();
+  };
   recordPreferenceLog = (entry: PreferenceLog) =>
     this.logUi(entry.level, entry.area, entry.message, entry.detail);
   tell = (
@@ -199,6 +271,9 @@ export class AppRuntime {
   }
   clearPairingScopedClientState = async () => {
     this.messages = [];
+    this.historyWindow = undefined;
+    this.transferActions.closeMediaViewer();
+    this.transferActions.cancelReceiveDestinations();
     for (const transfer of this.transfers) {
       if (transfer.outgoing)
         this.transferActions.fileTransfers.cancel(transfer.transferId);

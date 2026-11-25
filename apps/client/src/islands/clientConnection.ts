@@ -6,6 +6,7 @@ import type { WebSocketEvent } from "../lib/types.js";
 const SOCKET_CONNECTING = 0;
 const SOCKET_OPEN = 1;
 const MAX_RECONNECT_DELAY_MS = 15_000;
+const SESSION_ENDED_CLOSE_CODE = 4001;
 const WEBSOCKET_TICKET_PATTERN = /^scws_[A-Za-z0-9_-]{32,256}$/u;
 
 interface ClientConnectionOptions {
@@ -18,6 +19,7 @@ interface ClientConnectionOptions {
   onStateChange: (state: SocketState) => void;
   onEvent: (event: WebSocketEvent) => void;
   onConnected: () => void;
+  onSessionEnded?: () => void;
   onInvalidEvent: () => void;
   onMessageBytes?: (bytes: number) => void;
   onOpenMetric?: (durationMs: number) => void;
@@ -174,9 +176,14 @@ export class ClientConnectionController {
       client.close();
       this.scheduleReconnect();
     };
-    client.onclose = () => {
+    client.onclose = (event) => {
       if (this.socket !== client) return;
       this.socket = null;
+      if (event?.code === SESSION_ENDED_CLOSE_CODE) {
+        this.stop();
+        this.options.onSessionEnded?.();
+        return;
+      }
       this.options.onStateChange("disconnected");
       this.options.onLog(
         "debug",

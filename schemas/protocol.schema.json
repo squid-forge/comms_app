@@ -37,6 +37,9 @@
       "$ref": "#/$defs/fileStatusQuery"
     },
     {
+      "$ref": "#/$defs/fileConsentQuery"
+    },
+    {
       "$ref": "#/$defs/mediaControlPayload"
     },
     {
@@ -254,6 +257,21 @@
         }
       }
     },
+    "fileConsentQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "transferId", "contentSha256", "size"],
+      "properties": {
+        "kind": { "const": "file_consent_query" },
+        "transferId": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^file_consent_[A-Za-z0-9_-]*$"
+        },
+        "contentSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 68719476736 }
+      }
+    },
     "fileOffer": {
       "allOf": [
         {
@@ -273,6 +291,12 @@
             "caption": true,
             "contentSha256": true,
             "totalChunks": true,
+            "size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 68719476736,
+              "description": "Exact byte commitment for a consent-required offer"
+            },
             "clientTransferId": {
               "type": "string",
               "minLength": 1,

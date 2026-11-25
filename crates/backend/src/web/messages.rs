@@ -91,29 +91,37 @@ pub(crate) async fn client_message(
             from_display_name: inner.client_identity.display_name.clone(),
             payload: payload_value,
         };
-        let mut candidate = inner.clone();
-        push_peer_message_locked(&mut candidate, entry.clone());
+        let candidate = (!state.is_temporary_profile()).then(|| inner.clone());
         (candidate, entry)
     };
-    let persisted = match persist_before_commit(state.persist_snapshot(&candidate), || {
-        if let Some(messages) = candidate.peer_messages.get(&delivered_pairing_id) {
-            state
-                .write_inner()
-                .peer_messages
-                .insert(delivered_pairing_id.clone(), messages.clone());
-        }
-    })
-    .await
-    {
-        Ok(()) => true,
-        Err(error) => {
-            warn!(error = %error, message_id = %message_entry.message_id, "peer accepted chat message but local history persistence failed");
-            response.persistence_warning = Some(
+    let persisted = if let Some(mut candidate) = candidate {
+        push_peer_message_locked(&mut candidate, message_entry.clone());
+        match persist_before_commit(state.persist_snapshot(&candidate), || {
+            if let Some(messages) = candidate.peer_messages.get(&delivered_pairing_id) {
+                let mut inner = state.write_inner();
+                inner
+                    .peer_messages
+                    .insert(delivered_pairing_id.clone(), messages.clone());
+                if candidate.history_trimmed.contains(&delivered_pairing_id) {
+                    inner.history_trimmed.insert(delivered_pairing_id.clone());
+                }
+            }
+        })
+        .await
+        {
+            Ok(()) => true,
+            Err(error) => {
+                warn!(error = %error, message_id = %message_entry.message_id, "peer accepted chat message but local history persistence failed");
+                response.persistence_warning = Some(
                 "The message was delivered, but it could not be saved in this device’s history."
                     .to_string(),
             );
-            false
+                false
+            }
         }
+    } else {
+        push_peer_message_locked(&mut state.write_inner(), message_entry.clone());
+        true
     };
     if persisted {
         state.broadcast(WsEvent {
@@ -356,6 +364,9 @@ pub(crate) async fn client_delete_file(
     }
 
     let mut cache_cleanup_failed = false;
+    if let Ok(mut memory) = state.memory_receives.lock() {
+        memory.remove(&cache, &transfer_id);
+    }
     if let Some(file_dir) = state.file_dir.as_ref().map(|path| path.as_path()) {
         // Both removals are idempotent. A cleanup failure is reported without
         // rolling back the already durable, peer-accepted history mutation.

@@ -3,12 +3,13 @@
 set -euo pipefail
 
 repo_source="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-fixture_root="$(mktemp -d /tmp/comms-cache-test.XXXXXX)"
+test_tmp_root="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+fixture_root="$(mktemp -d "$test_tmp_root/comms-cache-test.XXXXXX")"
 
 cleanup() {
   local normalized=""
   normalized="$(realpath -m -- "$fixture_root")" || return 1
-  if [[ "$normalized" != /tmp/comms-cache-test.* || ! -d "$normalized" || -L "$normalized" ]]; then
+  if [[ "$normalized" != "$fixture_root" || "$normalized" != "$test_tmp_root"/comms-cache-test.* || ! -d "$normalized" ]]; then
     echo "Refusing unsafe cache-test cleanup path: $normalized" >&2
     return 1
   fi

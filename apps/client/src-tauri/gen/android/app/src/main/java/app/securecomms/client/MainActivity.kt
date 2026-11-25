@@ -34,13 +34,16 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
   private val storageExecutor = Executors.newSingleThreadExecutor()
   private val mainHandler = Handler(Looper.getMainLooper())
   private var pendingDirectoryRequest: PendingBridgeRequest? = null
+  private val receiveDestinations = mutableMapOf<String, ReceiveDestination>()
   private var clipboardClearTask: Runnable? = null
   @Volatile private var bridgeAlive = false
   @Volatile private var trustedBackendOrigin: TrustedOrigin? = null
@@ -79,6 +82,12 @@ class MainActivity : TauriActivity() {
     }
 
     try {
+      if (pending.receiveTransferId != null) {
+        val token = UUID.randomUUID().toString()
+        receiveDestinations[token] = ReceiveDestination(uri, pending.receiveTransferId)
+        replyBridge(pending.replyProxy, JSONObject().put("requestId", requestId).put("token", token))
+        return@registerForActivityResult
+      }
       val oldUri = storedTreeUri()
       contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
       preferences().edit().putString(STORAGE_TREE_KEY, uri.toString()).apply()
@@ -212,6 +221,7 @@ class MainActivity : TauriActivity() {
     clipboardClearTask?.let { mainHandler.removeCallbacks(it) }
     clipboardClearTask = null
     pendingDirectoryRequest = null
+    clearReceiveDestinations()
     pendingNotificationRequest = null
     grantedNotificationRequest = null
     currentWebView = null
@@ -286,6 +296,18 @@ class MainActivity : TauriActivity() {
       }
       "storageDirectory" -> reportStorageDirectory(requestId, replyProxy)
       "selectStorageDirectory" -> selectStorageDirectory(requestId, replyProxy)
+      "pickReceiveDestination" -> {
+        val transferId = request.optString("transferId")
+        val now = SystemClock.elapsedRealtime()
+        receiveDestinations.values.removeAll { !it.started && it.expiresAt <= now }
+        if (!transferId.matches(RECEIVE_TRANSFER_PATTERN) || receiveDestinations.size >= 4) {
+          replyBridgeError(replyProxy, requestId, "Finish or remove a pending receive before choosing another folder.")
+        } else selectStorageDirectory(requestId, replyProxy, transferId)
+      }
+      "cancelReceiveDestination" -> {
+        receiveDestinations.remove(request.optString("token"))?.cancelled?.set(true)
+        replyBridge(replyProxy, JSONObject().put("requestId", requestId))
+      }
       "clearStorageDirectory" -> clearStorageDirectory(requestId, replyProxy)
       "exportFile" -> exportFile(
         requestId,
@@ -294,6 +316,8 @@ class MainActivity : TauriActivity() {
         request.optString("mimeType"),
         request.optString("requestProof"),
         request.optString("clientInstance"),
+        request.optString("destinationToken"),
+        request.optLong("expectedBytes", -1L),
         replyProxy
       )
       "openApplicationSettings" -> openApplicationSettings(requestId, replyProxy)
@@ -376,7 +400,8 @@ class MainActivity : TauriActivity() {
 
   private fun selectStorageDirectory(
     requestId: String,
-    replyProxy: JavaScriptReplyProxy
+    replyProxy: JavaScriptReplyProxy,
+    receiveTransferId: String? = null
   ) {
     if (!activityVisible) {
       replyBridgeError(replyProxy, requestId, "Open the app to choose a save folder.")
@@ -386,7 +411,7 @@ class MainActivity : TauriActivity() {
       replyBridgeError(replyProxy, requestId, "Complete the current folder selection first.")
       return
     }
-    pendingDirectoryRequest = PendingBridgeRequest(requestId, replyProxy)
+    pendingDirectoryRequest = PendingBridgeRequest(requestId, replyProxy, receiveTransferId = receiveTransferId)
     try {
       directoryPicker.launch(storedTreeUri())
     } catch (_: RuntimeException) {
@@ -424,6 +449,8 @@ class MainActivity : TauriActivity() {
     mimeType: String,
     requestProof: String,
     clientInstance: String,
+    destinationToken: String,
+    expectedBytes: Long,
     replyProxy: JavaScriptReplyProxy
   ) {
     if (!isTrustedDownloadUrl(sourceUrl)) {
@@ -436,11 +463,20 @@ class MainActivity : TauriActivity() {
       replyBridgeError(replyProxy, requestId, "File export is not authorized. Reopen the file and try again.")
       return
     }
-    val treeUri = storedTreeUri()
-    if (treeUri == null || !hasPersistedWriteGrant(treeUri)) {
+    val destination = receiveDestinations[destinationToken]
+    if (destinationToken.isNotEmpty() && (destination == null || destination.started ||
+      destination.expiresAt <= SystemClock.elapsedRealtime() ||
+      Uri.parse(sourceUrl).path != "/api/files/download/${destination.transferId}" ||
+      expectedBytes !in 1L..MAX_EXPORT_BYTES)) {
+      replyBridgeError(replyProxy, requestId, "The chosen receive destination is unavailable.")
+      return
+    }
+    val treeUri = destination?.uri ?: storedTreeUri()
+    if (treeUri == null || (destination == null && !hasPersistedWriteGrant(treeUri))) {
       replyBridgeError(replyProxy, requestId, "Choose a save folder first.")
       return
     }
+    if (destination != null) destination.started = true
     storageExecutor.execute {
       try {
         exportDownload(
@@ -449,7 +485,9 @@ class MainActivity : TauriActivity() {
           suggestedName,
           mimeType,
           requestProof,
-          clientInstance
+          clientInstance,
+          destination,
+          expectedBytes
         )
         replyBridge(replyProxy, JSONObject().put("requestId", requestId))
       } catch (_: Exception) {
@@ -458,6 +496,8 @@ class MainActivity : TauriActivity() {
           requestId,
           "The file could not be exported. Check the save folder and available storage, then try again."
         )
+      } finally {
+        if (destination != null) mainHandler.post { receiveDestinations.remove(destinationToken) }
       }
     }
   }
@@ -537,8 +577,11 @@ class MainActivity : TauriActivity() {
     suggestedName: String,
     requestedMimeType: String,
     requestProof: String,
-    clientInstance: String
+    clientInstance: String,
+    destination: ReceiveDestination?,
+    expectedBytes: Long
   ) {
+    if (destination?.cancelled?.get() == true) throw IllegalStateException("The file save was cancelled.")
     val fileName = safeFileName(suggestedName)
     val mimeType = safeMimeType(requestedMimeType)
     val connection = URL(sourceUrl).openConnection() as HttpURLConnection
@@ -561,6 +604,10 @@ class MainActivity : TauriActivity() {
       if (connection.contentLengthLong > MAX_EXPORT_BYTES) {
         throw IllegalStateException("This file exceeds the 64 GiB export limit.")
       }
+      if (destination != null && (destination.cancelled.get() ||
+        (connection.contentLengthLong >= 0 && connection.contentLengthLong != expectedBytes))) {
+        throw IllegalStateException("The save was cancelled or the approved size changed.")
+      }
       val treeDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
         treeUri,
         DocumentsContract.getTreeDocumentId(treeUri)
@@ -569,12 +616,31 @@ class MainActivity : TauriActivity() {
         contentResolver,
         treeDocumentUri,
         mimeType,
-        fileName
+        if (destination == null) fileName else ".secure-comms-${UUID.randomUUID()}.part"
       ) ?: throw IllegalStateException("The file could not be created in the selected folder.")
+      if (destination != null) {
+        val required = DocumentsContract.Document.FLAG_SUPPORTS_RENAME or
+          DocumentsContract.Document.FLAG_SUPPORTS_DELETE
+        if ((documentFlags(documentUri) and required) != required) {
+          throw IllegalStateException("The selected provider cannot safely finish the file.")
+        }
+      }
       val output = contentResolver.openOutputStream(documentUri, "w")
         ?: throw IllegalStateException("The selected folder cannot be written to.")
-      output.use { destination ->
-        connection.inputStream.use { input -> copyWithLimit(input, destination, MAX_EXPORT_BYTES) }
+      output.use { outputFile ->
+        connection.inputStream.use { input ->
+          val maximum = if (destination == null) MAX_EXPORT_BYTES else expectedBytes
+          val copied = copyWithLimit(input, outputFile, maximum, destination?.cancelled)
+          if (destination != null && copied != expectedBytes) {
+            throw IllegalStateException("The saved length did not match the approved offer.")
+          }
+        }
+      }
+      if (destination != null) {
+        if (destination.cancelled.get()) throw IllegalStateException("The file save was cancelled.")
+        ensureAvailableName(treeUri, fileName)
+        DocumentsContract.renameDocument(contentResolver, documentUri, fileName)
+          ?: throw IllegalStateException("The provider cannot publish the completed file.")
       }
     } catch (error: Exception) {
       documentUri?.let { uri ->
@@ -590,18 +656,48 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  private fun copyWithLimit(input: InputStream, output: OutputStream, maxBytes: Long) {
+  private fun documentFlags(uri: Uri): Int = contentResolver.query(
+    uri, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null
+  )?.use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 } ?: 0
+
+  private fun ensureAvailableName(treeUri: Uri, fileName: String) {
+    val contents = DocumentsContract.buildChildDocumentsUriUsingTree(
+      treeUri, DocumentsContract.getTreeDocumentId(treeUri)
+    )
+    val free = contentResolver.query(
+      contents, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null
+    )?.use { cursor ->
+      while (cursor.moveToNext()) {
+        if (fileName.equals(cursor.getString(0), ignoreCase = true)) return@use false
+      }
+      true
+    } ?: false
+    if (!free) throw IllegalStateException("The chosen name is unavailable.")
+  }
+
+  private fun copyWithLimit(
+    input: InputStream,
+    output: OutputStream,
+    maxBytes: Long,
+    cancelled: AtomicBoolean?
+  ): Long {
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var total = 0L
     while (true) {
+      if (cancelled?.get() == true) throw IllegalStateException("The file save was cancelled.")
       val count = input.read(buffer)
-      if (count < 0) return
+      if (count < 0) return total
       if (total > maxBytes - count.toLong()) {
         throw IllegalStateException("This file exceeds the 64 GiB export limit.")
       }
       output.write(buffer, 0, count)
       total += count.toLong()
     }
+  }
+
+  private fun clearReceiveDestinations() {
+    receiveDestinations.values.forEach { it.cancelled.set(true) }
+    receiveDestinations.clear()
   }
 
   private fun storedTreeUri(): Uri? = preferences()
@@ -729,6 +825,7 @@ class MainActivity : TauriActivity() {
     private val REQUEST_ID_PATTERN = Regex("[A-Za-z0-9_-]{16,96}")
     private val REQUEST_PROOF_PATTERN = Regex("proof_[A-Za-z0-9_-]{32,256}")
     private val CLIENT_INSTANCE_PATTERN = Regex("[A-Za-z0-9_-]{1,96}")
+    private val RECEIVE_TRANSFER_PATTERN = Regex("file_consent_[A-Za-z0-9_-]{1,147}")
     private val LOOPBACK_HOSTS = setOf("127.0.0.1", "::1")
     private val TAURI_HOSTS = setOf("localhost", "tauri.localhost")
     private val BOOTSTRAP_ORIGIN_RULES = setOf(
@@ -754,7 +851,16 @@ class MainActivity : TauriActivity() {
     val requestId: String,
     val replyProxy: JavaScriptReplyProxy,
     val expiresAt: Long = SystemClock.elapsedRealtime() + 60_000L,
-    var cancelled: Boolean = false
+    var cancelled: Boolean = false,
+    val receiveTransferId: String? = null
+  )
+
+  private data class ReceiveDestination(
+    val uri: Uri,
+    val transferId: String,
+    val cancelled: AtomicBoolean = AtomicBoolean(false),
+    val expiresAt: Long = SystemClock.elapsedRealtime() + 6 * 60 * 60 * 1000L,
+    var started: Boolean = false
   )
 
   private data class TrustedOrigin(val scheme: String, val host: String, val port: Int) {

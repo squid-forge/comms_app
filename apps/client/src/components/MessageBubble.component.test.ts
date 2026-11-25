@@ -18,6 +18,52 @@ function transfer(overrides: Partial<Transfer> = {}): Transfer {
 }
 
 describe("MessageBubble file previews", () => {
+  it("shows a decision before transfer controls and submits the original commitment", async () => {
+    const onreceive = vi.fn();
+    const transferId = "file_consent_transfer";
+    const message: Message = {
+      messageId: "original-offer",
+      direction: "received",
+      receivedAt: "2026-08-14T12:00:00Z",
+      fromDisplayName: "Contact",
+      payload: {
+        kind: "file_offer",
+        transferId,
+        contentSha256: "a".repeat(64),
+        size: 42,
+      },
+    };
+    const view = render(MessageBubble, {
+      message,
+      transfer: transfer({
+        transferId,
+        outgoing: false,
+        complete: false,
+        receivedChunks: 0,
+        previewUrl: "",
+      }),
+      onreceive,
+    });
+    expect(view.getByText(/Waiting for your approval/u)).toBeTruthy();
+    expect(view.queryByRole("progressbar")).toBeNull();
+    await fireEvent.click(
+      view.getByRole("button", { name: "Open for this session" }),
+    );
+    expect(onreceive).toHaveBeenCalledWith({
+      offerId: "original-offer",
+      commitment: { transferId, contentSha256: "a".repeat(64), size: 42 },
+      choice: "sessionMemory",
+    });
+    await fireEvent.click(
+      view.getByRole("button", { name: "Keep encrypted in app" }),
+    );
+    expect(onreceive).toHaveBeenCalledWith({
+      offerId: "original-offer",
+      commitment: { transferId, contentSha256: "a".repeat(64), size: 42 },
+      choice: "encryptedCache",
+    });
+  });
+
   it("opens a normalized image preview from the thumbnail", async () => {
     const onview = vi.fn();
     const item = transfer({ mimeType: " IMAGE/PNG; charset=binary " });

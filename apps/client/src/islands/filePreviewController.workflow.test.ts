@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  filePreview: vi.fn(),
+  filePreview: vi.fn<(id: string, signal: AbortSignal) => Promise<Blob>>(),
 }));
 
 vi.mock("../lib/api.js", () => ({
@@ -10,7 +10,7 @@ vi.mock("../lib/api.js", () => ({
 
 import type { Transfer } from "../lib/types.js";
 import { FilePreviewController } from "./filePreviewController.js";
-const revokeObjectUrl = vi.fn();
+const createObjectUrl = vi.fn();
 
 function transfer(contentSha256: string): Transfer {
   return {
@@ -28,19 +28,17 @@ function transfer(contentSha256: string): Transfer {
 describe("FilePreviewController", () => {
   beforeEach(() => {
     mocks.filePreview.mockReset();
-    revokeObjectUrl.mockReset();
     let objectUrl = 0;
+    createObjectUrl
+      .mockReset()
+      .mockImplementation(() => `blob:preview-${++objectUrl}`);
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
-      value: vi.fn(() => `blob:preview-${++objectUrl}`),
-    });
-    Object.defineProperty(URL, "revokeObjectURL", {
-      configurable: true,
-      value: revokeObjectUrl,
+      value: createObjectUrl,
     });
   });
 
-  it("isolates pending previews by pairing scope and content commitment", async () => {
+  it("cancels a replaced preview before it can allocate an object URL", async () => {
     const pending: Array<(blob: Blob) => void> = [];
     mocks.filePreview.mockImplementation(
       () =>
@@ -50,11 +48,9 @@ describe("FilePreviewController", () => {
     );
     let scope = "pairing-a";
     let transfers = [transfer("a".repeat(64))];
-    const onChange = vi.fn();
     const controller = new FilePreviewController({
       getScope: () => scope,
       getTransfer: (id) => transfers.find((item) => item.transferId === id),
-      onChange,
       onError: vi.fn(),
     });
 
@@ -66,15 +62,15 @@ describe("FilePreviewController", () => {
     await Promise.resolve();
 
     expect(mocks.filePreview).toHaveBeenCalledTimes(2);
+    expect(mocks.filePreview.mock.calls[0]?.[1].aborted).toBe(true);
     pending[0]?.(new Blob(["old"]));
     expect(await first).toBeUndefined();
     expect(transfers[0]?.previewUrl).toBeUndefined();
-    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:preview-1");
+    expect(createObjectUrl).not.toHaveBeenCalled();
 
     pending[1]?.(new Blob(["current"]));
     expect(await second).toBe(transfers[0]);
-    expect(transfers[0]?.previewUrl).toBe("blob:preview-2");
-    expect(onChange).toHaveBeenCalledOnce();
+    expect(transfers[0]?.previewUrl).toBe("blob:preview-1");
   });
 
   it("does not surface preview failures from a replaced pairing", async () => {
@@ -91,7 +87,6 @@ describe("FilePreviewController", () => {
     const controller = new FilePreviewController({
       getScope: () => scope,
       getTransfer: (id) => transfers.find((item) => item.transferId === id),
-      onChange: vi.fn(),
       onError,
     });
 
@@ -111,7 +106,6 @@ describe("FilePreviewController", () => {
     const controller = new FilePreviewController({
       getScope: () => "pairing-a",
       getTransfer: () => item,
-      onChange: vi.fn(),
       onError: vi.fn(),
     });
 

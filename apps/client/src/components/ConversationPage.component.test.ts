@@ -75,7 +75,7 @@ describe("ConversationPage timeline", () => {
     });
   });
 
-  it("restores a prior position and exposes new messages below", async () => {
+  it("keeps reading position in memory while switching contacts", async () => {
     localStorage.setItem(
       "secure-comms-conversation-scroll-v1",
       JSON.stringify({
@@ -96,6 +96,19 @@ describe("ConversationPage timeline", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(timeline.scrollTop).toBe(0);
+    await view.rerender(pageProps(initialMessages));
+    await waitFor(() => expect(timeline.scrollTop).toBe(800));
+    expect(
+      localStorage.getItem("secure-comms-conversation-scroll-v1"),
+    ).toBeNull();
+    timeline.scrollTop = 250;
+    await fireEvent.scroll(timeline);
+    await view.rerender({
+      ...pageProps([message("other", "received")]),
+      pairingId: "pair-b",
+      relationshipId: "rel-b",
+    });
+    await waitFor(() => expect(timeline.scrollTop).toBe(800));
     await view.rerender(pageProps(initialMessages));
     await waitFor(() => expect(timeline.scrollTop).toBe(250));
     expect(
@@ -169,8 +182,8 @@ describe("ConversationPage timeline", () => {
       header?.querySelector('[aria-label="Open contacts"]'),
     ).toBeInstanceOf(HTMLButtonElement);
     expect(
-      view.getByRole("button", { name: "Save conversation" }).textContent,
-    ).toContain("Save chat");
+      view.getByRole("button", { name: "Save history" }).textContent,
+    ).toContain("Save history");
     expect(
       header?.querySelector('[aria-label="Open settings"]'),
     ).toBeInstanceOf(HTMLButtonElement);

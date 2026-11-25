@@ -13,7 +13,7 @@ use std::{
     },
 };
 use time::OffsetDateTime;
-use tokio::sync::{Mutex as AsyncMutex, broadcast};
+use tokio::sync::{Mutex as AsyncMutex, broadcast, watch};
 use tracing::{error, warn};
 
 use crate::applets;
@@ -77,7 +77,6 @@ pub(crate) const WS_TICKET_TTL_SECONDS: i64 = 15;
 pub(crate) const MAX_OUTBOUND_FILE_TRANSFERS: usize = 128;
 pub(crate) const OUTBOUND_FILE_TRANSFER_TTL_SECONDS: i64 = 60 * 60;
 const PERSISTED_STATE_SCHEMA: u32 = 1;
-const PERSISTED_STATE_FILE: &str = "app-state.json";
 
 /// Scope replay tombstones to the authenticated relationship. Envelope IDs
 /// are random in conforming clients, but a compromised contact can choose
@@ -94,15 +93,23 @@ pub(crate) fn replay_tombstone_id(pairing_id: &str, envelope_id: &str) -> String
 #[derive(Clone)]
 pub(crate) struct AppState {
     inner: Arc<RwLock<InnerState>>,
-    pub(crate) events: broadcast::Sender<WsEvent>,
+    pub(crate) events: broadcast::Sender<Arc<WsEvent>>,
+    pub(crate) media_events: broadcast::Sender<Arc<WsEvent>>,
+    pub(crate) session_ending: watch::Sender<SessionLifecycle>,
     pub(crate) public_dir: Arc<PathBuf>,
     public_assets: Arc<HashMap<PathBuf, Vec<u8>>>,
     pub(crate) file_dir: Option<Arc<PathBuf>>,
+    pub(crate) history_export_dir: Option<Arc<PathBuf>>,
+    pub(crate) checkpoint_lock: Arc<AsyncMutex<()>>,
+    pub(crate) work_budget: super::work_budget::WorkBudget,
+    _temporary_files: Option<Arc<tempfile::TempDir>>,
     pub(crate) capsule: CapsuleTransport,
     bootstrap_grants: Arc<StdMutex<BootstrapGrantStore>>,
     ws_tickets: Arc<StdMutex<WsTicketStore>>,
     peer_ingress_limiter: Arc<StdMutex<PeerIngressLimiter>>,
     pub(crate) inbound_file_lock: Arc<AsyncMutex<ReceiveCacheUsage>>,
+    pub(crate) file_receive_consents: Arc<crate::transport::file_consent::FileReceiveConsents>,
+    pub(crate) memory_receives: Arc<StdMutex<applets::file_transfer::MemoryReceives>>,
     pub(crate) outbound_file_lock: Arc<AsyncMutex<()>>,
     pub(crate) persistent_mutation_lock: Arc<AsyncMutex<()>>,
     pub(crate) media_control_lock: Arc<AsyncMutex<()>>,
@@ -116,6 +123,14 @@ pub(crate) struct AppState {
 pub(crate) struct BootstrapGrantIssuer {
     base_url: String,
     grants: Arc<StdMutex<BootstrapGrantStore>>,
+    lifecycle: watch::Receiver<SessionLifecycle>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SessionLifecycle {
+    Running,
+    Shutdown,
+    EndedByUser,
 }
 
 impl BootstrapGrantIssuer {
@@ -123,11 +138,14 @@ impl BootstrapGrantIssuer {
         if !valid_bootstrap_runtime(runtime) {
             return Err("unsupported bootstrap runtime".to_string());
         }
-        let grant = self
+        let mut grants = self
             .grants
             .lock()
-            .map_err(|_| "bootstrap grant store is unavailable".to_string())?
-            .issue(runtime);
+            .map_err(|_| "bootstrap grant store is unavailable".to_string())?;
+        if *self.lifecycle.borrow() != SessionLifecycle::Running {
+            return Err("the local session is ending".to_string());
+        }
+        let grant = grants.issue(runtime);
         Ok(format!(
             "{}/bootstrap#grant={grant}&runtime={runtime}",
             self.base_url
@@ -142,6 +160,9 @@ impl AppState {
             options.public_asset_hashes.as_ref(),
         )?);
         let (events, _) = broadcast::channel(512);
+        // A full media batch can exceed 1 MiB. Keep recent batches separate
+        // from reliable state notifications so a slow tab cannot hold 512.
+        let (media_events, _) = broadcast::channel(8);
         let requested_state_path = options
             .state_dir
             .as_ref()
@@ -156,6 +177,29 @@ impl AppState {
             Some(store) => store.load::<PersistedAppState>().await?,
             None => None,
         };
+        let checkpoint = if options.restore_checkpoint {
+            let directory = options
+                .history_export_dir
+                .as_deref()
+                .context("checkpoint directory is not configured")?;
+            Some(
+                crate::domain::state_store::checkpoint::load(directory)
+                    .await?
+                    .context("no saved session was found")?,
+            )
+        } else {
+            None
+        };
+        let temporary_files = options
+            .temporary_file_root
+            .as_ref()
+            .map(|root| {
+                tempfile::Builder::new()
+                    .prefix("secure-comms-session-")
+                    .tempdir_in(root)
+                    .context("failed to create temporary session cache")
+            })
+            .transpose()?;
 
         if let Some(file_dir) = options.file_dir.as_ref() {
             secure_create_dir_all(file_dir)?;
@@ -185,6 +229,9 @@ impl AppState {
             Some(state) => InnerState::from_persisted(state)?,
             None => InnerState::new(options.storage.clone()),
         };
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.restore_identity(&mut inner)?;
+        }
         for spool in applets::file_transfer::list_outbound_spools(
             options.file_dir.as_deref(),
             &inner.receive_cache_context(),
@@ -200,20 +247,35 @@ impl AppState {
         let state = Self {
             inner: Arc::new(RwLock::new(inner)),
             events,
+            media_events,
+            session_ending: watch::Sender::new(SessionLifecycle::Running),
+            checkpoint_lock: Arc::new(AsyncMutex::new(())),
+            work_budget: Default::default(),
             public_dir: Arc::new(options.public_dir),
             public_assets,
-            file_dir: options.file_dir.map(Arc::new),
+            history_export_dir: options
+                .history_export_dir
+                .or_else(|| options.file_dir.clone())
+                .map(Arc::new),
+            file_dir: options
+                .file_dir
+                .or_else(|| temporary_files.as_ref().map(|dir| dir.path().to_path_buf()))
+                .map(Arc::new),
+            _temporary_files: temporary_files.map(Arc::new),
             capsule,
             bootstrap_grants: Arc::new(StdMutex::new(BootstrapGrantStore::new())),
             ws_tickets: Arc::new(StdMutex::new(WsTicketStore::new())),
             peer_ingress_limiter: Arc::new(StdMutex::new(PeerIngressLimiter::new())),
             inbound_file_lock: Arc::new(AsyncMutex::new(receive_cache_usage)),
+            file_receive_consents: Arc::default(),
+            memory_receives: Arc::default(),
             outbound_file_lock: Arc::new(AsyncMutex::new(())),
             persistent_mutation_lock: Arc::new(AsyncMutex::new(())),
             media_control_lock: Arc::new(AsyncMutex::new(())),
             state_store,
             boot_credentials_path: options
                 .state_dir
+                .filter(|_| !options.native_bootstrap)
                 .map(|directory| Arc::new(directory.join("boot-credentials.json"))),
             persist_lock: Arc::new(AsyncMutex::new(())),
             last_session_refresh_persisted_at_unix: Arc::new(AtomicI64::new(
@@ -273,7 +335,16 @@ impl AppState {
     }
 
     pub(crate) fn broadcast(&self, event: WsEvent) {
-        let _ = self.events.send(event);
+        let channel = if event
+            .message
+            .as_ref()
+            .is_some_and(|message| super::storage::is_media_packet_payload(&message.payload))
+        {
+            &self.media_events
+        } else {
+            &self.events
+        };
+        let _ = channel.send(Arc::new(event));
     }
 
     pub(crate) fn settings_snapshot(&self, inner: &InnerState) -> Settings {
@@ -293,7 +364,22 @@ impl AppState {
         BootstrapGrantIssuer {
             base_url,
             grants: self.bootstrap_grants.clone(),
+            lifecycle: self.session_ending.subscribe(),
         }
+    }
+
+    pub(crate) fn session_is_ending(&self) -> bool {
+        *self.session_ending.borrow() != SessionLifecycle::Running
+    }
+
+    pub(crate) fn stop_session(&self, reason: SessionLifecycle) -> bool {
+        self.session_ending.send_if_modified(|current| {
+            if *current != SessionLifecycle::Running {
+                return false;
+            }
+            *current = reason;
+            true
+        })
     }
 
     pub(crate) fn consume_bootstrap_grant(&self, grant: &str, runtime: &str) -> bool {
@@ -366,8 +452,24 @@ impl AppState {
     }
 
     pub(crate) async fn persist(&self) -> Result<()> {
+        if self.is_temporary_profile() {
+            return Ok(());
+        }
         let snapshot = self.read_inner().clone();
         self.persist_snapshot(&snapshot).await
+    }
+
+    pub(crate) fn is_temporary_profile(&self) -> bool {
+        self.state_store.is_none()
+    }
+
+    pub(crate) fn checkpoint_directory(&self) -> Option<&Path> {
+        self._temporary_files.as_ref()?;
+        self.history_export_dir.as_deref().map(PathBuf::as_path)
+    }
+
+    pub(crate) fn allows_selected_receive_destination(&self) -> bool {
+        self.is_temporary_profile() && self._temporary_files.is_some()
     }
 
     pub(crate) async fn persist_snapshot(&self, inner: &InnerState) -> Result<()> {
@@ -582,6 +684,7 @@ pub(crate) struct InnerState {
     pub(crate) seen_peer_envelope_recorded_at_unix: VecDeque<i64>,
     pub(crate) seen_file_envelope_transfers: HashMap<String, FileResumeEntry>,
     pub(crate) peer_messages: HashMap<String, Vec<PeerMessageEntry>>,
+    pub(crate) history_trimmed: HashSet<String>,
     pub(crate) outbound_file_transfers: HashMap<String, OutboundFileTransfer>,
     pub(crate) active_media_session: Option<ActiveMediaSession>,
     session_hash_key: Zeroizing<[u8; 32]>,
@@ -606,6 +709,7 @@ impl InnerState {
             return false;
         }
         self.peer_messages.remove(pairing_id);
+        self.history_trimmed.remove(pairing_id);
         self.outbound_file_transfers
             .retain(|_, transfer| transfer.pairing_id != pairing_id);
         self.active_media_session = None;

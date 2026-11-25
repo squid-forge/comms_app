@@ -104,9 +104,18 @@ pub(crate) fn canonical_inbound_payload(
             applets::chat::file_note_payload(input.transfer_id, note.to_string())
         }
         "file_offer" => {
-            let (input, client_transfer_id) = applets::file_transfer::parse_offer_payload(payload)
-                .map_err(map_file_transfer_error)?;
-            applets::file_transfer::offer_payload(&input, client_transfer_id.as_deref())
+            let (input, client_transfer_id, size) =
+                applets::file_transfer::parse_offer_payload(payload)
+                    .map_err(map_file_transfer_error)?;
+            let mut offer =
+                applets::file_transfer::offer_payload(&input, client_transfer_id.as_deref());
+            if let Some(size) = size {
+                offer["size"] = json!(size);
+            }
+            offer
+        }
+        crate::transport::file_consent::FILE_CONSENT_QUERY => {
+            crate::transport::file_consent::canonical_query(payload)?
         }
         "file_chunk" => {
             let input: FileChunkInput =
@@ -115,9 +124,8 @@ pub(crate) fn canonical_inbound_payload(
                 chunks: vec![input],
             })
             .map_err(map_file_transfer_error)?;
-            let payload = applets::file_transfer::chunk_payload(&batch.chunks()[0]);
             file_batch = Some(batch);
-            payload
+            json!({ "kind": "file_chunk" })
         }
         "file_chunk_batch" => {
             let input: FileChunkBatchInput = decode_payload_body(
@@ -126,9 +134,8 @@ pub(crate) fn canonical_inbound_payload(
                 "invalid inbound file chunk batch",
             )?;
             let batch = ValidatedChunkBatch::new(input).map_err(map_file_transfer_error)?;
-            let payload = applets::file_transfer::chunk_batch_payload(batch.input());
             file_batch = Some(batch);
-            payload
+            json!({ "kind": "file_chunk_batch" })
         }
         applets::file_transfer::FILE_TRANSFER_CONTROL_KIND => {
             let input = decode_payload_body(
@@ -251,6 +258,9 @@ pub(crate) async fn clear_active_conversation(
     candidate.sessions = state.read_inner().sessions.clone();
     *state.write_inner() = candidate;
     receive_guard.clear();
+    if let Ok(mut memory) = state.memory_receives.lock() {
+        memory.clear();
+    }
     if let Some(file_dir) = state.file_dir.as_ref()
         && let Err(error) =
             applets::file_transfer::clear_conversation_file_cache(file_dir.as_path())
@@ -507,7 +517,11 @@ pub(crate) async fn apply_inbound_file_delete(
     let mut receive_guard = state.inbound_file_lock.lock().await;
     let _spool_guard = state.outbound_file_lock.lock().await;
     {
-        let cache = state.read_inner().receive_cache_context();
+        let cache = {
+            let inner = state.read_inner();
+            crate::transport::file_consent::revoke_incoming(state, &inner, &transfer_id)?;
+            inner.receive_cache_context()
+        };
         if let Some(file_dir) = state.file_dir.as_ref().map(|path| path.as_path()) {
             applets::file_transfer::remove_receive_cache_transfer(
                 Some(file_dir),

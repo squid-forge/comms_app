@@ -12,13 +12,9 @@ use time::OffsetDateTime;
 use tracing::{debug, warn};
 
 use crate::applets;
-use crate::applets::file_transfer::{
-    FileChunkResponse, FileResumeEntry, ReceiveCacheUsage, ValidatedChunkBatch,
-};
+use crate::applets::file_transfer::FileResumeEntry;
 use crate::domain::state::*;
-use crate::domain::storage::{
-    is_media_packet_payload, is_transient_payload, map_file_transfer_error, payload_kind,
-};
+use crate::domain::storage::{is_media_packet_payload, is_transient_payload, payload_kind};
 use crate::server::boot::*;
 use crate::support::util::*;
 use crate::transport::capabilities::{self, CAPABILITY_FILE_RESUME_DIRECTION};
@@ -42,6 +38,8 @@ pub(crate) struct PeerDeliveryResponse {
     pub(crate) pairing_id: String,
     pub(crate) envelope_id: Option<String>,
     pub(crate) transfer: Option<FileResumeEntry>,
+    #[serde(skip)]
+    pub(crate) file_consent: Option<crate::transport::file_consent::FileConsentStatus>,
 }
 
 pub(crate) async fn send_payload_to_peer(
@@ -179,6 +177,9 @@ async fn send_payload_to_peer_for_pairing(
             .and_then(Value::as_str)
             .map(str::to_string),
         transfer,
+        file_consent: response
+            .get("fileConsent")
+            .and_then(|status| serde_json::from_value(status.clone()).ok()),
     })
 }
 
@@ -275,15 +276,27 @@ pub(crate) async fn accept_peer_envelope(
 
     // Media batches can require substantial JSON and base64 validation. Keeping that
     // work outside the shared state lock prevents them from stalling local API calls.
-    let payload = applets::crypto::decrypt_payload(&secret, &input.envelope).map_err(|error| {
-        warn!(
-            error = %error,
-            "peer envelope decrypt failed"
-        );
-        AppError::bad_request(error)
-    })?;
-    let (payload, file_batch) = crate::transport::payload::canonical_inbound_payload(&payload)?;
+    let (payload, file_batch) = {
+        let decrypted =
+            applets::crypto::decrypt_payload(&secret, &input.envelope).map_err(|error| {
+                warn!(error = %error, "peer envelope decrypt failed");
+                AppError::bad_request(error)
+            })?;
+        crate::transport::payload::canonical_inbound_payload(&decrypted)?
+    };
     let kind = payload_kind(&payload);
+    if kind == "file_offer"
+        && !payload["transferId"]
+            .as_str()
+            .is_some_and(|id| id.starts_with(applets::file_transfer::CONSENT_TRANSFER_PREFIX))
+    {
+        return Err(AppError::bad_request(
+            "file transfers require both apps to support recipient approval",
+        ));
+    }
+    if kind == crate::transport::file_consent::FILE_CONSENT_QUERY {
+        return crate::transport::file_consent::query_status(state, &pairing_id, &payload).await;
+    }
     let requires_active_runtime = file_batch.is_some()
         || kind == applets::file_transfer::FILE_TRANSFER_CONTROL_KIND
         || kind == applets::file_transfer::FILE_TRANSFER_STATUS_KIND
@@ -346,6 +359,7 @@ pub(crate) async fn accept_peer_envelope(
                 .map(str::to_string)
         })
         .flatten();
+    let is_file_chunk_payload = file_batch.is_some();
     let message_entry = PeerMessageEntry {
         message_id: envelope_id.clone(),
         direction: "received".to_string(),
@@ -359,9 +373,12 @@ pub(crate) async fn accept_peer_envelope(
             .as_str()
             .unwrap_or("Peer")
             .to_string(),
-        payload: payload.clone(),
+        payload: if is_file_chunk_payload {
+            Value::Null
+        } else {
+            payload.clone()
+        },
     };
-    let is_file_chunk_payload = file_batch.is_some();
 
     // Media packets and idempotent file chunks stay off the whole-state write
     // path. Control transitions are low-frequency and persist their replay
@@ -388,6 +405,9 @@ pub(crate) async fn accept_peer_envelope(
     };
     let mut media_session_before = None;
     let mut outbound_peer_pause = None;
+    let mut receive_choice = None;
+    let mut evicted = Vec::new();
+    let mut history_previously_trimmed = false;
     {
         let mut inner = state.write_inner();
         if !inner.allowed_pairing_ids.contains(&pairing_id)
@@ -410,34 +430,24 @@ pub(crate) async fn accept_peer_envelope(
                 "peer replay window is saturated; retry after older envelopes expire",
             ));
         }
+        if kind == "file_offer"
+            && crate::transport::file_consent::is_duplicate_offer(
+                state,
+                &inner,
+                &pairing_id,
+                &payload,
+            )?
+        {
+            return Ok(json!({ "accepted": true }));
+        }
         if let Some(file_batch) = file_batch.as_ref() {
-            let transfer_id = &file_batch.chunks()[0].transfer_id;
-            if receive_guard
-                .as_deref()
-                .is_some_and(|usage| usage.is_paused(transfer_id))
-            {
-                return Err(AppError::bad_request(
-                    "file transfer is paused by the receiver",
-                ));
-            }
-            let has_offer = inner
-                .peer_messages
-                .get(&pairing_id)
-                .is_some_and(|messages| {
-                    messages.iter().any(|message| {
-                        message.direction == "received"
-                            && message.payload.get("kind").and_then(Value::as_str)
-                                == Some("file_offer")
-                            && message.payload.get("transferId").and_then(Value::as_str)
-                                == Some(transfer_id.as_str())
-                    })
-                });
-            let has_cache_reservation = receive_guard
-                .as_deref()
-                .is_some_and(|usage| usage.contains(transfer_id));
-            if !has_offer && !has_cache_reservation {
-                return Err(AppError::bad_request("file offer is no longer active"));
-            }
+            receive_choice = Some(crate::transport::file_consent::authorize_incoming_batch(
+                state,
+                &inner,
+                &pairing_id,
+                file_batch,
+                receive_guard.as_deref(),
+            )?);
         }
         if let Some(control) = media_control.as_ref() {
             media_session_before = Some(inner.active_media_session.clone());
@@ -470,7 +480,8 @@ pub(crate) async fn accept_peer_envelope(
             ));
         }
         if !transient_payload {
-            push_peer_message_locked(&mut inner, message_entry.clone());
+            history_previously_trimmed = inner.history_trimmed.contains(&pairing_id);
+            evicted = push_peer_message_locked(&mut inner, message_entry.clone());
         }
     }
     // Receiver-side pause requests must survive a backend restart, otherwise a
@@ -506,44 +517,25 @@ pub(crate) async fn accept_peer_envelope(
         }
         if !transient_payload && let Some(messages) = inner.peer_messages.get_mut(&pairing_id) {
             messages.retain(|message| message.message_id != envelope_id);
+            messages.splice(..0, evicted);
+            if !history_previously_trimmed {
+                inner.history_trimmed.remove(&pairing_id);
+            }
         }
         return Err(AppError::internal(error.to_string()));
     }
 
-    let transfer = if let Some(file_batch) = file_batch.as_ref() {
-        let first = file_batch.chunks()[0].clone();
-        debug!(
-            chunks = file_batch.chunks().len(),
-            first_index = first.index,
-            total_chunks = first.total_chunks,
-            "persisting received file chunk batch"
-        );
+    let transfer = if let Some((batch, choice)) = file_batch.as_ref().zip(receive_choice) {
         let guard = receive_guard
             .as_deref_mut()
             .ok_or_else(|| AppError::internal("file payload missing inbound file guard"))?;
-        let persisted = persist_file_chunk_batch_locked(state, file_batch, guard).await?;
-        let negotiated = {
-            let inner = state.read_inner();
-            relationship_capabilities(&inner, &pairing_id).map(<[String]>::to_vec)
-        };
+        let progress =
+            crate::transport::file_consent::receive_approved_batch(state, batch, guard, choice)
+                .await?;
+        let inner = state.read_inner();
         Some(with_wire_direction(
-            FileResumeEntry {
-                transfer_id: persisted.transfer_id,
-                file_name: first.file_name,
-                mime_type: first.mime_type,
-                caption: first.caption,
-                content_sha256: first.content_sha256,
-                total_chunks: persisted.total_chunks,
-                received_chunks: persisted.received_chunks,
-                complete: persisted.complete,
-                paused: false,
-                path: persisted.path,
-                storage_mode: "ephemeralEncrypted".to_string(),
-                saved_path: None,
-                saved_storage_mode: None,
-                direction: None,
-            },
-            negotiated.as_deref(),
+            progress,
+            relationship_capabilities(&inner, &pairing_id),
         ))
     } else {
         None
@@ -552,16 +544,19 @@ pub(crate) async fn accept_peer_envelope(
     if let Some(transfer) = transfer.as_ref() {
         let updated_offer = {
             let mut inner = state.write_inner();
-            // Record only after the receive-cache write is durable. The inbound
-            // file guard remains held, so a concurrent retry cannot pass the
-            // dedup recheck until this entry and its acknowledgement are visible.
+            // Record after the selected store accepts the batch. The inbound
+            // file guard keeps retries from racing the acknowledgement.
             if !inner.record_peer_envelope(replay_id.clone()) {
                 return Err(AppError::too_many_requests(
                     "peer replay window is saturated; retry after older envelopes expire",
                 ));
             }
             inner.record_file_envelope_transfer(&replay_id, transfer.clone());
-            mark_inbound_file_offer_progress(&mut inner, &message_entry.pairing_id, transfer)
+            if transfer.storage_mode == applets::file_transfer::SESSION_MEMORY_MODE {
+                None
+            } else {
+                mark_inbound_file_offer_progress(&mut inner, &message_entry.pairing_id, transfer)
+            }
         };
         if let Err(error) = state.persist().await {
             state.write_inner().forget_peer_envelope(&replay_id);
@@ -616,47 +611,54 @@ pub(crate) async fn accept_peer_envelope(
         }
     }
 
-    if message_entry.payload.get("kind").and_then(Value::as_str) == Some("chat")
-        && let Some(body) = message_entry.payload.get("body").and_then(Value::as_str)
-    {
-        debug!(body_bytes = body.len(), "received chat retained in memory");
-    }
-
-    // Answer a pairing-scoped status query with the receiver's durable status
-    // for that transfer. `None` reports that this pairing has no such inbound
-    // transfer; redelivery on the sender remains the fallback.
+    // Report progress for this pairing from the selected receive store.
     let queried_transfer = if let Some(transfer_id) = file_status_query.as_deref() {
         let inner = state.read_inner();
-        crate::transport::file_recovery::receiver_transfer_status(
-            &inner,
-            state.file_dir.as_ref().map(|path| path.as_path()),
-            &inner.receive_cache_context(),
-            &pairing_id,
-            transfer_id,
-        )
-        .map(|entry| with_wire_direction(entry, relationship_capabilities(&inner, &pairing_id)))
+        let cache = inner.receive_cache_context();
+        let memory_status = state.memory_receives.lock().ok().and_then(|memory| {
+            memory
+                .entries(&cache)
+                .find(|entry| entry.transfer_id == transfer_id)
+                .cloned()
+        });
+        memory_status
+            .or_else(|| {
+                crate::transport::file_recovery::receiver_transfer_status(
+                    &inner,
+                    state.file_dir.as_ref().map(|path| path.as_path()),
+                    &cache,
+                    &pairing_id,
+                    transfer_id,
+                )
+            })
+            .map(|entry| with_wire_direction(entry, relationship_capabilities(&inner, &pairing_id)))
     } else {
         None
     };
 
-    if file_status_query.is_none() {
+    let mut response = json!({
+        "accepted": true,
+        "receivedAt": received_at,
+        "transfer": queried_transfer.or(transfer),
+    });
+    // Media senders consume only the acknowledgement. Echoing the packet
+    // retains and serializes an extra copy of the encoded frame.
+    if !is_file_chunk_payload && !is_media_packet_payload(&message_entry.payload) {
+        response["message"] = json!(&message_entry);
+    }
+    if file_status_query.is_none() && !is_file_chunk_payload {
         state.broadcast(WsEvent {
             event_type: "peer_message".to_string(),
             direction: None,
             pairing_id: Some(message_entry.pairing_id.clone()),
             settings: None,
-            message: Some(message_entry.clone()),
+            message: Some(message_entry),
             transfer: None,
         });
         debug!("peer envelope broadcast to local clients");
     }
 
-    Ok(json!({
-        "accepted": true,
-        "receivedAt": received_at,
-        "message": message_entry,
-        "transfer": queried_transfer.or(transfer),
-    }))
+    Ok(response)
 }
 
 /// Mirror receiver-side transfer progress into the durable received file
@@ -771,23 +773,6 @@ fn with_wire_direction(
     entry.direction = capabilities::allows(negotiated, CAPABILITY_FILE_RESUME_DIRECTION)
         .then(|| "incoming".to_string());
     entry
-}
-
-async fn persist_file_chunk_batch_locked(
-    state: &AppState,
-    input: &ValidatedChunkBatch,
-    usage: &mut ReceiveCacheUsage,
-) -> Result<FileChunkResponse, AppError> {
-    // The caller holds `inbound_file_lock`, serializing manifest checks, quota
-    // reservations, chunk writes, progress accounting, and envelope dedup.
-    let file_dir = state.file_dir.as_ref().map(|path| path.as_path());
-    let cache = {
-        let inner = state.read_inner();
-        inner.receive_cache_context()
-    };
-    applets::file_transfer::persist_chunk_batch(file_dir, input, &cache, usage)
-        .await
-        .map_err(map_file_transfer_error)
 }
 
 #[cfg(test)]

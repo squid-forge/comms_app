@@ -46,22 +46,8 @@ async fn persist_chunks(
     let file_name = sanitize_path_component(&input.file_name);
     let scope_dir = scoped_receive_cache_dir(file_dir, cache);
     let transfer_dir = scope_dir.join(&transfer_id);
+    let chunks_dir = transfer_dir.join("chunks");
     let key = &cache.key;
-
-    // Decode the whole bounded batch before creating any cache directories. An
-    // invalid later chunk must not consume a transfer slot or leave residue.
-    let mut decoded_chunks = Vec::with_capacity(inputs.len());
-    for chunk in inputs {
-        let bytes = URL_SAFE_NO_PAD
-            .decode(chunk.data_base64.as_bytes())
-            .map_err(|_| FileTransferError::BadRequest("invalid chunk base64".to_string()))?;
-        if bytes.len() > MAX_FILE_CHUNK_BYTES {
-            return Err(FileTransferError::BadRequest(
-                "decoded file chunk is too large".to_string(),
-            ));
-        }
-        decoded_chunks.push((chunk.index, bytes));
-    }
 
     let manifest_path = transfer_dir.join(ENCRYPTED_MANIFEST_FILE);
     let existing_transfer = fs::metadata(&manifest_path).await.is_ok();
@@ -82,11 +68,42 @@ async fn persist_chunks(
                 "file transfer metadata changed between batches".to_string(),
             ));
         }
+        if existing.get("contentVerified").and_then(Value::as_bool) == Some(true)
+            && saved_chunk_progress(&chunks_dir, input.total_chunks)
+                .await
+                .1
+        {
+            // A retry can recover a lost acknowledgement. A completed file's
+            // verified bytes must remain stable even if the retry differs.
+            usage.record(&input.transfer_id, input.total_chunks, true);
+            return Ok(FileChunkResponse {
+                saved: true,
+                complete: true,
+                path: None,
+                transfer_id: input.transfer_id.clone(),
+                received_chunks: input.total_chunks,
+                total_chunks: input.total_chunks,
+            });
+        }
     } else {
         usage.can_reserve(input.total_chunks)?;
     }
 
-    let chunks_dir = transfer_dir.join("chunks");
+    // Decode the whole bounded batch before creating any cache directories. An
+    // invalid later chunk must not consume a transfer slot or leave residue.
+    let mut decoded_chunks = Vec::with_capacity(inputs.len());
+    for chunk in inputs {
+        let bytes = URL_SAFE_NO_PAD
+            .decode(chunk.data_base64.as_bytes())
+            .map_err(|_| FileTransferError::BadRequest("invalid chunk base64".to_string()))?;
+        if bytes.len() > MAX_FILE_CHUNK_BYTES {
+            return Err(FileTransferError::BadRequest(
+                "decoded file chunk is too large".to_string(),
+            ));
+        }
+        decoded_chunks.push((chunk.index, bytes));
+    }
+
     fs::create_dir_all(&chunks_dir).await.map_err(|error| {
         FileTransferError::StorageUnavailable(format!("failed to create chunk folder: {error}"))
     })?;
@@ -571,7 +588,7 @@ pub(super) fn count_saved_chunks(chunks_dir: &Path) -> usize {
         .count()
 }
 
-pub(super) fn sanitize_path_component(value: &str) -> String {
+pub(crate) fn sanitize_path_component(value: &str) -> String {
     let cleaned = value
         .trim()
         .chars()

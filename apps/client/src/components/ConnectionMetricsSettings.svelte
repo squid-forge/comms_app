@@ -63,12 +63,12 @@
       {/if}
     </svg>
     <footer>
-      <span class="legend-upload"
-        >↑ Upload {formatBitrate(metrics.uploadBps)}</span
-      >
-      <span class="legend-download"
-        >↓ Download {formatBitrate(metrics.downloadBps)}</span
-      >
+      <span class="legend-upload">
+        ↑ Upload {formatBitrate(metrics.uploadBps)}
+      </span>
+      <span class="legend-download">
+        ↓ Download {formatBitrate(metrics.downloadBps)}
+      </span>
     </footer>
   </div>
 

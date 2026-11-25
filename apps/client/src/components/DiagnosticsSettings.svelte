@@ -45,9 +45,9 @@
     {#if entries.length === 0}
       <div class="sidebar-empty">
         <strong>No entries yet</strong>
-        <span
-          >Connection, attachment, and software events will appear here.</span
-        >
+        <span>
+          Connection, attachment, and software events will appear here.
+        </span>
       </div>
     {/if}
     {#each entries.slice(0, 60) as entry (entry.id)}

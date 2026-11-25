@@ -79,7 +79,6 @@ function Build-CommsAndroidApk {
   }
   Invoke-Checked "rustup" @("target", "add", "--toolchain", $RequiredRustChannel, $rustTargets[$target])
   $tauri = Join-Path $ClientRoot "node_modules/.bin/tauri.cmd"
-  Invoke-Checked $tauri @("icon", "../../app-icon.png") $ClientRoot
   $started = [DateTime]::UtcNow
   Invoke-Checked $tauri @("android", "build", "--debug", "--apk", "--ci", "--target", $target) $ClientRoot
   $apkRoot = Join-Path $ClientRoot "src-tauri/gen/android/app/build/outputs/apk"

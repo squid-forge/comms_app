@@ -7,6 +7,9 @@
 export const MAX_FILE_TRANSFER_BYTES = 64 * 1024 * 1024 * 1024;
 /** Mirrored from backend `MAX_FILE_CHUNKS`; the backend remains authoritative. */
 export const MAX_FILE_TRANSFER_CHUNKS = 131_072;
+/** Matches the backend's MAX_FILE_PREVIEW_BYTES. */
+export const MAX_RECEIVED_PREVIEW_BYTES = 16 * 1024 * 1024;
+export const MAX_BUFFERED_BROWSER_EXPORT_BYTES = 64 * 1024 * 1024;
 
 export function fileSizeError(size: number): string {
   if (!Number.isFinite(size) || size <= 0)

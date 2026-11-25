@@ -33,9 +33,9 @@
 
 <header class="conversation-head">
   <div class="titlebar-identity">
-    <span class="workspace-brand" aria-label="Secure Comms"
-      >comms<span aria-hidden="true">/</span></span
-    >
+    <span class="workspace-brand" aria-label="Secure Comms">
+      comms<span aria-hidden="true">/</span>
+    </span>
     <span class="peer-avatar" aria-hidden="true">{peerInitial}</span>
     <div class="conversation-title">
       <h1><bdi>{peerLabel}</bdi></h1>
@@ -45,18 +45,19 @@
           class="trust-state-dot"
           aria-hidden="true"
         ></span>
-        <span class="peer-status-copy"
-          >{pairingId ? peerStatus : "Add a contact to start messaging"}</span
-        >
+        <span class="peer-status-copy">
+          {pairingId ? peerStatus : "Add a contact to start messaging"}
+        </span>
         {#if pairingId}
           <span
             class:verified={peerVerified}
             class="trust-pill"
             title={peerVerified ? "Identity verified" : "Identity not verified"}
-            ><Icon name="shield" size={12} /><span class="trust-copy"
-              >{peerVerified ? "Verified" : "Verify contact"}</span
-            ></span
           >
+            <Icon name="shield" size={12} /><span class="trust-copy">
+              {peerVerified ? "Verified" : "Verify contact"}
+            </span>
+          </span>
         {/if}
       </p>
     </div>
@@ -66,13 +67,16 @@
     <output
       class={`notice titlebar-notice ${notice.level}`}
       role={notice.level === "error" ? "alert" : "status"}
-      ><span>{notice.message}</span><button
+    >
+      <span>{notice.message}</span><button
         class="notice-dismiss"
         aria-label="Dismiss notification"
         title="Dismiss"
-        onclick={ondismissnotice}><Icon name="close" size={14} /></button
-      ></output
-    >
+        onclick={ondismissnotice}
+      >
+        <Icon name="close" size={14} />
+      </button>
+    </output>
   {/if}
 
   <ConnectionIndicator metrics={infrastructureMetrics} />
@@ -88,9 +92,9 @@
         aria-label={contactsOpen ? "Close contacts" : "Open contacts"}
         title={contactsOpen ? "Close contacts" : "Open contacts"}
         onclick={ontogglecontacts}
-        ><Icon name="user-plus" /><span class="control-label">Contacts</span
-        ></button
       >
+        <Icon name="user-plus" /><span class="control-label">Contacts</span>
+      </button>
       <button
         id="conversation-settings-toggle"
         class="toolbar-button workspace-toggle icon-label"
@@ -100,9 +104,9 @@
         aria-label={settingsOpen ? "Close settings" : "Open settings"}
         title={settingsOpen ? "Close settings" : "Open settings"}
         onclick={ontogglesettings}
-        ><Icon name="settings" /><span class="control-label">Settings</span
-        ></button
       >
+        <Icon name="settings" /><span class="control-label">Settings</span>
+      </button>
     </nav>
 
     <button
@@ -111,15 +115,14 @@
         conversationBusy ||
         !storageConfigured ||
         !hasMessages}
-      aria-label={conversationBusy
-        ? "Saving conversation"
-        : "Save conversation"}
+      aria-label={conversationBusy ? "Saving history" : "Save history"}
       title={!storageConfigured
         ? "Encrypted saving is not configured for this app"
-        : "Save conversation with encrypted storage"}
+        : "Save history with encryption"}
       onclick={onsaveconversation}
-      ><Icon name="save" /><span class="control-label">Save chat</span></button
     >
+      <Icon name="save" /><span class="control-label">Save history</span>
+    </button>
     {#if !callLive}
       <button
         class="call-button presentation-launch icon-label"
@@ -131,10 +134,11 @@
           ? "Sending presentation request"
           : "Invite your contact to a presentation"}
         onclick={onstartcall}
-        ><Icon name="monitor" /><span class="control-label"
-          >{callBusy ? "Inviting…" : "Invite to present"}</span
-        ></button
       >
+        <Icon name="monitor" /><span class="control-label">
+          {callBusy ? "Inviting…" : "Invite to present"}
+        </span>
+      </button>
     {/if}
   </div>
 </header>

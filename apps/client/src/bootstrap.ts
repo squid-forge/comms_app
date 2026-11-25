@@ -2,6 +2,8 @@ import {
   bindAndroidBackendOrigin,
   tauriIssueBootstrap,
   tauriPlatformInfo,
+  tauriStartSession,
+  type AndroidSessionChoice,
 } from "./platform/tauri.js";
 import { settleWithin } from "./lib/bootstrapDeadline.js";
 import { isLoopbackBackendUrl } from "./lib/bootstrapUrl.js";
@@ -26,6 +28,50 @@ function backendOrigin(value: string) {
     return new URL(value).origin;
   } catch {
     return "unavailable";
+  }
+}
+
+function showSessionChoices(
+  status: HTMLElement | null,
+  revealDetail: (text: string) => void,
+  available: {
+    savedSessionAvailable?: boolean;
+    legacyProfileAvailable?: boolean;
+  },
+) {
+  const options = document.getElementById("bootstrapProfiles");
+  if (!options) return;
+  const choices = [
+    ["bootstrapTemporary", "temporary", true],
+    ["bootstrapSaved", "savedSession", available.savedSessionAvailable],
+    ["bootstrapLegacy", "legacy", available.legacyProfileAvailable],
+  ] as const;
+  const buttons = options.querySelectorAll("button");
+  if (status) status.textContent = "Choose how to start this session.";
+  options.hidden = false;
+  for (const [id, choice, visible] of choices) {
+    const button = document.getElementById(id);
+    if (!(button instanceof HTMLButtonElement)) continue;
+    button.hidden = !visible;
+    button.onclick = () => {
+      void choose(choice);
+    };
+  }
+
+  async function choose(choice: AndroidSessionChoice) {
+    buttons.forEach((button) => (button.disabled = true));
+    revealDetail("");
+    try {
+      await tauriStartSession(choice);
+      if (options) options.hidden = true;
+      await start();
+    } catch (error) {
+      revealDetail(
+        errorDetail(error, "The selected session could not be started."),
+      );
+    } finally {
+      buttons.forEach((button) => (button.disabled = false));
+    }
   }
 }
 
@@ -56,19 +102,22 @@ async function start() {
       tauriPlatformInfo().catch(() => null),
       deadline - performance.now(),
     );
-    if (!("value" in platformResult)) {
+    if (!("value" in platformResult) || performance.now() >= deadline) {
       if (status)
         status.textContent =
-          "Secure Comms did not start in time. Restart the app. If it continues, copy the logs from Settings.";
+          "Secure Comms did not start in time. Retry startup or close and reopen the app.";
       if (retry) retry.hidden = false;
       return;
     }
     const platform = platformResult.value;
-    if (performance.now() >= deadline) {
-      if (status)
-        status.textContent =
-          "Secure Comms did not start in time. Restart the app. If it continues, copy the logs from Settings.";
-      if (retry) retry.hidden = false;
+    if (
+      platform &&
+      (platform.backendPhase === "failed" ||
+        (platform.backendPhase === "idle" &&
+          (platform.savedSessionAvailable || platform.legacyProfileAvailable)))
+    ) {
+      revealDetail(platform.backendError || "");
+      showSessionChoices(status, revealDetail, platform);
       return;
     }
     if (platform?.backendBaseUrl) {
@@ -160,7 +209,7 @@ async function start() {
     if (platform?.backendError) {
       if (status)
         status.textContent =
-          "Secure Comms could not start. Restart the app. If it continues, copy the logs from Settings.";
+          "Secure Comms could not start. Close and reopen the app. If the problem persists, include the details below in your report.";
       revealDetail(platform.backendError);
       if (retry) retry.hidden = false;
       return;

@@ -24,6 +24,8 @@ pub(crate) struct OutboundFileTransfer {
     pub(crate) caption: Option<String>,
     pub(crate) last_activity_at_unix: i64,
     pub(crate) offer_sent: bool,
+    pub(crate) spooled: bool,
+    pub(crate) consent_confirmed_until: Option<std::time::Instant>,
     pub(crate) batch_in_flight: bool,
     pub(crate) paused_locally: bool,
     pub(crate) paused_by_peer: bool,

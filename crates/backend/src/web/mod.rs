@@ -2,11 +2,14 @@
 
 pub(crate) mod app;
 pub(crate) mod binary_files;
+pub(crate) mod checkpoint;
 pub(crate) mod contacts;
+pub(crate) mod file_consent;
 pub(crate) mod files;
 pub(crate) mod handlers;
 pub(crate) mod media;
 pub(crate) mod messages;
+pub(crate) mod outbound_consent;
 pub(crate) mod outbound_files;
 pub(crate) mod responses;
 pub(crate) mod settings;

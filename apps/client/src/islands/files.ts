@@ -12,6 +12,8 @@ import type {
 } from "../lib/types.js";
 
 const FALLBACK_CHUNK_BYTES = 64 * 1024;
+const CONSENT_POLL_MS = 2_000;
+const CONSENT_WAIT_MS = 15 * 60_000;
 
 interface ActiveFileSend {
   cancelled: boolean;
@@ -29,9 +31,9 @@ class FileSendCancelledError extends Error {
 }
 
 /**
- * Stages bounded binary slices in the encrypted backend spool. Delivery starts
- * after Rust verifies the complete file commitment. Peer acknowledgements own
- * delivery progress; completed staging can resume without the browser's File.
+ * Announces file metadata and waits for consent before staging binary slices.
+ * Rust verifies the complete commitment before delivery. Peer acknowledgements
+ * own delivery progress.
  */
 export class FileBatchSender {
   private readonly getProtocol: () => ProtocolConfig | undefined;
@@ -89,6 +91,25 @@ export class FileBatchSender {
     this.requireActive(active);
   }
 
+  private async waitForConsent(transferId: string, active: ActiveFileSend) {
+    const deadline = performance.now() + CONSENT_WAIT_MS;
+    while (performance.now() < deadline) {
+      await this.waitWhilePaused(active);
+      const { status } = await api.fileOutboundConsent(transferId);
+      this.requireActive(active);
+      if (status === "accepted") return;
+      if (status === "declined")
+        throw new Error("The recipient declined the file.");
+      if (status !== "pending")
+        throw new Error("The recipient's file decision was invalid.");
+      active.report({ phase: "awaitingConsent" });
+      await new Promise((resolve) =>
+        window.setTimeout(resolve, CONSENT_POLL_MS),
+      );
+    }
+    throw new Error("The file offer timed out while waiting for approval.");
+  }
+
   /** Continue a fully staged transfer after a browser/backend restart. */
   async resumeStored(
     transferId: string,
@@ -133,8 +154,9 @@ export class FileBatchSender {
       waiters: new Set(),
     };
     this.activeTransfers.set(transferId, active);
-    report();
+    report({ phase: "awaitingConsent" });
     try {
+      if (sent < totalChunks) await this.waitForConsent(transferId, active);
       while (sent < totalChunks) {
         await this.waitWhilePaused(active);
         report({ inFlightEnd: Math.min(totalChunks, sent + 2) });
@@ -288,14 +310,16 @@ export class FileBatchSender {
       waiters: new Set(),
     };
     this.activeTransfers.set(transferId, active);
-    report();
+    report({ phase: "awaitingConsent" });
 
     try {
+      if (stagedIndex === totalChunks)
+        await this.waitForConsent(transferId, active);
       // An exact commitment/metadata match can reconnect a reselected source
       // to an interrupted encrypted spool. Never upload its durable prefix a
       // second time.
       while (stagedIndex < totalChunks) {
-        await this.waitWhilePaused(active);
+        await this.waitForConsent(transferId, active);
         const batchEnd = Math.min(stagedIndex + batchChunks, totalChunks);
         const bytes = file.slice(
           stagedIndex * chunkBytes,

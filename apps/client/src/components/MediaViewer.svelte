@@ -333,8 +333,9 @@
   >
     <header>
       <div>
-        <strong id="media-viewer-title"><bdi>{transfer.fileName}</bdi></strong
-        ><span>In-app preview</span>
+        <strong id="media-viewer-title">
+          <bdi>{transfer.fileName}</bdi>
+        </strong><span>In-app preview</span>
       </div>
       {#if zoomable}
         <div class="viewer-toolbar" role="group" aria-label="Preview zoom">
@@ -343,21 +344,27 @@
             aria-label="Zoom out"
             title="Zoom out"
             disabled={zoom <= MIN_ZOOM}
-            onclick={zoomOut}><Icon name="zoom-out" /></button
+            onclick={zoomOut}
           >
+            <Icon name="zoom-out" />
+          </button>
           <button
             class="zoom-level"
             aria-label="Reset zoom to fit"
             title="Reset zoom to fit"
-            onclick={resetZoom}>{zoomPercent}%</button
+            onclick={resetZoom}
           >
+            {zoomPercent}%
+          </button>
           <button
             class="icon-button"
             aria-label="Zoom in"
             title="Zoom in"
             disabled={zoom >= MAX_ZOOM}
-            onclick={zoomIn}><Icon name="zoom-in" /></button
+            onclick={zoomIn}
           >
+            <Icon name="zoom-in" />
+          </button>
         </div>
       {/if}
       <button
@@ -365,8 +372,10 @@
         class="icon-button"
         aria-label="Close preview"
         title="Close preview"
-        onclick={onclose}><Icon name="close" /></button
+        onclick={onclose}
       >
+        <Icon name="close" />
+      </button>
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div

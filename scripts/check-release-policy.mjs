@@ -8,12 +8,18 @@ const clientLock = await readJson("apps/client/package-lock.json");
 const tauri = await readJson("apps/client/src-tauri/tauri.conf.json");
 const cargoLock = await readFile(join(repositoryRoot, "Cargo.lock"), "utf8");
 const violations = [];
+const workspaceVersion =
+  /^\[workspace\.package\]\s*\r?\nversion = "([^"]+)"/mu.exec(
+    await readRequiredText("Cargo.toml"),
+  )?.[1];
 const verificationWorkflow = await readRequiredText(
   ".github/workflows/verification.yml",
 );
 
-if (client.version !== tauri.version) {
-  violations.push("package.json and tauri.conf.json versions differ");
+if (client.version !== tauri.version || client.version !== workspaceVersion) {
+  violations.push(
+    "Cargo workspace, package.json, and tauri.conf.json versions differ",
+  );
 }
 if (
   clientLock.lockfileVersion !== 3 ||
@@ -42,7 +48,9 @@ for (const browserGate of [
 
 for (const desktopGate of [
   "os: [ubuntu-24.04, windows-2025, macos-15]",
-  "cargo check --locked -p secure-comms-backend --all-targets",
+  "cargo test --locked -p secure-comms-backend",
+  "--features desktop-release",
+  "node scripts/package-desktop.mjs",
 ]) {
   if (!verificationWorkflow.includes(desktopGate)) {
     violations.push(
@@ -61,7 +69,7 @@ const workflowDirectory = join(repositoryRoot, ".github/workflows");
 for (const path of await workflowFiles(workflowDirectory)) {
   const contents = await readFile(path, "utf8");
   for (const match of contents.matchAll(
-    /^\s*uses:\s*([^\s#]+)(?:\s*#.*)?$/gmu,
+    /^\s*(?:-\s*)?uses:\s*([^\s#]+)(?:\s*#.*)?$/gmu,
   )) {
     const reference = match[1].split("@")[1] ?? "";
     if (!/^[0-9a-f]{40}$/u.test(reference)) {

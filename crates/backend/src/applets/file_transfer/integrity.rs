@@ -73,7 +73,7 @@ pub(super) fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), FileTran
     verify_sha256_digest(&Sha256::digest(bytes), expected)
 }
 
-fn verify_sha256_digest(actual: &[u8], expected: &str) -> Result<(), FileTransferError> {
+pub(super) fn verify_sha256_digest(actual: &[u8], expected: &str) -> Result<(), FileTransferError> {
     // Compare the decoded digests in constant time. The attacker controls both
     // the plaintext and the declared digest, so this is not a secret-timing
     // surface today; it keeps this path consistent with the constant-time token

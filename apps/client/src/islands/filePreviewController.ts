@@ -1,100 +1,78 @@
 import { api } from "../lib/api.js";
 import { isPreviewableMimeType } from "../lib/outgoingPreview.js";
-import { MAX_LOCAL_PREVIEW_ITEMS } from "../lib/previewCache.js";
 import type { Transfer } from "../lib/types.js";
 
 interface PreviewControllerOptions {
   getScope: () => string;
   getTransfer: (transferId: string) => Transfer | undefined;
-  onChange: () => void;
   onError: (message: string, detail?: unknown) => void;
 }
 
-const RETRY_DELAY_MS = 30_000;
-
 /** Loads bounded receiver previews through the authenticated API request path. */
 export class FilePreviewController {
-  private readonly loading = new Map<string, Promise<void>>();
-  private readonly retryAfter = new Map<string, number>();
-  private readonly attempted = new Set<string>();
-  private activeScope = "";
+  private pending:
+    | {
+        key: string;
+        controller: AbortController;
+        work: Promise<Transfer | undefined>;
+      }
+    | undefined;
 
   constructor(private readonly options: PreviewControllerOptions) {}
 
-  loadAll(transfers: Transfer[]): void {
-    const scope = this.captureScope();
-    for (const transfer of transfers.slice(-MAX_LOCAL_PREVIEW_ITEMS)) {
-      void this.load(transfer, scope, false);
-    }
+  cancel(): void {
+    this.pending?.controller.abort();
+    this.pending = undefined;
   }
 
   async ensure(transfer: Transfer): Promise<Transfer | undefined> {
-    const scope = this.captureScope();
-    await this.load(transfer, scope, true);
-    return scope === this.options.getScope()
-      ? this.options.getTransfer(transfer.transferId)
-      : undefined;
-  }
-
-  private async load(
-    transfer: Transfer,
-    scope: string,
-    force: boolean,
-  ): Promise<void> {
-    const requestKey = previewRequestKey(scope, transfer);
+    const scope = this.options.getScope();
     if (
       !scope ||
-      scope !== this.options.getScope() ||
       transfer.outgoing ||
       transfer.removed ||
       !transfer.complete ||
-      transfer.previewUrl ||
       !transfer.contentSha256 ||
-      !isPreviewableMimeType(transfer.mimeType || "") ||
-      (!force && this.attempted.has(requestKey)) ||
-      (!force && (this.retryAfter.get(requestKey) || 0) > Date.now())
+      !isPreviewableMimeType(transfer.mimeType || "")
     )
       return;
-
-    let pending = this.loading.get(requestKey);
-    if (!pending) {
-      pending = this.fetch(scope, transfer, requestKey).finally(() => {
-        this.loading.delete(requestKey);
-      });
-      this.loading.set(requestKey, pending);
-    }
-    await pending;
+    if (transfer.previewUrl) return transfer;
+    const key = JSON.stringify([
+      scope,
+      transfer.transferId,
+      transfer.contentSha256,
+    ]);
+    if (this.pending?.key === key) return this.pending.work;
+    this.cancel();
+    const controller = new AbortController();
+    const work = this.fetch(scope, transfer, controller.signal).finally(() => {
+      if (this.pending?.controller === controller) this.pending = undefined;
+    });
+    this.pending = { key, controller, work };
+    return work;
   }
 
   private async fetch(
     scope: string,
     transfer: Transfer,
-    requestKey: string,
-  ): Promise<void> {
+    signal: AbortSignal,
+  ): Promise<Transfer | undefined> {
     try {
-      const blob = await api.filePreview(transfer.transferId);
-      const previewUrl = URL.createObjectURL(blob);
+      const blob = await api.filePreview(transfer.transferId, signal);
       const current = this.options.getTransfer(transfer.transferId);
       if (
+        signal.aborted ||
         scope !== this.options.getScope() ||
         !samePreviewTarget(current, transfer)
-      ) {
-        URL.revokeObjectURL(previewUrl);
+      )
         return;
-      }
-      if (current.previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-        this.attempted.add(requestKey);
-        this.retryAfter.delete(requestKey);
-        return;
-      }
-      current.previewUrl = previewUrl;
+      if (current.previewUrl) return current;
+      current.previewUrl = URL.createObjectURL(blob);
       current.previewBytes = blob.size;
-      this.attempted.add(requestKey);
-      this.retryAfter.delete(requestKey);
-      this.options.onChange();
+      return current;
     } catch (error) {
       if (
+        signal.aborted ||
         scope !== this.options.getScope() ||
         !samePreviewTarget(
           this.options.getTransfer(transfer.transferId),
@@ -102,24 +80,9 @@ export class FilePreviewController {
         )
       )
         return;
-      this.retryAfter.set(requestKey, Date.now() + RETRY_DELAY_MS);
       this.options.onError("Received-file preview could not be loaded", error);
     }
   }
-
-  private captureScope(): string {
-    const scope = this.options.getScope();
-    if (scope !== this.activeScope) {
-      this.activeScope = scope;
-      this.attempted.clear();
-      this.retryAfter.clear();
-    }
-    return scope;
-  }
-}
-
-function previewRequestKey(scope: string, transfer: Transfer): string {
-  return `${scope}\u0000${transfer.transferId}\u0000${transfer.contentSha256 || ""}`;
 }
 
 function samePreviewTarget(

@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::applets::file_transfer::{
     FILE_STATUS_QUERY_KIND, FILE_TRANSFER_CONTROL_KIND, FILE_TRANSFER_STATUS_KIND,
 };
+use crate::transport::file_consent::FILE_CONSENT_QUERY;
 
 pub(crate) const CAPABILITY_FILE_RESUME_DIRECTION: &str = "fileResumeDirection";
 
@@ -28,6 +29,7 @@ pub(crate) const SUPPORTED_CAPABILITIES: &[&str] = &[
     FILE_TRANSFER_CONTROL_KIND,
     FILE_TRANSFER_STATUS_KIND,
     FILE_STATUS_QUERY_KIND,
+    FILE_CONSENT_QUERY,
     "iroh_media_control",
     "iroh_media_packet",
     "iroh_media_packet_batch",

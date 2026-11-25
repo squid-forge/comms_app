@@ -19,6 +19,8 @@ fn allocation() -> OutboundFileTransfer {
         caption: Some("caption".to_string()),
         last_activity_at_unix: 1,
         offer_sent: false,
+        spooled: true,
+        consent_confirmed_until: None,
         batch_in_flight: false,
         paused_locally: false,
         paused_by_peer: false,
@@ -110,17 +112,23 @@ fn incomplete_durable_outbound_transfers_survive_ttl_pruning() {
     expired.last_activity_at_unix = 1;
     let mut active = allocation();
     active.last_activity_at_unix = OUTBOUND_FILE_TRANSFER_TTL_SECONDS + 1;
+    let mut unapproved = allocation();
+    unapproved.spooled = false;
     inner
         .outbound_file_transfers
         .insert("expired".to_string(), expired);
     inner
         .outbound_file_transfers
         .insert("active".to_string(), active);
+    inner
+        .outbound_file_transfers
+        .insert("unapproved".to_string(), unapproved);
 
     prune_outbound_file_transfers(&mut inner, OUTBOUND_FILE_TRANSFER_TTL_SECONDS + 2);
 
     assert!(inner.outbound_file_transfers.contains_key("expired"));
     assert!(inner.outbound_file_transfers.contains_key("active"));
+    assert!(!inner.outbound_file_transfers.contains_key("unapproved"));
 
     let completed = inner
         .outbound_file_transfers

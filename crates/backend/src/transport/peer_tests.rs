@@ -161,7 +161,9 @@ fn outbound_file_and_media_payloads_are_accepted_by_the_inbound_parser() {
         ))
         .is_ok()
     );
-    assert!(canonical_inbound_payload(&chunk_payload(&chunk)).is_ok());
+    let (canonical, batch) = canonical_inbound_payload(&chunk_payload(&chunk)).unwrap();
+    assert_eq!(canonical, serde_json::json!({ "kind": "file_chunk" }));
+    assert!(batch.is_some());
     assert!(
         canonical_inbound_payload(&chunk_batch_payload(&FileChunkBatchInput {
             chunks: vec![chunk],

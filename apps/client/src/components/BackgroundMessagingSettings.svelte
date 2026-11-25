@@ -43,20 +43,21 @@
 </script>
 
 <div class="status-row">
-  <span>Background messaging</span><strong>{enabled ? "Running" : "Off"}</strong
-  >
+  <span>Background messaging</span><strong>
+    {enabled ? "Running" : "Off"}
+  </strong>
 </div>
 <p class="settings-description">
   Receive messages while the app is in the background. Select Close in the
   notification to stop the app.
 </p>
 <div class="settings-actions">
-  <button disabled={busy} onclick={toggle}
-    >{busy
+  <button disabled={busy} onclick={toggle}>
+    {busy
       ? "Updating…"
       : enabled
         ? "Turn off background messaging"
-        : "Enable background messaging"}</button
-  >
+        : "Enable background messaging"}
+  </button>
 </div>
 {#if error}<p role="alert">{error}</p>{/if}

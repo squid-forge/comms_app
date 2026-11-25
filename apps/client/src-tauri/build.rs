@@ -5,7 +5,11 @@ fn main() {
         return;
     }
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["platform_info", "issue_bootstrap"]),
+        tauri_build::AppManifest::new().commands(&[
+            "platform_info",
+            "issue_bootstrap",
+            "start_session",
+        ]),
     ))
     .expect("failed to build the least-privilege Tauri command manifest");
 }

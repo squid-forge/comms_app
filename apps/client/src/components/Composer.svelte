@@ -290,8 +290,10 @@
         aria-label="Cancel reply"
         title="Cancel reply"
         disabled={busy}
-        onclick={oncancelreply}><Icon name="close" /></button
+        onclick={oncancelreply}
       >
+        <Icon name="close" />
+      </button>
     </div>
   {/if}
 
@@ -306,17 +308,16 @@
           onerror={markAttachmentPreviewFailed}
         />
       {:else}
-        <span class="file-icon"
-          >{file.name.split(".").pop()?.slice(0, 4).toUpperCase() ||
-            "FILE"}</span
-        >
+        <span class="file-icon">
+          {file.name.split(".").pop()?.slice(0, 4).toUpperCase() || "FILE"}
+        </span>
       {/if}
       <div>
-        <strong><bdi>{file.name}</bdi></strong><span
-          >{formatBytes(file.size)} · {removeFileMetadata
+        <strong><bdi>{file.name}</bdi></strong><span>
+          {formatBytes(file.size)} · {removeFileMetadata
             ? "Metadata cleaning on"
-            : "Metadata cleaning off"}</span
-        >
+            : "Metadata cleaning off"}
+        </span>
       </div>
       <button
         class="icon-button ghost"
@@ -326,8 +327,10 @@
         onclick={() => {
           selectFile(null);
           if (fileInput) fileInput.value = "";
-        }}><Icon name="close" /></button
+        }}
       >
+        <Icon name="close" />
+      </button>
       {#if attachmentPreviewUrl && attachmentPreviewUrl !== failedAttachmentPreviewUrl && attachmentPreviewKind === "video"}
         <!-- svelte-ignore a11y_media_has_caption -->
         <video
@@ -361,11 +364,13 @@
         type="button"
         class="primary compact icon-label"
         disabled={busy}
-        onclick={stopRecording}><Icon name="paperclip" />Attach</button
+        onclick={stopRecording}
       >
-      <button type="button" class="ghost icon-label" onclick={cancelRecording}
-        ><Icon name="close" />Cancel</button
-      >
+        <Icon name="paperclip" />Attach
+      </button>
+      <button type="button" class="ghost icon-label" onclick={cancelRecording}>
+        <Icon name="close" />Cancel
+      </button>
     </div>
   {:else}
     <form
@@ -402,8 +407,10 @@
         disabled={busy || disabled || Boolean(file) || Boolean(replyingTo)}
         aria-label="Record a voice message"
         title="Record a voice message"
-        onclick={startRecording}><Icon name="microphone" /></button
+        onclick={startRecording}
       >
+        <Icon name="microphone" />
+      </button>
 
       <textarea
         bind:this={messageInput}
@@ -447,13 +454,15 @@
         disabled={busy ||
           disabled ||
           replyFileConflict ||
-          (!body.trim() && !file)}><Icon name="send" /></button
+          (!body.trim() && !file)}
       >
+        <Icon name="send" />
+      </button>
     </form>
   {/if}
-  {#if disabled}<span id="composer-disabled-reason" class="visually-hidden"
-      >{disabledReason}</span
-    >{/if}
+  {#if disabled}<span id="composer-disabled-reason" class="visually-hidden">
+      {disabledReason}
+    </span>{/if}
   {#if composerError}<p
       id="composer-guidance"
       class="composer-error"

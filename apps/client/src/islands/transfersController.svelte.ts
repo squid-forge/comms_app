@@ -4,14 +4,47 @@ import { type Transfer, type MessagePayload } from "../lib/types";
 import { SvelteSet, SvelteMap } from "svelte/reactivity";
 import { encryptedFileName, type FileSaveOptions } from "../lib/fileSave";
 import { sanitizeFreeText } from "../lib/sanitize";
+import type {
+  FileConsentStatus,
+  FileReceiveDecision,
+} from "../lib/fileConsent";
 import * as transferSync from "../lib/transferSync";
 import { capTransfers } from "../lib/transferSync";
 import { FilePreviewController } from "./filePreviewController";
-import { FileExportController } from "./fileExportController";
+import {
+  FileExportController,
+  type UserFileExport,
+} from "./fileExportController";
 import { FileTransferController } from "./fileTransferController";
 import type { AppRuntime } from "./appRuntime.svelte.js";
 
+interface ChosenReceive {
+  pairingId: string;
+  target: UserFileExport;
+  approved: boolean;
+  saving: boolean;
+}
+
 export class TransfersController {
+  private readonly destinations = new SvelteMap<string, ChosenReceive>();
+  private choosingDestination = false;
+  releaseIdlePreviews() {
+    const active = this.host.mediaViewer?.previewUrl;
+    for (const transfer of this.host.transfers) {
+      const preview = transfer.previewUrl;
+      if (
+        !transfer.complete ||
+        !preview?.startsWith("blob:") ||
+        transfer.mimeType?.startsWith("audio/") ||
+        preview === active
+      )
+        continue;
+      URL.revokeObjectURL(preview);
+      delete transfer.previewUrl;
+      delete transfer.previewBytes;
+    }
+  }
+
   constructor(private readonly host: AppRuntime) {
     this.fileTransfers = new FileTransferController({
       getProtocol: () => this.host.context?.protocol,
@@ -30,8 +63,6 @@ export class TransfersController {
         this.host.transfers.find(
           (item) => !item.outgoing && item.transferId === id,
         ),
-      onChange: () =>
-        (this.host.transfers = this.capTransferList([...this.host.transfers])),
       onError: (message, detail) =>
         this.host.logUi("warning", "files", message, detail),
     });
@@ -62,6 +93,7 @@ export class TransfersController {
       return;
     if (!isCurrent()) return;
     await api.fileRemove(transferId);
+    this.releaseReceiveDestination(transferId);
     if (!isCurrent()) return;
     const removed = this.host.transfers.find(
       (transfer) => transfer.transferId === transferId,
@@ -197,27 +229,150 @@ export class TransfersController {
     return saved;
   };
   openMediaViewer = async (transfer: Transfer) => {
+    const sequence = ++this.previewSequence;
     const pairingId = this.host.pairingId;
+    this.releaseViewer();
+    if (transfer.previewUrl) this.filePreviews.cancel();
     const ready = transfer.previewUrl
       ? transfer
       : await this.filePreviews.ensure(transfer);
-    if (this.host.stopped || this.host.pairingId !== pairingId) return;
+    if (
+      this.host.stopped ||
+      this.host.pairingId !== pairingId ||
+      sequence !== this.previewSequence
+    )
+      return;
     if (!ready?.previewUrl) {
       this.host.tell("This file preview is unavailable.", "error");
       return;
     }
     this.host.mediaViewer = ready;
+    this.host.transfers = this.capTransferList([...this.host.transfers]);
+  };
+  decideIncomingOffer = (decision: FileReceiveDecision) =>
+    this.host.run(async () => {
+      const pairingId = this.host.pairingId;
+      const id = decision.commitment.transferId;
+      const message = this.host.messages.find(
+        (item) => item.messageId === decision.offerId,
+      );
+      let chosen: ChosenReceive | undefined;
+      if (decision.choice === "selectedDestination") {
+        if (this.choosingDestination || this.destinations.size >= 4)
+          throw new Error(
+            "Finish or remove a pending save before choosing another destination.",
+          );
+        if (!message || this.destinations.has(id)) return;
+        this.choosingDestination = true;
+        try {
+          const target = await this.fileExports.chooseReceiveDestination(
+            id,
+            message.payload.fileName || "received-file",
+            message.payload.mimeType || "application/octet-stream",
+            decision.commitment.size,
+          );
+          if (!target) return;
+          if (this.host.stopped || this.host.pairingId !== pairingId) {
+            await target.abort();
+            return;
+          }
+          chosen = { pairingId, target, approved: false, saving: false };
+          this.destinations.set(id, chosen);
+        } finally {
+          this.choosingDestination = false;
+        }
+      }
+      let status: FileConsentStatus;
+      try {
+        ({ status } = await api.fileReceiveDecision(decision));
+      } catch (error) {
+        if (chosen) this.releaseReceiveDestination(id);
+        throw error;
+      }
+      if (chosen && status === "accepted") chosen.approved = true;
+      else this.releaseReceiveDestination(id);
+      if (this.host.stopped || this.host.pairingId !== pairingId) return;
+      const currentMessage = this.host.messages.find(
+        (item) => item.messageId === decision.offerId,
+      );
+      if (currentMessage)
+        this.host.messageActions.upsertMessage({
+          ...currentMessage,
+          payload: { ...currentMessage.payload, receiveConsent: status },
+        });
+      if (chosen?.approved) {
+        if (currentMessage) this.applyIncomingOffer(currentMessage.payload);
+        const transfer = this.host.transfers.find(
+          (item) => !item.outgoing && item.transferId === id,
+        );
+        if (transfer) this.saveToReceiveDestination(transfer);
+      }
+    });
+  saveToReceiveDestination = (transfer: Transfer) => {
+    const id = transfer.transferId;
+    const downloadUrl = transfer.downloadUrl;
+    const chosen = this.destinations.get(id);
+    if (
+      !chosen?.approved ||
+      chosen.saving ||
+      transfer.outgoing ||
+      transfer.removed ||
+      !transfer.complete ||
+      !downloadUrl ||
+      chosen.pairingId !== this.host.pairingId
+    )
+      return;
+    chosen.saving = true;
+    void (async () => {
+      try {
+        await chosen.target.save(downloadUrl);
+        if (this.destinations.get(id) === chosen)
+          this.host.tell("File saved to the chosen destination.", "ok");
+      } catch {
+        if (this.destinations.get(id) === chosen)
+          this.host.tell(
+            "The file could not be saved. Its verified copy is available to save again in this session.",
+            "error",
+          );
+      } finally {
+        if (this.destinations.get(id) === chosen)
+          this.releaseReceiveDestination(id);
+      }
+    })();
+  };
+  private releaseReceiveDestination(id: string) {
+    const chosen = this.destinations.get(id);
+    if (!chosen) return;
+    this.destinations.delete(id);
+    void chosen.target.abort().catch(() => {});
+  }
+  cancelReceiveDestinations = () => {
+    for (const id of this.destinations.keys())
+      this.releaseReceiveDestination(id);
   };
   closeMediaViewer = () => {
-    const previewUrl = this.host.mediaViewer?.previewUrl || "";
-    const remainsTracked = this.host.transfers.some(
+    ++this.previewSequence;
+    this.filePreviews.cancel();
+    this.releaseViewer();
+  };
+  private releaseViewer() {
+    const viewer = this.host.mediaViewer;
+    if (!viewer) return;
+    this.host.mediaViewer = null;
+    const previewUrl = viewer.previewUrl || "";
+    const tracked = this.host.transfers.find(
       (transfer) => transfer.previewUrl === previewUrl,
     );
-    this.host.mediaViewer = null;
-    this.host.transfers = this.capTransferList([...this.host.transfers]);
-    if (previewUrl.startsWith("blob:") && !remainsTracked)
+    if (previewUrl.startsWith("blob:") && (!tracked || !viewer.outgoing)) {
+      if (tracked) {
+        tracked.previewUrl = "";
+        tracked.previewBytes = 0;
+      }
       URL.revokeObjectURL(previewUrl);
-  };
+    }
+    this.host.transfers = this.capTransferList([...this.host.transfers]);
+  }
+  private previewSequence = 0;
   fileTransfers: FileTransferController;
   filePreviews: FilePreviewController;
   fileExports: FileExportController;
@@ -248,6 +403,7 @@ export class TransfersController {
         data.outgoingResumes || [],
       );
       this.host.transfers = this.capTransferList(reconciled.items);
+      refreshed.forEach(this.saveToReceiveDestination);
       reconciled.outgoingToResume.forEach((transfer) =>
         this.fileTransfers.resumeStored(transfer),
       );
@@ -299,14 +455,8 @@ export class TransfersController {
         );
     }
   }
-  hydrateIncomingTransfers = (items: Transfer[]) => {
-    const hydrated = transferSync.hydrateIncomingTransfers(
-      items,
-      this.host.transfers,
-    );
-    this.filePreviews.loadAll(hydrated);
-    return hydrated;
-  };
+  hydrateIncomingTransfers = (items: Transfer[]) =>
+    transferSync.hydrateIncomingTransfers(items, this.host.transfers);
   applyIncomingOffer = (payload: MessagePayload) => {
     const transferId = payload?.transferId;
     if (

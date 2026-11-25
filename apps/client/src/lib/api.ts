@@ -1,3 +1,10 @@
+import { userMessageForRequestFailure } from "./apiErrors.ts";
+import type {
+  ArchivedHistory,
+  CheckpointStatus,
+  HistorySelection,
+} from "./checkpoint.ts";
+import { parseHistoryWindow, type HistoryWindow } from "./historyWindow.ts";
 import { monotonicNow } from "./monotonicClock.ts";
 import type {
   Context,
@@ -15,11 +22,27 @@ import {
 import { sanitizeDisplayName } from "./sanitize.ts";
 import { sessionProof } from "./sessionProof.ts";
 import { isRecord } from "./validation.ts";
+import { readBoundedBlob } from "./boundedBlob.ts";
+import type { FileConsentStatus, FileReceiveDecision } from "./fileConsent";
+import {
+  MAX_BUFFERED_BROWSER_EXPORT_BYTES,
+  MAX_RECEIVED_PREVIEW_BYTES,
+} from "./fileLimits.ts";
 
 const CLIENT_INSTANCE_KEY = "secure-comms-client-instance";
 const CLIENT_INSTANCE_CHANNEL = "secure-comms-client-instances";
 let clientInstancePromise: Promise<string> | null = null;
 const clientInstanceChannels: BroadcastChannel[] = [];
+
+export function clearClientInstance(): void {
+  clientInstancePromise = null;
+  for (const channel of clientInstanceChannels.splice(0)) channel.close();
+  try {
+    sessionStorage.removeItem(CLIENT_INSTANCE_KEY);
+  } catch {
+    // This tab may not have access to browser storage.
+  }
+}
 
 export class ClientRequestError extends Error {
   diagnosticDetail: string;
@@ -49,106 +72,6 @@ export function observeApiRequests(
 ): () => void {
   requestMetricObservers.add(observer);
   return () => requestMetricObservers.delete(observer);
-}
-
-export function userMessageForRequestFailure({
-  path,
-  status,
-  serverMessage = "",
-  timedOut = false,
-  networkFailure = false,
-}: {
-  path: string;
-  status?: number;
-  serverMessage?: string;
-  timedOut?: boolean;
-  networkFailure?: boolean;
-}) {
-  const peerAction =
-    /messages|conversation|client\/files|files\/chunks|media-control|media-packets/.test(
-      path,
-    );
-  const normalized = serverMessage.toLowerCase();
-  if (timedOut) {
-    return peerAction
-      ? "The contact did not respond in time. Check the conversation before retrying to avoid a duplicate action."
-      : "The app did not respond in time. Retry the connection.";
-  }
-  if (networkFailure) {
-    return "The app connection is unavailable. Retry the connection or restart Secure Comms.";
-  }
-  if (status === 401) {
-    return "Your session is no longer valid. Retry the connection to start a fresh session.";
-  }
-  if (normalized.includes("verify the active peer")) {
-    return "Open Contacts and verify this contact's identity before continuing.";
-  }
-  if (
-    status === 503 ||
-    normalized.includes("failed to contact peer") ||
-    normalized.includes("peer rejected") ||
-    normalized.includes("peer capsule")
-  ) {
-    return "The contact is unavailable. Check that both devices are online and the contact is verified.";
-  }
-  if (status === 403) {
-    return "Your connection is no longer authorized. Retry the connection or restart Secure Comms.";
-  }
-  if (
-    normalized.includes("unsupported") ||
-    normalized.includes("incompatible")
-  ) {
-    return "The contact's app version does not support this action.";
-  }
-  if (
-    normalized.includes("configure a peer") ||
-    normalized.includes("save a trusted peer")
-  ) {
-    return "Open Contacts and add a contact before using this action.";
-  }
-  if (normalized.includes("gpg recipient")) {
-    return "Encrypted saving is not configured for this app.";
-  }
-  if (normalized.includes("receive cache quota")) {
-    return "Received-file storage is full. Remove completed local copies and try again.";
-  }
-  if (
-    normalized.includes("another client window") ||
-    normalized.includes("another client")
-  ) {
-    return "This presentation or transfer is active in another Secure Comms window.";
-  }
-  if (
-    status === 400 &&
-    path.includes("peer-link") &&
-    normalized.includes("own handshake link")
-  ) {
-    return "This pairing link belongs to your app. Use the link from your contact's app.";
-  }
-  if (status === 400 && path.includes("peer-link")) {
-    return "The pairing link is invalid or expired. Ask your contact for a new link.";
-  }
-  if (status === 400 && path.includes("identity")) {
-    return "Enter a valid display name and try again.";
-  }
-  if (status === 400 && path.includes("media")) {
-    return "This action is unavailable at this stage of the presentation.";
-  }
-  if (status === 400 && path.includes("files")) {
-    return "The file action could not be completed. Check the file and try again.";
-  }
-  if (status === 507) {
-    return "The file could not be prepared. Free storage space, check the save folder, then resume.";
-  }
-  if (status !== undefined && status >= 500) {
-    return "The app could not complete the request. Try again or restart Secure Comms.";
-  }
-  if (status === 400) {
-    return "This action could not be completed. Refresh the app and try again.";
-  }
-  return status
-    ? `The request could not be completed (${status}).`
-    : "The request could not be completed.";
 }
 
 function clientInstanceId() {
@@ -373,7 +296,7 @@ function emitRequestMetric(metric: ApiRequestMetric): void {
 }
 
 function isPeerDeliveryPath(path: string): boolean {
-  return /^\/api\/client\/(?:messages|conversation\/both|media-control|media-packets\/batch|files\/(?:transfers\/(?:deliver|status)|transfer-control|[^/]+\/(?:both|note)))/u.test(
+  return /^\/api\/client\/(?:messages|conversation\/both|media-control|media-packets\/batch|files\/(?:transfers\/(?:consent|deliver|status)|transfer-control|[^/]+\/(?:both|note)))/u.test(
     path,
   );
 }
@@ -384,7 +307,11 @@ function utf8Bytes(value: string): number {
     : value.length;
 }
 
-async function requestBlob(path: string, timeoutMs = 90_000): Promise<Blob> {
+async function requestBlob(
+  path: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<Blob> {
   if (!isLocalApiPath(path)) {
     throw new ClientRequestError(
       "The app blocked an invalid local-service request.",
@@ -392,6 +319,10 @@ async function requestBlob(path: string, timeoutMs = 90_000): Promise<Blob> {
     );
   }
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const timeoutMs = 90_000;
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const instanceId = await clientInstanceId();
@@ -421,7 +352,7 @@ async function requestBlob(path: string, timeoutMs = 90_000): Promise<Blob> {
         response.status,
       );
     }
-    return await response.blob();
+    return await readBoundedBlob(response, maxBytes);
   } catch (error) {
     if (error instanceof ClientRequestError) throw error;
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -436,6 +367,7 @@ async function requestBlob(path: string, timeoutMs = 90_000): Promise<Blob> {
     );
   } finally {
     window.clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
   }
 }
 
@@ -454,6 +386,7 @@ export async function streamFileDownload(
   path: string,
   onChunk: (chunk: Uint8Array) => void | Promise<void>,
   stallTimeoutMs = 120_000,
+  cancellation?: AbortSignal,
 ): Promise<void> {
   if (!isLocalApiPath(path)) {
     throw new ClientRequestError(
@@ -462,6 +395,9 @@ export async function streamFileDownload(
     );
   }
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  cancellation?.addEventListener("abort", cancel, { once: true });
+  if (cancellation?.aborted) cancel();
   let timeout = window.setTimeout(() => controller.abort(), stallTimeoutMs);
   const refreshTimeout = () => {
     window.clearTimeout(timeout);
@@ -517,12 +453,15 @@ export async function streamFileDownload(
     );
   } finally {
     window.clearTimeout(timeout);
+    cancellation?.removeEventListener("abort", cancel);
+    controller.abort();
   }
 }
 
 interface MessagesResponse {
   pairingId: string;
   messages: Message[];
+  history?: HistoryWindow;
 }
 
 interface HandshakeResponse {
@@ -603,6 +542,7 @@ export const api = {
     return {
       ...response,
       messages: response.messages.map(sanitizeMessage),
+      history: parseHistoryWindow(response.history),
     };
   },
   identity: (displayName: string) =>
@@ -687,6 +627,13 @@ export const api = {
       "POST",
       file,
     ),
+  fileOutboundConsent: (transferId: string) =>
+    request<{ status: FileConsentStatus }>(
+      "/api/client/files/transfers/consent",
+      "POST",
+      { transferId },
+      90_000,
+    ),
   fileUpload: (transferId: string, index: number, bytes: Blob) =>
     request<FileBatchResponse>(
       `/api/client/files/transfers/${encodeURIComponent(transferId)}/chunks/${index}`,
@@ -708,6 +655,12 @@ export const api = {
       { transferId },
       90_000,
     ),
+  fileReceiveDecision: (decision: FileReceiveDecision) =>
+    request<{ status: FileConsentStatus }>(
+      "/api/client/files/receive-decision",
+      "POST",
+      decision,
+    ),
   fileTransferControl: (transferId: string, paused: boolean) =>
     request(
       "/api/client/files/transfer-control",
@@ -723,9 +676,14 @@ export const api = {
       outgoingResumes: (response.outgoingResumes || []).map(sanitizeTransfer),
     };
   },
-  filePreview: (transferId: string) =>
-    requestBlob(`/api/files/preview/${encodeURIComponent(transferId)}`),
-  fileDownloadBlob: (path: string) => requestBlob(path),
+  filePreview: (transferId: string, signal?: AbortSignal) =>
+    requestBlob(
+      `/api/files/preview/${encodeURIComponent(transferId)}`,
+      MAX_RECEIVED_PREVIEW_BYTES,
+      signal,
+    ),
+  fileDownloadBlob: (path: string) =>
+    requestBlob(path, MAX_BUFFERED_BROWSER_EXPORT_BYTES),
   fileSave: (transferId: string, gpgFingerprint: string) =>
     request<FileSaveResponse>(
       "/api/files/save",
@@ -739,11 +697,11 @@ export const api = {
     ),
   fileRemove: (transferId: string) =>
     request(`/api/files/${encodeURIComponent(transferId)}`, "DELETE"),
-  saveConversation: () =>
+  saveConversation: (pairingId: string) =>
     request(
       "/api/client/conversations/save",
       "POST",
-      { pairingId: null, storageMode: "permanentGpg", gpgRecipient: "" },
+      { pairingId, storageMode: "permanentGpg", gpgRecipient: "" },
       90_000,
     ),
   mediaControl: (control: unknown) =>
@@ -757,6 +715,24 @@ export const api = {
     request<WebSocketTicketResponse>("/api/client/ws-ticket", "POST"),
   rotateSession: () =>
     request<SessionRotationResponse>("/api/client/session/rotate", "POST"),
+  endSession: () => request("/api/client/session/end", "POST"),
+  checkpointStatus: () =>
+    request<CheckpointStatus>("/api/client/session/checkpoint"),
+  saveCheckpoint: (
+    history: HistorySelection,
+    options: { pairingId?: string; expectedRevision: string },
+  ) =>
+    request<CheckpointStatus>("/api/client/session/checkpoint", "POST", {
+      history,
+      ...options,
+    }),
+  checkpointHistory: (revision: string, contact: number, before?: number) => {
+    const query = new URLSearchParams({ revision, contact: String(contact) });
+    if (before !== undefined) query.set("before", String(before));
+    return request<ArchivedHistory>(
+      `/api/client/session/checkpoint/history?${query}`,
+    );
+  },
 };
 
 function sanitizeContext(context: Context): Context {

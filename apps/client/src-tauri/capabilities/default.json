@@ -4,5 +4,5 @@
   "description": "Bundled startup page access to the embedded backend lifecycle only.",
   "local": true,
   "windows": ["main"],
-  "permissions": ["allow-platform-info", "allow-issue-bootstrap"]
+  "permissions": ["allow-platform-info", "allow-issue-bootstrap", "allow-start-session"]
 }

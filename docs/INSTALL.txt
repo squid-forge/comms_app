@@ -1,0 +1,23 @@
+Secure Comms desktop alpha
+
+Extract the entire archive. Keep the executable and its web folder together.
+
+Windows
+  Open Secure Comms.exe.
+
+Linux and macOS
+  Open a terminal in the extracted folder and run ./secure-comms.
+  Linux requires a desktop browser launcher such as xdg-open or gio.
+
+Keep the Secure Comms terminal open while using the app. Press Ctrl+C to end
+the temporary session. The next launch starts with a fresh identity. To reopen
+a previous desktop profile, use --open-previous-profile from a terminal.
+To keep your current identity and selected text history, open Settings,
+then Saved session. Use --restore-session on a later launch to reuse that
+identity. Pair and verify contacts again after restoring.
+
+These desktop builds are unsigned. Verify the SHA-256 checksum against the
+release before opening. Use this unaudited alpha with non-sensitive data.
+
+Release assets, checksums, and corresponding source
+https://github.com/squid-forge/comms/releases

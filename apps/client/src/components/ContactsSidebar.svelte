@@ -51,13 +51,15 @@
       class="sidebar-close ghost"
       aria-label="Close contacts"
       title="Close contacts"
-      onclick={onclose}><Icon name="close" size={16} /></button
+      onclick={onclose}
     >
+      <Icon name="close" size={16} />
+    </button>
   </header>
 
-  <button class="primary sidebar-primary-action icon-label" onclick={onadd}
-    ><Icon name="user-plus" />Add trusted contact</button
-  >
+  <button class="primary sidebar-primary-action icon-label" onclick={onadd}>
+    <Icon name="user-plus" />Add trusted contact
+  </button>
 
   <div class="contact-list">
     {#if contacts.length === 0 && !pendingContactName}
@@ -73,9 +75,9 @@
     {#if pendingContactName}
       <article class="contact-card pending-contact">
         <button class="contact-select" onclick={onresumepairing}>
-          <span class="contact-avatar" aria-hidden="true"
-            >{contactInitials(pendingContactName)}</span
-          >
+          <span class="contact-avatar" aria-hidden="true">
+            {contactInitials(pendingContactName)}
+          </span>
           <span class="contact-copy">
             <strong><bdi>{pendingContactName}</bdi></strong>
             <small>Pairing setup incomplete</small>
@@ -86,8 +88,10 @@
           class="contact-remove ghost"
           aria-label={`Continue pairing ${pendingContactName}`}
           title="Continue pairing"
-          onclick={onresumepairing}><Icon name="user-plus" size={15} /></button
+          onclick={onresumepairing}
         >
+          <Icon name="user-plus" size={15} />
+        </button>
       </article>
     {/if}
 
@@ -103,9 +107,9 @@
             : undefined}
           onclick={() => onselect(contact)}
         >
-          <span class="contact-avatar" aria-hidden="true"
-            >{contactInitials(contact.nickname)}</span
-          >
+          <span class="contact-avatar" aria-hidden="true">
+            {contactInitials(contact.nickname)}
+          </span>
           <span class="contact-copy">
             <strong><bdi>{contact.nickname}</bdi></strong>
             <small>
@@ -123,8 +127,9 @@
             aria-label={`Remove ${contact.nickname} from contacts`}
             title="Remove contact from this device"
             onclick={() => onremove(contact)}
-            ><Icon name="close" size={15} /></button
           >
+            <Icon name="close" size={15} />
+          </button>
         {/if}
       </article>
     {/each}

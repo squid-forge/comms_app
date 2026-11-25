@@ -39,8 +39,19 @@ const MAX_TINY_JSON_BODY_BYTES: usize = 4 * 1024;
 const MAX_PEER_LINK_JSON_BODY_BYTES: usize = 20 * 1024;
 const MAX_MESSAGE_JSON_BODY_BYTES: usize = 32 * 1024;
 const MAX_CONTACTS_JSON_BODY_BYTES: usize = 256 * 1024;
+const SESSION_DRAIN_TIMEOUT: StdDuration = StdDuration::from_secs(2);
 pub async fn run_from_env() -> Result<()> {
+    let checking_bundle = std::env::args().nth(1).as_deref() == Some("--check-bundle");
+    if checking_bundle {
+        anyhow::ensure!(
+            cfg!(feature = "desktop-release"),
+            "build the desktop app with --features desktop-release"
+        );
+    }
     let options = CliOptions::from_env()?;
+    if checking_bundle {
+        return Ok(());
+    }
     serve_with_shutdown(options, shutdown_signal(), |_| {}).await
 }
 
@@ -84,6 +95,7 @@ where
     let credentials_path = options
         .state_dir
         .as_ref()
+        .filter(|_| !options.native_bootstrap)
         .map(|state_dir| state_dir.join("boot-credentials.json"));
 
     if let Some(credentials_path) = credentials_path.as_ref() {
@@ -110,11 +122,14 @@ where
         }
     }
 
-    print_boot_sheet(&summary, credentials_path.as_deref());
-    start_capsule_accept_loop(app_state.clone());
-    // Heal outbound transfers whose completion the receiver recorded but this
-    // sender never acknowledged, without requiring a visible browser tab.
-    crate::transport::file_recovery::spawn_outbound_transfer_recovery(app_state.clone());
+    if !options.native_bootstrap {
+        print_boot_sheet(&summary, credentials_path.as_deref());
+    }
+    let capsule_ingress = start_capsule_accept_loop(app_state.clone());
+    if !app_state.is_temporary_profile() {
+        // Reconcile restored transfers even when no client tab is open.
+        crate::transport::file_recovery::spawn_outbound_transfer_recovery(app_state.clone());
+    }
 
     if let Some(diagnostics) = diagnostics.as_ref() {
         diagnostics::print_sheet(diagnostics);
@@ -136,6 +151,7 @@ where
     });
 
     if options.launch_browser {
+        let browser_executable = options.browser_executable;
         let bootstrap_url = summary
             .bootstrap_url
             .clone()
@@ -144,29 +160,44 @@ where
             // Let the Axum serve future begin polling before the browser makes
             // its first loopback request.
             tokio::time::sleep(StdDuration::from_millis(75)).await;
-            match tokio::task::spawn_blocking(move || {
-                crate::server::browser::open_default_browser(&bootstrap_url)
-            })
-            .await
+            if let Err(error) =
+                crate::server::browser::open_browser(&bootstrap_url, browser_executable.as_deref())
+                    .await
             {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => warn!(error = %error, "failed to open the default browser"),
-                Err(error) => warn!(error = %error, "default-browser launcher task failed"),
+                warn!(error = %error, "failed to open the browser");
             }
         });
     }
 
     let capsule = app_state.capsule.clone();
-    let app = build_router(app_state);
+    let mut shutdown_waiter = app_state.session_ending.subscribe();
+    let mut timeout_waiter = shutdown_waiter.clone();
+    let memory_receives = app_state.memory_receives.clone();
+    let app = build_router(app_state.clone());
     info!("Secure Comms Alpha listening on http://{}", bind_addr);
 
-    let result = axum::serve(
+    let server = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown)
-    .await;
+    .with_graceful_shutdown(async move {
+        tokio::select! {
+            _ = shutdown => { app_state.stop_session(SessionLifecycle::Shutdown); }
+            _ = shutdown_waiter.wait_for(|phase| *phase != SessionLifecycle::Running) => {}
+        }
+    });
+    let result = tokio::select! {
+        result = server => result,
+        _ = async {
+            let _ = timeout_waiter.wait_for(|phase| *phase == SessionLifecycle::EndedByUser).await;
+            tokio::time::sleep(SESSION_DRAIN_TIMEOUT).await;
+        } => Ok(()),
+    };
     capsule.close().await;
+    let _ = capsule_ingress.await;
+    if let Ok(mut files) = memory_receives.lock() {
+        files.clear();
+    }
     result?;
 
     Ok(())
@@ -222,6 +253,10 @@ pub(crate) fn build_router(state: AppState) -> Router {
             "/api/client/session/rotate",
             post(crate::web::app::rotate_session).layer(DefaultBodyLimit::max(0)),
         )
+        .route(
+            "/api/client/session/end",
+            post(crate::web::app::end_session).layer(DefaultBodyLimit::max(0)),
+        )
         .route("/api/client/forget", post(client_forget))
         .route("/api/client/handshake-link", get(client_handshake_link))
         .route(
@@ -269,6 +304,16 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route("/api/client/files/{id}/note", post(client_attach_file_note))
         .route("/api/client/conversations/save", post(save_conversation))
         .route(
+            "/api/client/session/checkpoint",
+            get(crate::web::checkpoint::summary)
+                .post(crate::web::checkpoint::save)
+                .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
+        )
+        .route(
+            "/api/client/session/checkpoint/history",
+            get(crate::web::checkpoint::history),
+        )
+        .route(
             "/api/client/files/transfers",
             post(client_file_transfer_start).layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
         )
@@ -288,6 +333,11 @@ pub(crate) fn build_router(state: AppState) -> Router {
             )),
         )
         .route(
+            "/api/client/files/transfers/consent",
+            post(crate::web::outbound_consent::outbound_consent)
+                .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
+        )
+        .route(
             "/api/client/files/transfers/deliver",
             post(client_file_transfer_deliver)
                 .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
@@ -295,6 +345,11 @@ pub(crate) fn build_router(state: AppState) -> Router {
         .route(
             "/api/client/files/transfers/status",
             post(client_file_transfer_status)
+                .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
+        )
+        .route(
+            "/api/client/files/receive-decision",
+            post(crate::web::file_consent::receive_decision)
                 .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
         )
         .route(
@@ -399,6 +454,12 @@ pub(crate) async fn local_host_only(
         );
     }
 
+    if state.session_is_ending() {
+        return with_security_headers(
+            (StatusCode::GONE, "the local session has ended").into_response(),
+        );
+    }
+
     if request_is_api_or_ws(&request) {
         let request_proof = request
             .headers()
@@ -426,7 +487,8 @@ pub(crate) async fn local_host_only(
         request.extensions_mut().insert(session);
     }
 
-    with_security_headers_for_authority(next.run(request).await, trusted_authority.as_deref())
+    let response = super::work_admission::run(&state.work_budget, request, next).await;
+    with_security_headers_for_authority(response, trusted_authority.as_deref())
 }
 
 pub(crate) fn request_remote_is_loopback(request: &Request) -> bool {

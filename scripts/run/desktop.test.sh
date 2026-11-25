@@ -17,9 +17,10 @@ cargo() { events+=("cargo:$*"); }
 desktop_check >/dev/null
 [[ "${events[*]}" == "desktop-doctor build-web cargo:check --locked -p secure-comms-backend --all-targets" ]]
 
-desktop_test_root="$(mktemp -d -t comms-desktop-browser-test.XXXXXXXX)"
+test_tmp_root="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+desktop_test_root="$(mktemp -d "$test_tmp_root/comms-desktop-browser-test.XXXXXXXX")"
 cleanup() {
-  [[ "$desktop_test_root" == /tmp/comms-desktop-browser-test.* ]] || return 1
+  [[ "$desktop_test_root" == "$test_tmp_root"/comms-desktop-browser-test.* ]] || return 1
   rm -rf -- "$desktop_test_root"
 }
 trap cleanup EXIT

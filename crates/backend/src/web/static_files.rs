@@ -153,7 +153,7 @@ fn valid_optional_port(value: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical_public_file, is_safe_relative_path, wildcard_host_port};
+    use super::{is_safe_relative_path, wildcard_host_port};
 
     #[test]
     fn static_paths_require_normal_relative_components() {
@@ -179,6 +179,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn final_component_symlinks_cannot_escape_the_public_directory() {
+        use super::canonical_public_file;
         use std::{fs as std_fs, os::unix::fs::symlink};
 
         let root = std::env::temp_dir().join(format!(

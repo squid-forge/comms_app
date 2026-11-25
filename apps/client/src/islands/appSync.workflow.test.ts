@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../lib/api";
+import * as fileApi from "../lib/api";
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import MessageBubble from "../components/MessageBubble.svelte";
-import type { FileSendProgress, FileSendResult, Transfer } from "../lib/types";
+import type {
+  FileSendProgress,
+  FileSendResult,
+  Message,
+  Transfer,
+} from "../lib/types";
 import { FileBatchSender } from "./files";
+import { FileExportController } from "./fileExportController";
 import { AppRuntime } from "./appRuntime.svelte.js";
+
+const { api } = fileApi;
 
 function outgoing(patch: Partial<Transfer> = {}): Transfer {
   return {
@@ -33,6 +41,145 @@ describe("file reconciliation scheduling", () => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("approves a destination only after selection and saves a completed receive once", async () => {
+    const app = new AppRuntime();
+    const id = "file_consent_destination";
+    app.messages = [
+      {
+        messageId: "offer",
+        direction: "received",
+        receivedAt: "",
+        fromDisplayName: "Peer",
+        payload: {
+          kind: "file_offer",
+          transferId: id,
+          fileName: "report.txt",
+          mimeType: "text/plain",
+        },
+      },
+    ];
+    const decision = {
+      offerId: "offer",
+      commitment: { transferId: id, size: 3, contentSha256: "a".repeat(64) },
+      choice: "selectedDestination" as const,
+    };
+    const approve = vi
+      .spyOn(api, "fileReceiveDecision")
+      .mockResolvedValue({ status: "accepted" });
+    let select!: (
+      selection: Awaited<
+        ReturnType<
+          typeof app.transferActions.fileExports.chooseReceiveDestination
+        >
+      >,
+    ) => void;
+    vi.spyOn(app.transferActions.fileExports, "chooseReceiveDestination")
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (select = resolve)),
+      );
+
+    await app.transferActions.decideIncomingOffer(decision);
+    expect(approve).not.toHaveBeenCalled();
+    const pending = app.transferActions.decideIncomingOffer(decision);
+    expect(approve).not.toHaveBeenCalled();
+    const save = vi.fn(async () => {});
+    select({ destination: "browser", save, abort: async () => {} });
+    await pending;
+    expect(approve).toHaveBeenCalledOnce();
+    expect(approve).toHaveBeenCalledWith(decision);
+    expect(save).not.toHaveBeenCalled();
+
+    const ready: Transfer = {
+      transferId: id,
+      fileName: "report.txt",
+      totalChunks: 1,
+      receivedChunks: 1,
+      complete: true,
+      downloadUrl: `/api/files/download/${id}`,
+    };
+    app.transferActions.saveToReceiveDestination(ready);
+    app.transferActions.saveToReceiveDestination(ready);
+    await Promise.resolve();
+    expect(save).toHaveBeenCalledExactlyOnceWith(ready.downloadUrl);
+    app.transferActions.cancelReceiveDestinations();
+  });
+
+  it("aborts the selected file when the local download ends early", async () => {
+    const close = vi.fn(() => Promise.resolve());
+    const abort = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("showSaveFilePicker", () =>
+      Promise.resolve({
+        createWritable: () =>
+          Promise.resolve({ write: () => Promise.resolve(), close, abort }),
+      }),
+    );
+    vi.spyOn(fileApi, "streamFileDownload").mockImplementation(
+      async (_url, write) => {
+        await write(new Uint8Array([1, 2]));
+      },
+    );
+    try {
+      const controller = new FileExportController({
+        getPlatform: () => null,
+        downloadBlob: api.fileDownloadBlob,
+      });
+      const target = await controller.chooseReceiveDestination(
+        "file_consent_short",
+        "report.txt",
+        "text/plain",
+        3,
+      );
+      expect(target).not.toBeNull();
+      await expect(
+        target?.save("/api/files/download/file_consent_short"),
+      ).rejects.toThrow("The file size did not match the approved offer.");
+      expect(close).not.toHaveBeenCalled();
+      expect(abort).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a warning dismissed until cleanup escalates and retires old timeline entries", () => {
+    const app = new AppRuntime();
+    const makeMessage = (messageId: string): Message => ({
+      messageId,
+      direction: "sent" as const,
+      receivedAt: "",
+      fromDisplayName: "You",
+      payload: { kind: "chat" },
+    });
+    app.messages = [makeMessage("older"), makeMessage("retained")];
+    const event = {
+      type: "message_deleted" as const,
+      pairingId: "",
+      message: makeMessage("already-removed"),
+      history: {
+        nearLimit: true,
+        trimmed: false,
+        oldestMessageId: "older",
+        canSaveCheckpoint: true,
+      },
+    };
+    app.sync.handleClientEvent(event);
+    app.historyWarningMuted = true;
+    app.sync.handleClientEvent(event);
+    expect(app.historyWarningMuted).toBe(true);
+    app.sync.handleClientEvent({
+      ...event,
+      history: { ...event.history, trimmed: true, oldestMessageId: "retained" },
+    });
+    expect(app.historyWarningMuted).toBe(false);
+    expect(app.messages.map((entry) => entry.messageId)).toEqual(["retained"]);
+    app.historyWarningMuted = true;
+    app.sync.handleClientEvent({
+      ...event,
+      history: { ...event.history, trimmed: true, nearLimit: false },
+    });
+    expect(app.historyWarningMuted).toBe(false);
   });
 
   it("logs removed attachment metadata categories without exposing their values", async () => {

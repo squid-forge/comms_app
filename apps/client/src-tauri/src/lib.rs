@@ -1,6 +1,7 @@
 #![cfg(target_os = "android")]
 
 use anyhow::{Context, Result, bail};
+use secure_comms_backend::EmbeddedProfile;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -58,12 +59,21 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             platform::platform_info,
             platform::issue_bootstrap,
+            platform::start_session,
         ])
         .setup(move |app| {
             app.manage(Arc::new(Mutex::new(platform::BackendState::new(
                 setup_backend.clone(),
             ))));
-            start_embedded_backend_supervisor(app, setup_backend.clone());
+            let needs_choice = resolve_app_data_dir(app.handle())
+                .is_ok_and(|root| platform::has_saved_profiles(&root));
+            if !needs_choice {
+                start_embedded_backend_supervisor(
+                    app.handle(),
+                    setup_backend.clone(),
+                    EmbeddedProfile::Temporary,
+                );
+            }
             Ok(())
         })
         .build(context);
@@ -86,8 +96,9 @@ pub fn run() {
 }
 
 fn start_embedded_backend_supervisor<R: tauri::Runtime>(
-    app: &tauri::App<R>,
+    app: &tauri::AppHandle<R>,
     backend: Arc<secure_comms_backend::EmbeddedBackendController>,
+    profile: EmbeddedProfile,
 ) {
     match backend.reserve_start() {
         Ok(Some(info)) => {
@@ -127,6 +138,7 @@ fn start_embedded_backend_supervisor<R: tauri::Runtime>(
                 app_data_dir,
                 public_dir,
                 public_asset_hashes,
+                profile,
             )) {
                 Ok(info) => {
                     println!(
@@ -148,7 +160,7 @@ fn start_embedded_backend_supervisor<R: tauri::Runtime>(
     }
 }
 
-fn resolve_app_data_dir<R: tauri::Runtime>(app: &tauri::App<R>) -> Result<PathBuf> {
+fn resolve_app_data_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf> {
     app.path()
         .app_data_dir()
         .context("failed to resolve app data directory")
@@ -158,6 +170,7 @@ fn start_embedded_backend(
     app_data_dir: PathBuf,
     public_dir: PathBuf,
     public_asset_hashes: HashMap<String, [u8; 32]>,
+    profile: EmbeddedProfile,
 ) -> Result<secure_comms_backend::EmbeddedBackend> {
     std::fs::create_dir_all(&app_data_dir).with_context(|| {
         format!(
@@ -165,11 +178,16 @@ fn start_embedded_backend(
             app_data_dir.display()
         )
     })?;
-    secure_comms_backend::spawn_embedded_backend(app_data_dir, public_dir, public_asset_hashes)
+    secure_comms_backend::spawn_embedded_backend(
+        app_data_dir,
+        public_dir,
+        public_asset_hashes,
+        profile,
+    )
 }
 
 fn materialize_frontend<R: tauri::Runtime>(
-    app: &tauri::App<R>,
+    app: &tauri::AppHandle<R>,
     app_data_dir: &Path,
 ) -> Result<(PathBuf, HashMap<String, [u8; 32]>)> {
     let public_dir = app_data_dir.join("web");

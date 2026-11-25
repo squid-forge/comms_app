@@ -7,16 +7,20 @@ use axum::{
     Extension,
     extract::{
         State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
+        ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
 };
 use futures_util::{SinkExt, StreamExt};
-use std::time::Duration as StdDuration;
+use serde::Serialize;
+use std::{sync::Arc, time::Duration as StdDuration};
+use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tracing::{debug, warn};
 
-use crate::domain::state::{AppState, Role, SessionRecord, WsConnectionLease, WsEvent};
+use crate::domain::state::{
+    AppState, Role, SessionLifecycle, SessionRecord, WsConnectionLease, WsEvent,
+};
 use crate::server::boot::AppError;
 use crate::support::util::random_id;
 
@@ -79,6 +83,8 @@ pub(crate) async fn websocket_loop(
     .await;
 }
 
+const SESSION_ENDED_CLOSE_CODE: u16 = 4001;
+
 async fn websocket_loop_with_interval(
     socket: WebSocket,
     state: AppState,
@@ -91,6 +97,8 @@ async fn websocket_loop_with_interval(
     debug!(socket_id = %socket_id, "client WebSocket opened");
     let (mut sender, mut receiver) = socket.split();
     let mut events = state.events.subscribe();
+    let mut media = state.media_events.subscribe();
+    let mut session_ending = state.session_ending.subscribe();
 
     let mut heartbeat = tokio::time::interval(heartbeat_interval);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -98,6 +106,9 @@ async fn websocket_loop_with_interval(
 
     loop {
         let outgoing = tokio::select! {
+            _ = async {
+                let _ = session_ending.wait_for(|phase| *phase != SessionLifecycle::Running).await;
+            } => break,
             _ = heartbeat.tick() => {
                 // An unanswered challenge must close the socket before its
                 // idle session can be extended again by a server-side timer.
@@ -113,23 +124,12 @@ async fn websocket_loop_with_interval(
                 pending_ping = Some(challenge.clone());
                 Message::Ping(challenge.into())
             }
-            received = events.recv() => {
+            received = next_client_event(&mut events, &mut media) => {
                 if !state.write_inner().refresh_session_by_id(&session_id, auth_epoch) {
                     break;
                 }
-                let event = match received {
-                    Ok(event) => event,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => WsEvent {
-                        event_type: "resync_required".to_string(),
-                        direction: None,
-                        pairing_id: None,
-                        settings: None,
-                        message: None,
-                        transfer: None,
-                    },
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                };
-                let Ok(text) = serde_json::to_string(&event) else {
+                let Some(event) = received else { break };
+                let Ok(text) = serialize_client_event(&state, &event) else {
                     warn!(socket_id = %socket_id, "failed to serialize WebSocket event");
                     continue;
                 };
@@ -172,7 +172,75 @@ async fn websocket_loop_with_interval(
         }
     }
 
+    let lifecycle = *session_ending.borrow();
+    if lifecycle != SessionLifecycle::Running {
+        let frame = (lifecycle == SessionLifecycle::EndedByUser).then(|| CloseFrame {
+            code: SESSION_ENDED_CLOSE_CODE,
+            reason: "Session ended".into(),
+        });
+        let _ = tokio::time::timeout(
+            StdDuration::from_secs(1),
+            sender.send(Message::Close(frame)),
+        )
+        .await;
+    }
+
     debug!(socket_id = %socket_id, "client WebSocket closed");
+}
+
+async fn next_client_event(
+    events: &mut Receiver<Arc<WsEvent>>,
+    media: &mut Receiver<Arc<WsEvent>>,
+) -> Option<Arc<WsEvent>> {
+    loop {
+        let (received, is_media) = tokio::select! {
+            biased;
+            event = events.recv() => (event, false),
+            event = media.recv() => (event, true),
+        };
+        match received {
+            Ok(event) => return Some(event),
+            Err(RecvError::Lagged(_)) if is_media => continue,
+            Err(RecvError::Lagged(_)) => {
+                return Some(Arc::new(WsEvent {
+                    event_type: "resync_required".to_string(),
+                    direction: None,
+                    pairing_id: None,
+                    settings: None,
+                    message: None,
+                    transfer: None,
+                }));
+            }
+            Err(RecvError::Closed) => return None,
+        }
+    }
+}
+
+fn serialize_client_event(state: &AppState, event: &WsEvent) -> serde_json::Result<String> {
+    #[derive(Serialize)]
+    struct Event<'a> {
+        #[serde(flatten)]
+        event: &'a WsEvent,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        history: Option<crate::domain::history_window::HistoryWindow>,
+    }
+
+    let history = event
+        .message
+        .as_ref()
+        .filter(|entry| {
+            event.event_type == "message_deleted"
+                || (event.event_type == "peer_message"
+                    && crate::domain::storage::is_conversation_message(entry))
+        })
+        .map(|entry| {
+            crate::domain::history_window::window(
+                &state.read_inner(),
+                &entry.pairing_id,
+                state.checkpoint_directory().is_some(),
+            )
+        });
+    serde_json::to_string(&Event { event, history })
 }
 
 pub(crate) fn request_session_tokens(headers: &HeaderMap) -> Vec<String> {

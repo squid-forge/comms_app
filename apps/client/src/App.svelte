@@ -1,5 +1,6 @@
 <script lang="ts">
   import { customAppearance } from "./lib/customAppearance";
+  import { supportsBrowserSavePicker } from "./lib/fileSave";
   import { onDestroy, onMount } from "svelte";
   import AddContactDialog from "./components/AddContactDialog.svelte";
   import ConversationPage from "./components/ConversationPage.svelte";
@@ -12,7 +13,8 @@
   import { openAndroidApplicationSettings } from "./platform/tauri";
   import { AppRuntime } from "./islands/appRuntime.svelte.js";
 
-  const app = new AppRuntime();
+  const { onsessionend = () => {} }: { onsessionend?: () => void } = $props();
+  const app = new AppRuntime(() => onsessionend());
   const custom = $derived(
     customAppearance(
       app.resolvedTheme,
@@ -22,7 +24,9 @@
     ),
   );
   onMount(app.sync.mount);
-  onDestroy(app.sync.destroy);
+  onDestroy(() => {
+    if (!app.sessionEnded) app.sync.destroy();
+  });
 </script>
 
 <div
@@ -59,19 +63,45 @@
         aria-label="Connection recovery"
       >
         <div>
-          <strong>{app.localStatusLabel}</strong><span
-            >{app.localServiceError ||
-              "Some live updates may be delayed while the app reconnects."}</span
-          >
+          <strong>{app.localStatusLabel}</strong><span>
+            {app.localServiceError ||
+              "Some live updates may be delayed while the app reconnects."}
+          </span>
         </div>
         <button
           class="icon-label"
           disabled={app.syncBusy}
           onclick={() => app.run(app.sync.retryConnection)}
-          ><Icon name="refresh" />{app.syncBusy
-            ? "Retrying…"
-            : "Retry connection"}</button
         >
+          <Icon name="refresh" />{app.syncBusy
+            ? "Retrying…"
+            : "Retry connection"}
+        </button>
+      </section>
+    {/if}
+    {#if app.historyWindow?.nearLimit && !app.historyWarningMuted}
+      <section class="recovery-banner" aria-label="Conversation history">
+        <span role="status">
+          {app.historyWindow.trimmed
+            ? "Earlier messages were cleared. You can save the remaining history."
+            : "Older messages will be cleared as this conversation grows."}
+        </span>
+        <div class="history-warning-actions">
+          {#if app.peerVerified && (app.historyWindow.canSaveCheckpoint || app.context?.settings.storage.gpgRecipient)}
+            <button
+              disabled={app.conversationBusy}
+              onclick={app.messageActions.saveConversation}
+            >
+              Save history
+            </button>
+          {/if}
+          <button
+            class="ghost"
+            onclick={() => (app.historyWarningMuted = true)}
+          >
+            Dismiss
+          </button>
+        </div>
       </section>
     {/if}
   </div>
@@ -97,7 +127,9 @@
     mediaState={app.mediaState}
     platform={app.platform}
     capabilities={app.platform?.capture || {}}
-    storageConfigured={Boolean(app.context?.settings?.storage?.gpgRecipient)}
+    storageConfigured={app.historyWindow?.canSaveCheckpoint ||
+      Boolean(app.context?.settings.storage.gpgRecipient)}
+    historyTrimmed={app.historyWindow?.trimmed ?? false}
     messages={app.messages}
     messagesReady={app.messagesReady}
     fileTransferPresentation={app.fileTransferPresentation}
@@ -144,6 +176,10 @@
     onclearlocalchat={() => app.messageActions.clearConversation("local")}
     onclearbothchat={() => app.messageActions.clearConversation("both")}
     onclearkeys={app.contactActions.unpairPeer}
+    onendsession={app.historyWindow?.canSaveCheckpoint
+      ? app.endSession
+      : undefined}
+    endingSession={app.endingSession}
     onsaveconversation={app.messageActions.saveConversation}
     onstartcall={app.mediaActions.startCall}
     onready={app.mediaActions.ready}
@@ -180,6 +216,10 @@
       })}
     onretry={() => app.run(app.sync.retryConnection)}
     onview={app.transferActions.openMediaViewer}
+    onreceivefile={app.transferActions.decideIncomingOffer}
+    canChooseDestination={Boolean(app.historyWindow?.canSaveCheckpoint) &&
+      (Boolean(app.platform?.storage.directoryScoped) ||
+        supportsBrowserSavePicker())}
     oncopy={app.platformActions.copyText}
     onsavefile={app.transferActions.openSaveFile}
     onremovefile={(id: string) =>

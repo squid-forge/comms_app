@@ -37,7 +37,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm exec vite -- --host 127.0.0.1 --port 4174 --strictPort",
+    command:
+      "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4174 --strictPort",
     url: "http://127.0.0.1:4174/visual/ui-preview.html",
     reuseExistingServer: false,
     timeout: 30_000,

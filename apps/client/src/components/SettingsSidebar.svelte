@@ -7,6 +7,7 @@
   import PrivacySettings from "./PrivacySettings.svelte";
   import ServiceSettings from "./ServiceSettings.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
+  import SessionCheckpointSettings from "./SessionCheckpointSettings.svelte";
   import type {
     Accent,
     ContrastMode,
@@ -52,6 +53,8 @@
   export let onclearlocalchat: () => void | Promise<unknown> = () => {};
   export let onclearbothchat: () => void | Promise<unknown> = () => {};
   export let onclearkeys: () => void | Promise<unknown> = () => {};
+  export let onendsession: (() => Promise<void>) | undefined = undefined;
+  export let endingSession = false;
   export let onclear: () => void = () => {};
   export let oncopylogs: () => void = () => {};
   export let onclose: () => void = () => {};
@@ -106,8 +109,10 @@
         class="sidebar-close ghost"
         aria-label="Close settings"
         title="Close settings"
-        onclick={onclose}><Icon name="close" size={16} /></button
+        onclick={onclose}
       >
+        <Icon name="close" size={16} />
+      </button>
     </div>
   </header>
 
@@ -153,6 +158,11 @@
       {onclearkeys}
     />
 
+    <SessionCheckpointSettings
+      android={platform?.family === "android"}
+      {onendsession}
+      {endingSession}
+    />
     <DiagnosticsSettings {entries} oncopy={oncopylogs} {onclear} />
 
     <SettingsGroup

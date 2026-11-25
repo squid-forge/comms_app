@@ -35,6 +35,7 @@ impl InnerState {
             seen_peer_envelope_recorded_at_unix: VecDeque::new(),
             seen_file_envelope_transfers: HashMap::new(),
             peer_messages: HashMap::new(),
+            history_trimmed: HashSet::new(),
             outbound_file_transfers: HashMap::new(),
             active_media_session: None,
             session_hash_key: Zeroizing::new(random_key_32()),
@@ -138,6 +139,7 @@ impl InnerState {
             seen_peer_envelope_recorded_at_unix: VecDeque::new(),
             seen_file_envelope_transfers: HashMap::new(),
             peer_messages: HashMap::new(),
+            history_trimmed: HashSet::new(),
             outbound_file_transfers: HashMap::new(),
             active_media_session: None,
             session_hash_key,
@@ -160,8 +162,8 @@ impl InnerState {
                 continue;
             }
             messages.retain(is_conversation_message);
-            if messages.len() > HISTORY_LIMIT {
-                messages = messages.split_off(messages.len() - HISTORY_LIMIT);
+            if !crate::domain::history_window::trim(&mut messages).is_empty() {
+                inner.history_trimmed.insert(pairing_id.clone());
             }
             inner.peer_messages.insert(pairing_id, messages);
         }

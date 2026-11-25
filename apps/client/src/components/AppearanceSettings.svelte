@@ -83,8 +83,10 @@
         type="button"
         class="ghost reset-appearance"
         disabled={isDefault}
-        onclick={resetAppearance}>Reset</button
+        onclick={resetAppearance}
       >
+        Reset
+      </button>
     </div>
     <p class="settings-help">These choices stay on this device.</p>
 
@@ -130,16 +132,18 @@
         onclick={() => {
           customBase = "";
           onappearancechange();
-        }}>Use theme</button
+        }}
       >
+        Use theme
+      </button>
     </div>
 
     <fieldset>
       <legend>Interface size</legend>
       <div class="scale-control">
-        <label for="interface-scale"
-          >{scaleOption.label} · {scaleOption.description}</label
-        >
+        <label for="interface-scale">
+          {scaleOption.label} · {scaleOption.description}
+        </label>
         <input
           id="interface-scale"
           type="range"
@@ -166,14 +170,18 @@
           type="button"
           class:active={contrastMode === "standard"}
           aria-pressed={contrastMode === "standard"}
-          onclick={() => selectContrast("standard")}>Standard</button
+          onclick={() => selectContrast("standard")}
         >
+          Standard
+        </button>
         <button
           type="button"
           class:active={contrastMode === "high"}
           aria-pressed={contrastMode === "high"}
-          onclick={() => selectContrast("high")}>High contrast</button
+          onclick={() => selectContrast("high")}
         >
+          High contrast
+        </button>
       </div>
     </fieldset>
 
@@ -212,8 +220,10 @@
         onclick={() => {
           customAccent = "";
           onappearancechange();
-        }}>Use preset</button
+        }}
       >
+        Use preset
+      </button>
     </div>
     <p class="settings-help">Accent shades adjust for readable text.</p>
   </div>

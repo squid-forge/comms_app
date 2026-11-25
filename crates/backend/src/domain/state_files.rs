@@ -64,6 +64,8 @@ pub(crate) fn restore_outbound_spool(inner: &mut InnerState, spool: OutboundSpoo
             caption: Some(metadata.caption),
             last_activity_at_unix: OffsetDateTime::now_utc().unix_timestamp(),
             offer_sent: spool.offer_sent,
+            spooled: true,
+            consent_confirmed_until: None,
             batch_in_flight: false,
             paused_locally: spool.paused,
             paused_by_peer: spool.paused_by_peer,

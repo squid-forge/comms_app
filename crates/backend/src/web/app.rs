@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::{
-    domain::state::{AppState, Role, SessionRecord},
+    domain::state::{AppState, Role, SessionLifecycle, SessionRecord},
     server::boot::AppError,
     server::runtime::{SESSION_ROTATION_INTERVAL_SECONDS, SESSION_TTL_SECONDS},
     support::util::scoped_cookie_name,
@@ -70,6 +70,9 @@ pub(crate) async fn exchange(
     let _mutation_guard = state.persistent_mutation_lock.lock().await;
     let (cookie_name, access_token, request_proof, session_id, previous_sessions) = {
         let mut inner = state.write_inner();
+        if state.session_is_ending() {
+            return (StatusCode::GONE, "the local session has ended").into_response();
+        }
         let cookie_name = scoped_cookie_name("sc_session", &inner.instance_id);
         let previous_sessions = inner.sessions.clone();
         let (access_token, request_proof, session_id) = inner.create_session(Role::Client);
@@ -96,8 +99,12 @@ pub(crate) async fn exchange(
         rotate_after_seconds: SESSION_ROTATION_INTERVAL_SECONDS,
     })
     .into_response();
-    if let Ok(cookie) =
-        session_cookie_header(&cookie_name, &access_token, SESSION_TTL_SECONDS).parse()
+    if let Ok(cookie) = session_cookie_header(
+        &cookie_name,
+        &access_token,
+        (!state.is_temporary_profile()).then_some(SESSION_TTL_SECONDS),
+    )
+    .parse()
     {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
@@ -157,7 +164,13 @@ pub(crate) async fn rotate_session(
         rotate_after_seconds: SESSION_ROTATION_INTERVAL_SECONDS.min(remaining),
     })
     .into_response();
-    if let Ok(cookie) = session_cookie_header(&cookie_name, &access_token, remaining).parse() {
+    if let Ok(cookie) = session_cookie_header(
+        &cookie_name,
+        &access_token,
+        (!state.is_temporary_profile()).then_some(remaining),
+    )
+    .parse()
+    {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
     Ok(response)
@@ -180,6 +193,28 @@ pub(crate) async fn ws_ticket(
     }))
 }
 
+pub(crate) async fn end_session(
+    State(state): State<AppState>,
+    Extension(_): Extension<SessionRecord>,
+) -> Result<Response, AppError> {
+    if !state.is_temporary_profile() {
+        return Err(AppError::bad_request(
+            "use the application or service controls to close a legacy profile",
+        ));
+    }
+    let cookie_name = {
+        let mut inner = state.write_inner();
+        state.stop_session(SessionLifecycle::EndedByUser);
+        inner.sessions.clear();
+        scoped_cookie_name("sc_session", &inner.instance_id)
+    };
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    if let Ok(cookie) = session_cookie_header(&cookie_name, "", Some(0)).parse() {
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+    }
+    Ok(response)
+}
+
 async fn serve_app_html(state: &AppState) -> Response {
     match state
         .read_public_asset(&state.public_dir.join("app.html"))
@@ -199,11 +234,16 @@ async fn serve_app_html(state: &AppState) -> Response {
     }
 }
 
-fn session_cookie_header(name: &str, value: &str, max_age_seconds: i64) -> String {
+fn session_cookie_header(name: &str, value: &str, max_age_seconds: Option<i64>) -> String {
     // `Secure` is intentionally absent while this listener is loopback HTTP.
     // The cookie is one session bearer, scoped by instance name; bootstrap
     // grants are consumed and are never copied into a second cookie.
-    format!("{name}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_seconds}")
+    let mut cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Strict");
+    if let Some(max_age_seconds) = max_age_seconds {
+        use std::fmt::Write as _;
+        let _ = write!(cookie, "; Max-Age={max_age_seconds}");
+    }
+    cookie
 }
 
 #[cfg(test)]
@@ -215,8 +255,16 @@ mod tests {
     fn session_cookie_is_http_only_and_instance_scoped() {
         let name = scoped_cookie_name("sc_session", "osi_peer_a");
         assert_eq!(
-            session_cookie_header(&name, "expected", SESSION_TTL_SECONDS),
+            session_cookie_header(&name, "expected", Some(SESSION_TTL_SECONDS)),
             "sc_session_osipeera=expected; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000"
+        );
+    }
+
+    #[test]
+    fn temporary_cookie_has_no_persistence_directive() {
+        assert_eq!(
+            session_cookie_header("sc_session_temp", "expected", None),
+            "sc_session_temp=expected; Path=/; HttpOnly; SameSite=Strict"
         );
     }
 

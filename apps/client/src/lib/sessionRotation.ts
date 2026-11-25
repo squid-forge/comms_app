@@ -31,6 +31,7 @@ export function rotateSessionPeriodically({
   const rotate = async () => {
     try {
       const response = await rotateSession();
+      if (stopped) return;
       const rotationDelay = secondsToTimerDelay(response.rotateAfterSeconds);
       if (
         !isPositiveSafeInteger(response.absoluteLifetimeSeconds) ||
