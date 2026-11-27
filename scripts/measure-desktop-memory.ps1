@@ -18,7 +18,8 @@ if (Test-Path -LiteralPath $reportPath) { throw "The report already exists." }
 
 function Read-BrowserProcesses {
   Get-Process -Name "$browserName*" -ErrorAction SilentlyContinue | Where-Object {
-    $_.Path -and $_.Path.StartsWith($browserDirectory, [StringComparison]::OrdinalIgnoreCase)
+    $processPath = $_.Path
+    $processPath -and $processPath.StartsWith($browserDirectory, [StringComparison]::OrdinalIgnoreCase)
   }
 }
 

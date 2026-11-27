@@ -17,6 +17,7 @@ mod export;
 mod integrity;
 mod memory;
 mod outbound;
+mod preview;
 mod protocol;
 mod quota;
 mod reader;
@@ -43,6 +44,7 @@ pub(crate) use outbound::{
     full_chunk_sizes, list_outbound_spools, mark_outbound_acknowledged, mark_outbound_peer_paused,
     outbound_spool_batch, remove_outbound_spool, stage_outbound_batch, stage_outbound_binary_batch,
 };
+pub(crate) use preview::validate_inline_image_chunks;
 #[cfg(test)]
 pub(crate) use protocol::chunk_payload;
 pub(crate) use protocol::{

@@ -46,6 +46,19 @@ for (const browserGate of [
   }
 }
 
+for (const securityGate of [
+  "fetch-depth: 0",
+  'gitleaks" git --redact=100 --log-opts="--all --diff-merges=first-parent HEAD"',
+  "cargo-audit-x86_64-unknown-linux-gnu-",
+  "./run.sh audit",
+]) {
+  if (!verificationWorkflow.includes(securityGate)) {
+    violations.push(
+      `verification workflow is missing security gate: ${securityGate}`,
+    );
+  }
+}
+
 for (const desktopGate of [
   "os: [ubuntu-24.04, windows-2025, macos-15]",
   "cargo test --locked -p secure-comms-backend",

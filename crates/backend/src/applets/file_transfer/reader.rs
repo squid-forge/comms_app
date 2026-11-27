@@ -1,9 +1,13 @@
 //! Completed-transfer streaming, bounded preview reads, and chunk decryption.
 
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::{
+    io::Cursor,
+    path::{Path, PathBuf},
+};
 use tokio::{fs, io::AsyncReadExt};
 
+use super::preview::{mime_essence, validate_inline_image};
 use super::{
     CacheObject, ENCRYPTED_FILE_MAGIC, FileTransferError, MAX_FILE_CHUNK_BYTES,
     MAX_FILE_PREVIEW_BYTES, ReceiveCacheContext, cache_object_aad, decrypt_bytes,
@@ -47,17 +51,6 @@ pub(super) struct CachedChunks<'a> {
     pub(super) total: usize,
     pub(super) cache: &'a ReceiveCacheContext,
     pub(super) transfer_id: &'a str,
-}
-
-pub(crate) async fn read_completed_transfer(
-    file_dir: Option<&Path>,
-    transfer_id: &str,
-    cache: &ReceiveCacheContext,
-) -> Result<(Vec<u8>, String), FileTransferError> {
-    let (bytes, mime_type, _) =
-        read_completed_transfer_bounded(file_dir, transfer_id, cache, MAX_FILE_PREVIEW_BYTES, true)
-            .await?;
-    Ok((bytes, mime_type))
 }
 
 pub(crate) async fn open_completed_transfer_download(
@@ -117,13 +110,11 @@ pub(crate) async fn open_completed_transfer_download(
     ))
 }
 
-async fn read_completed_transfer_bounded(
+pub(crate) async fn read_completed_transfer(
     file_dir: Option<&Path>,
     transfer_id: &str,
     cache: &ReceiveCacheContext,
-    max_bytes: usize,
-    preview_only: bool,
-) -> Result<(Vec<u8>, String, String), FileTransferError> {
+) -> Result<(Vec<u8>, String), FileTransferError> {
     let file_dir = file_dir
         .ok_or_else(|| FileTransferError::BadRequest("file cache is not configured".to_string()))?;
     if !valid_transfer_id(transfer_id) {
@@ -140,7 +131,7 @@ async fn read_completed_transfer_bounded(
         .and_then(Value::as_str)
         .unwrap_or("application/octet-stream")
         .to_string();
-    if preview_only && !is_safe_preview_mime(&mime_type) {
+    if !is_safe_preview_mime(&mime_type) {
         return Err(FileTransferError::BadRequest(
             "file type is not safe for inline preview".to_string(),
         ));
@@ -151,12 +142,6 @@ async fn read_completed_transfer_bounded(
             "transfer preview is not complete".to_string(),
         ));
     }
-    let file_name = manifest
-        .get("safeFileName")
-        .and_then(Value::as_str)
-        .or_else(|| manifest.get("fileName").and_then(Value::as_str))
-        .map(sanitize_path_component)
-        .unwrap_or_else(|| "shared-file".to_string());
     let chunks_dir = transfer_dir.join("chunks");
     let content_sha256 = manifest_content_sha256(&manifest)?;
     let bytes = read_chunks_bounded(
@@ -166,25 +151,17 @@ async fn read_completed_transfer_bounded(
             cache,
             transfer_id,
         },
-        max_bytes,
-        if preview_only {
-            "file is too large for inline preview"
-        } else {
-            "completed file exceeds the download limit"
-        },
+        MAX_FILE_PREVIEW_BYTES,
+        "file is too large for inline preview",
     )
     .await?;
     verify_sha256(&bytes, content_sha256)?;
-    Ok((bytes, mime_type, file_name))
+    validate_inline_image(&mime_type, Cursor::new(&bytes))?;
+    Ok((bytes, mime_type))
 }
 
 pub(crate) fn is_safe_preview_mime(mime_type: &str) -> bool {
-    let essence = mime_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
+    let essence = mime_essence(mime_type);
     matches!(
         essence.as_str(),
         "image/png"

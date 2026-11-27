@@ -74,23 +74,28 @@ fn link(state: &AppState, remote: &AppState) -> SessionRecord {
 
 #[tokio::test]
 async fn verified_peers_exchange_only_metadata_until_the_recipient_accepts() {
-    verify_peer_receive(ReceiveChoice::EncryptedCache, 1).await;
+    verify_peer_receive(ReceiveChoice::EncryptedCache, 1, false).await;
 }
 
 #[tokio::test]
 async fn verified_peers_receive_in_memory_without_creating_receiver_cache() {
-    verify_peer_receive(ReceiveChoice::SessionMemory, 1).await;
+    verify_peer_receive(ReceiveChoice::SessionMemory, 1, false).await;
 }
 
 #[tokio::test]
 async fn selected_destination_stages_only_after_consent_and_serves_verified_bytes() {
-    verify_peer_receive(ReceiveChoice::SelectedDestination, 1).await;
+    verify_peer_receive(ReceiveChoice::SelectedDestination, 1, false).await;
+}
+
+#[tokio::test]
+async fn interrupted_selected_destination_resumes_after_the_first_acknowledgement() {
+    verify_peer_receive(ReceiveChoice::SelectedDestination, 2, true).await;
 }
 
 #[tokio::test]
 #[ignore = "release workload exercises 64 MiB at the production peer ingress rate"]
 async fn sustained_selected_destination_transfer_64_mib() {
-    verify_peer_receive(ReceiveChoice::SelectedDestination, 64).await;
+    verify_peer_receive(ReceiveChoice::SelectedDestination, 64, false).await;
 }
 
 fn fixture_body(batch: usize, sustained: bool) -> Bytes {
@@ -104,7 +109,7 @@ fn fixture_body(batch: usize, sustained: bool) -> Bytes {
     ])
 }
 
-async fn verify_peer_receive(choice: ReceiveChoice, batches: usize) {
+async fn verify_peer_receive(choice: ReceiveChoice, batches: usize, interrupt: bool) {
     let root = tempfile::tempdir().unwrap();
     let (sender, receiver) = tokio::join!(
         fixture(root.path(), "sender"),
@@ -122,7 +127,7 @@ async fn verify_peer_receive(choice: ReceiveChoice, batches: usize) {
     }
     let session = link(&sender, &receiver);
     let recipient_session = link(&receiver, &sender);
-    let _ingress = start_capsule_accept_loop(receiver.clone());
+    let mut ingress = start_capsule_accept_loop(receiver.clone());
     let sustained = batches > 1;
     let size = (fixture_body(0, sustained).len() * batches) as u64;
     let mut hash = Sha256::new();
@@ -254,6 +259,40 @@ async fn verify_peer_receive(choice: ReceiveChoice, batches: usize) {
         assert_eq!(staged.staged_chunks, Some((batch + 1) * chunks_per_batch));
     }
     for batch in 0..batches {
+        if interrupt && batch == 1 {
+            ingress.abort();
+            assert!(ingress.await.unwrap_err().is_cancelled());
+            let endpoint = receiver.capsule.endpoint();
+            let disconnected = tokio::spawn(async move {
+                while let Some(connecting) = endpoint.accept().await {
+                    if let Ok(connection) = connecting.await {
+                        let _streams = connection.accept_bi().await;
+                        connection.close(0u32.into(), b"fixture connection lost");
+                    }
+                }
+            });
+            let failure = tokio::time::timeout(Duration::from_secs(10), deliver())
+                .await
+                .expect("the loopback endpoint should close each retry promptly")
+                .err()
+                .expect("delivery must fail while the connection is interrupted");
+            assert_eq!(failure.status, StatusCode::SERVICE_UNAVAILABLE);
+            disconnected.abort();
+            assert!(disconnected.await.unwrap_err().is_cancelled());
+
+            let (spool, remaining) =
+                file_transfer::outbound_spool_batch(Some(sender_root), &sender_cache, &transfer_id)
+                    .await
+                    .unwrap();
+            assert_eq!(spool.acknowledged_indices.len(), chunks_per_batch);
+            assert_eq!(remaining.chunks.first().unwrap().index, chunks_per_batch);
+            let resume =
+                file_transfer::find_resume_entry(Some(receiver_root), &cache, &transfer_id)
+                    .unwrap();
+            assert_eq!(resume.received_chunks, chunks_per_batch);
+            assert!(!resume.complete);
+            ingress = start_capsule_accept_loop(receiver.clone());
+        }
         let expected_chunks = (batch + 1) * chunks_per_batch;
         let Json(FileDeliveryResponse::Delivered(result)) = deliver().await.unwrap() else {
             panic!("the peer did not receive the staged body");
@@ -330,6 +369,7 @@ async fn verify_peer_receive(choice: ReceiveChoice, batches: usize) {
     ];
     sender.capsule.close().await;
     receiver.capsule.close().await;
+    ingress.await.unwrap();
     drop(sender);
     drop(receiver);
     tokio::time::timeout(Duration::from_secs(3), async {

@@ -1,0 +1,3 @@
+# RFC 6455 example handshake nonce in the original and sanitized Git histories.
+f2340149e2f8e63dd61e7344e414a0fd6ee692cf:crates/backend/src/transport/client_socket_tests.rs:generic-api-key:97
+483aa0277e1f415500431a9a23358d66296e5371:crates/backend/src/transport/client_socket_tests.rs:generic-api-key:97

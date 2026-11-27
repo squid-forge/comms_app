@@ -8,6 +8,7 @@ import {
   rename,
   rm,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,16 +28,35 @@ const windows = platform === "windows";
 const name = `secure-comms-${version}-${platform}-${process.arch}`;
 const archive = `${name}.${windows ? "zip" : "tar.gz"}`;
 const executable = windows ? "Secure Comms.exe" : "secure-comms";
+const builtExecutable = join(
+  target,
+  "release",
+  `secure-comms-backend${windows ? ".exe" : ""}`,
+);
+
+if (process.env.GITHUB_ACTIONS === "true") {
+  const binary = await readFile(builtExecutable);
+  const buildRoots = [
+    resolve(root),
+    resolve(process.env.CARGO_HOME || join(homedir(), ".cargo")),
+  ];
+  for (const path of buildRoots) {
+    const forward = path.replaceAll("\\", "/");
+    if (
+      binary.includes(`${forward}/`) ||
+      (windows && binary.includes(`${forward.replaceAll("/", "\\")}\\`))
+    ) {
+      throw new Error("Release executable contains an absolute build path");
+    }
+  }
+}
 
 await mkdir(output, { recursive: true });
 const staging = await mkdtemp(join(output, "stage-"));
 try {
   const packageRoot = join(staging, name);
   await mkdir(packageRoot);
-  await copyFile(
-    join(target, "release", `secure-comms-backend${windows ? ".exe" : ""}`),
-    join(packageRoot, executable),
-  );
+  await copyFile(builtExecutable, join(packageRoot, executable));
   await cp(join(root, "apps/client/dist"), join(packageRoot, "web"), {
     recursive: true,
   });

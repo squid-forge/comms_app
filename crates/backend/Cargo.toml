@@ -26,6 +26,7 @@ futures-util.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true
 iroh.workspace = true
+imagesize = { version = "0.15.0", default-features = false, features = ["gif", "heif", "jpeg", "png", "webp"] }
 keyring-core.workspace = true
 libc.workspace = true
 serde.workspace = true

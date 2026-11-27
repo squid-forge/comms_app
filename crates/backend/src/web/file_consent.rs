@@ -32,6 +32,15 @@ pub(super) fn memory_file_response(
         return Ok(None);
     };
     let length: usize = chunks.iter().map(|chunk| chunk.len()).sum();
+    if preview {
+        if !file_transfer::is_safe_preview_mime(&file.mime_type) {
+            return Err(AppError::bad_request(
+                "file type is not safe for inline preview",
+            ));
+        }
+        file_transfer::validate_inline_image_chunks(&file.mime_type, &chunks)
+            .map_err(crate::domain::storage::map_file_transfer_error)?;
+    }
     let body = Body::from_stream(futures_util::stream::iter(
         chunks.into_iter().map(Ok::<_, std::io::Error>),
     ));
@@ -40,11 +49,6 @@ pub(super) fn memory_file_response(
         .header(header::CACHE_CONTROL, "no-store")
         .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'");
     if preview {
-        if !file_transfer::is_safe_preview_mime(&file.mime_type) {
-            return Err(AppError::bad_request(
-                "file type is not safe for inline preview",
-            ));
-        }
         response = response.header(header::CONTENT_TYPE, file.mime_type);
     } else {
         let name = file_transfer::sanitize_path_component(&file.file_name);

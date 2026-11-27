@@ -136,9 +136,12 @@ async fn websocket_closes_after_a_missed_heartbeat_or_session_end() {
         axum::serve(listener, router).await.unwrap();
     });
     async fn connect(address: std::net::SocketAddr) -> TcpStream {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+        let websocket_key = STANDARD.encode(b"the sample nonce");
         let mut socket = TcpStream::connect(address).await.unwrap();
         socket.write_all(format!(
-        "GET /ws HTTP/1.1\r\nHost: {address}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        "GET /ws HTTP/1.1\r\nHost: {address}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {websocket_key}\r\n\r\n"
         ).as_bytes()).await.unwrap();
         let mut headers = Vec::new();
         while !headers.ends_with(b"\r\n\r\n") {

@@ -877,9 +877,10 @@
                     "type": "string",
                     "enum": ["none", "active", "all"]
                   },
-                  "pairingId": { "type": "string" },
+                  "pairingId": { "type": "string", "maxLength": 160 },
                   "expectedRevision": {
                     "type": "string",
+                    "maxLength": 35,
                     "description": "Checkpoint replacement revision from the status response, or an empty string for a first save"
                   }
                 }
@@ -902,7 +903,7 @@
             "name": "revision",
             "in": "query",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": { "type": "string", "maxLength": 35 }
           },
           {
             "name": "contact",

@@ -9,6 +9,9 @@
 /.cache/*
 !/.cache/.gitignore
 
+# Private release evidence and maintainer notes
+/.maintainer/
+
 # JavaScript/Tauri build output
 node_modules/
 .comms-node-install/

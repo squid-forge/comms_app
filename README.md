@@ -4,8 +4,9 @@ Secure Comms is a local-first messenger for one-to-one text, voice clips, and
 resumable file transfers. Screen, camera, and audio presentation are
 experimental.
 
-> **Unaudited alpha.** Use test identities and non-sensitive data. See the
-> [release status](ISSUES.md) for open security and platform work.
+> **Unaudited alpha.** Use test identities and non-sensitive data. See
+> [security and privacy](docs/SECURITY_REVIEW.md) and the
+> [release status](ISSUES.md).
 
 ## Get started
 

@@ -195,6 +195,7 @@ function assertClosedBoundedSchema(schema, location, seen) {
   if (
     types.has("string") &&
     schema.const === undefined &&
+    !Array.isArray(schema.enum) &&
     !Number.isInteger(schema.maxLength)
   ) {
     throw new Error(`${location} contains an unbounded request string`);

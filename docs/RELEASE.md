@@ -12,11 +12,14 @@ commit.
    lockfile, and Tauri configuration. Refresh the Rust lockfile and increment
    Android's `versionCode` for each new APK release.
 2. Review the [release status](../ISSUES.md) and run `./run.sh audit` with
-   cargo-audit installed. Record existing warnings with the release evidence.
+   cargo-audit installed. Verification also runs the Rust and npm audits and
+   scans Git history with redacted Gitleaks output. Review advisory warnings and
+   record the disposition for each shipped platform.
 3. Tag the verified commit with the version prefixed by `v` and push the tag.
 4. Download the draft packages and verify the checksums. Check temporary startup
    and explicit legacy-profile access on desktop. For an APK, verify
    installation and an upgrade from the previous APK signed by the same key.
+   Review the archives for unintended content and retain the device results.
 5. Publish the reviewed draft as a prerelease. Desktop archives are unsigned.
 
 ## Android signing
@@ -41,9 +44,9 @@ node scripts/package-desktop.mjs
 
 Archives are written to `.cache/release/`. The packager verifies that the
 executable matches the application version and locates the built UI from outside
-the package directory. The Windows CI build sets
-`CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS` to
-`-C target-feature=+crt-static` to link the C runtime into the executable.
+the package directory. CI remaps the workspace and Cargo cache paths in each
+executable and rejects packages containing either build directory. The Windows
+CI build statically links the C runtime with `-C target-feature=+crt-static`.
 
 Release builds choose a loopback port at startup and start a temporary session.
 Launch with `--open-previous-profile` to reopen a legacy default profile.
