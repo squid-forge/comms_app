@@ -315,28 +315,48 @@
             </time>{/if}
         </span>
       </div>
+    </header>
 
+    <div class="message-body">
+      {#if quotedReply}
+        <button
+          class="reply-quote"
+          class:reply-unavailable={!quotedReply.available}
+          disabled={!quotedReply.available}
+          onclick={() => jumpToReply(quotedReply)}
+        >
+          <strong><bdi>{visibleReplyAuthor}</bdi></strong>
+          <span><bdi>{quotedReply.text}</bdi></span>
+        </button>
+      {/if}
+      <p><bdi>{message.payload.body}</bdi></p>
+    </div>
+    <footer class="message-actions" role="group" aria-label="Message actions">
+      {#if onreply}
+        <button
+          class="message-action icon-label"
+          disabled={!canPeerActions || messageDeliveryPending}
+          onclick={beginReply}
+        >
+          <Icon name="reply" />Reply
+        </button>
+      {/if}
       <details
         class="message-menu"
         bind:this={fileOptionsMenu}
         ontoggle={positionFileOptions}
       >
-        <summary aria-label="Message options" title="Message options">
-          <Icon name="more" />
+        <summary
+          class="icon-label"
+          aria-label="Message options"
+          title="Message options"
+        >
+          <Icon name="more" />Options
         </summary>
         <div
           class="menu-popover file-options-popover"
           bind:this={fileOptionsPopover}
         >
-          {#if onreply}
-            <button
-              class="icon-label"
-              disabled={!canPeerActions || messageDeliveryPending}
-              onclick={beginReply}
-            >
-              <Icon name="reply" />Reply
-            </button>
-          {/if}
           <button
             class="icon-label"
             disabled={Boolean(busyAction)}
@@ -361,22 +381,7 @@
           {/if}
         </div>
       </details>
-    </header>
-
-    <div class="message-body">
-      {#if quotedReply}
-        <button
-          class="reply-quote"
-          class:reply-unavailable={!quotedReply.available}
-          disabled={!quotedReply.available}
-          onclick={() => jumpToReply(quotedReply)}
-        >
-          <strong><bdi>{visibleReplyAuthor}</bdi></strong>
-          <span><bdi>{quotedReply.text}</bdi></span>
-        </button>
-      {/if}
-      <p><bdi>{message.payload.body}</bdi></p>
-    </div>
+    </footer>
   </article>
 {:else if transfer}
   <article
@@ -414,88 +419,6 @@
             </time>{/if}
         </span>
       </div>
-
-      <details
-        class="message-menu"
-        bind:this={fileOptionsMenu}
-        ontoggle={positionFileOptions}
-      >
-        <summary aria-label="File options" title="File options">
-          <Icon name="more" />
-        </summary>
-        <div
-          class="menu-popover file-options-popover"
-          bind:this={fileOptionsPopover}
-        >
-          {#if message && onreply}
-            <button
-              class="icon-label"
-              disabled={!canPeerActions}
-              onclick={beginReply}
-            >
-              <Icon name="reply" />Reply
-            </button>
-          {/if}
-          <button
-            class="icon-label"
-            disabled={Boolean(busyAction)}
-            onclick={() =>
-              fileAction("copy", () =>
-                copy(transfer?.fileName || "", "File name copied."),
-              )}
-          >
-            <Icon name="copy" />Copy filename
-          </button>
-          {#if transfer.complete && transfer.downloadUrl && !transfer.outgoing && !transfer.removed}
-            <button
-              class="icon-label"
-              disabled={Boolean(busyAction)}
-              onclick={() => fileAction("save", () => onsave(transfer))}
-            >
-              <Icon name="save" />{busyAction === "save"
-                ? "Saving…"
-                : "Save file…"}
-            </button>
-          {/if}
-          {#if message && transfer.outgoing && transfer.complete && !transfer.removed && onnote}
-            <button
-              class="icon-label"
-              disabled={!canPeerActions || Boolean(busyAction)}
-              onclick={beginNote}
-            >
-              <Icon name="edit" />{transfer.caption ? "Edit note" : "Add note"}
-            </button>
-          {/if}
-          {#if transfer.complete && !transfer.outgoing && !transfer.removed}
-            <button
-              class="danger-menu-item icon-label"
-              disabled={Boolean(busyAction)}
-              onclick={() =>
-                fileAction("remove", () => onremove(transfer.transferId))}
-            >
-              <Icon name="trash" />{busyAction === "remove"
-                ? "Removing…"
-                : "Remove local copy"}
-            </button>
-          {/if}
-          {#if message && ondeletefile}
-            <button
-              class="danger-menu-item icon-label"
-              disabled={!canPeerActions || Boolean(busyAction)}
-              onclick={() =>
-                fileAction("delete", () =>
-                  ondeletefile?.(
-                    message.payload.transferId || transfer.transferId,
-                  ),
-                )}
-            >
-              <Icon name="trash" />{busyAction === "delete"
-                ? "Deleting…"
-                : "Delete for both"}
-            </button>
-          {/if}
-        </div>
-      </details>
     </header>
 
     {#if noteEditing}
@@ -673,32 +596,136 @@
         {/if}
       </div>
     </div>
+    <footer class="message-actions" role="group" aria-label="File actions">
+      {#if message && onreply}
+        <button
+          class="message-action icon-label"
+          disabled={!canPeerActions}
+          onclick={beginReply}
+        >
+          <Icon name="reply" />Reply
+        </button>
+      {/if}
+      {#if transfer.complete && transfer.downloadUrl && !transfer.outgoing && !transfer.removed}
+        <button
+          class="message-action icon-label"
+          disabled={Boolean(busyAction)}
+          onclick={() => {
+            closeFileOptions();
+            return act("save", () => onsave(transfer));
+          }}
+        >
+          <Icon name="save" />{busyAction === "save" ? "Saving…" : "Save file…"}
+        </button>
+      {/if}
+      <details
+        class="message-menu"
+        bind:this={fileOptionsMenu}
+        ontoggle={positionFileOptions}
+      >
+        <summary
+          class="icon-label"
+          aria-label="File options"
+          title="File options"
+        >
+          <Icon name="more" />Options
+        </summary>
+        <div
+          class="menu-popover file-options-popover"
+          bind:this={fileOptionsPopover}
+        >
+          <button
+            class="icon-label"
+            disabled={Boolean(busyAction)}
+            onclick={() =>
+              fileAction("copy", () =>
+                copy(transfer?.fileName || "", "File name copied."),
+              )}
+          >
+            <Icon name="copy" />Copy filename
+          </button>
+          {#if message && transfer.outgoing && transfer.complete && !transfer.removed && onnote}
+            <button
+              class="icon-label"
+              disabled={!canPeerActions || Boolean(busyAction)}
+              onclick={beginNote}
+            >
+              <Icon name="edit" />{transfer.caption ? "Edit note" : "Add note"}
+            </button>
+          {/if}
+          {#if transfer.complete && !transfer.outgoing && !transfer.removed}
+            <button
+              class="danger-menu-item icon-label"
+              disabled={Boolean(busyAction)}
+              onclick={() =>
+                fileAction("remove", () => onremove(transfer.transferId))}
+            >
+              <Icon name="trash" />{busyAction === "remove"
+                ? "Removing…"
+                : "Remove local copy"}
+            </button>
+          {/if}
+          {#if message && ondeletefile}
+            <button
+              class="danger-menu-item icon-label"
+              disabled={!canPeerActions || Boolean(busyAction)}
+              onclick={() =>
+                fileAction("delete", () =>
+                  ondeletefile?.(
+                    message.payload.transferId || transfer.transferId,
+                  ),
+                )}
+            >
+              <Icon name="trash" />{busyAction === "delete"
+                ? "Deleting…"
+                : "Delete for both"}
+            </button>
+          {/if}
+        </div>
+      </details>
+    </footer>
   </article>
 {/if}
 
 <style>
+  .message-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    margin-top: 8px;
+    padding-top: 4px;
+    border-top: 1px solid var(--line);
+  }
+
+  .message-action,
   .message-menu summary {
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    margin: -3px -4px 0 0;
-    padding: 0;
+    min-width: 32px;
+    min-height: 30px;
+    gap: 5px;
+    padding: 4px 7px;
+    border: 0;
     border-radius: 5px;
-    opacity: 0.46;
-    transition:
-      opacity 140ms ease,
-      background-color 140ms ease;
+    color: var(--muted);
+    background: transparent;
+    font: inherit;
+    font-size: 0.73rem;
+    font-weight: 600;
   }
 
-  article.message-card:hover .message-menu summary,
-  .message-menu[open] summary,
-  .message-menu summary:focus-visible {
-    opacity: 1;
+  .message-menu summary {
+    cursor: pointer;
+    list-style: none;
   }
 
-  .message-menu summary:hover {
-    background: color-mix(in srgb, var(--raised) 72%, transparent);
+  .message-menu summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .message-action:hover:not(:disabled),
+  .message-menu summary:hover,
+  .message-menu[open] summary {
+    color: var(--text);
+    background: var(--surface-hover);
   }
 
   .menu-popover {
@@ -779,12 +806,10 @@
   }
 
   @media (pointer: coarse) {
+    .message-action,
     .message-menu summary {
-      width: 44px;
-      height: 44px;
-      margin: -6px -8px -6px 0;
-      border-radius: 6px;
-      opacity: 0.72;
+      min-width: 44px;
+      min-height: 44px;
     }
 
     .menu-popover button {

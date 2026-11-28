@@ -643,7 +643,15 @@ test("message option menus stay in the viewport and close after actions", async 
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 720 });
-  const trigger = page.getByLabel("Message options").first();
+  const actions = page.getByRole("group", { name: "Message actions" }).first();
+  const bubble = actions.locator("..");
+  await expect(actions.getByRole("button", { name: "Reply" })).toBeVisible();
+  const bodyBounds = await bubble.locator(".message-body").boundingBox();
+  const actionsBounds = await actions.boundingBox();
+  expect(actionsBounds?.y).toBeGreaterThan(
+    (bodyBounds?.y ?? 0) + (bodyBounds?.height ?? 0),
+  );
+  const trigger = actions.getByLabel("Message options");
   await trigger.click();
   const menu = page.locator(".file-options-popover[data-positioned='true']");
   await expect(menu).toBeVisible();

@@ -83,39 +83,6 @@
   flex: 0 0 auto;
 }
 
-.message-menu summary {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  margin: -3px -4px 0 0;
-  padding: 0;
-  border-radius: 8px;
-  color: var(--muted);
-  cursor: pointer;
-  list-style: none;
-  opacity: 0.45;
-  transition:
-    color 120ms ease,
-    opacity 120ms ease,
-    background-color 120ms ease;
-}
-
-.message-menu summary::-webkit-details-marker {
-  display: none;
-}
-
-.message-card:hover .message-menu summary,
-.message-menu[open] summary,
-.message-menu summary:focus-visible {
-  opacity: 1;
-}
-
-.message-menu summary:hover {
-  color: var(--text);
-  background: var(--surface-hover);
-}
-
 .menu-popover {
   position: absolute;
   z-index: 50;
@@ -427,10 +394,6 @@
 }
 
 @media (pointer: coarse) {
-  .message-menu summary {
-    opacity: 0.72;
-  }
-
   .attach-button,
   .voice-button {
     width: 44px;

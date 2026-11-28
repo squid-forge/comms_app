@@ -18,6 +18,16 @@ function transfer(overrides: Partial<Transfer> = {}): Transfer {
 }
 
 describe("MessageBubble file previews", () => {
+  it("offers a direct save action for a completed received file", async () => {
+    const item = transfer({ outgoing: false, downloadUrl: "/download" });
+    const onsave = vi.fn();
+    const view = render(MessageBubble, { transfer: item, onsave });
+
+    await fireEvent.click(view.getByRole("button", { name: /^Save file/u }));
+
+    expect(onsave).toHaveBeenCalledWith(item);
+  });
+
   it("shows a decision before transfer controls and submits the original commitment", async () => {
     const onreceive = vi.fn();
     const transferId = "file_consent_transfer";
@@ -179,6 +189,7 @@ describe("MessageBubble author labels", () => {
 
   it("closes text-message options after an action", async () => {
     const oncopy = vi.fn();
+    const onreply = vi.fn();
     const message: Message = {
       messageId: "copy-message",
       direction: "received",
@@ -186,8 +197,11 @@ describe("MessageBubble author labels", () => {
       fromDisplayName: "Peer",
       payload: { kind: "chat", body: "Copy me" },
     };
-    const view = render(MessageBubble, { message, oncopy });
+    const view = render(MessageBubble, { message, oncopy, onreply });
     const trigger = view.getByLabelText("Message options");
+
+    await fireEvent.click(view.getByRole("button", { name: "Reply" }));
+    expect(onreply).toHaveBeenCalledWith(message);
 
     await fireEvent.click(trigger);
     const disclosure = trigger.closest("details");
