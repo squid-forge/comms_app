@@ -113,7 +113,10 @@ jobs:
 
       - name: Install macOS runner tools
         if: runner.os == 'macOS'
-        run: brew install bash coreutils findutils ripgrep
+        run: |
+          brew install bash coreutils findutils ripgrep
+          brew_prefix="$(brew --prefix)"
+          sudo chmod go-w "$brew_prefix" "$brew_prefix/opt"
 
       - name: Test Unix runners
         if: runner.os != 'Windows'
