@@ -5,7 +5,8 @@
 </script>
 
 {#if Number.isFinite(date.getTime())}
-  {#if separate}{" · "}{/if}<time
+  {#if separate}·
+  {/if}<time
     datetime={date.toISOString()}
     title={date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
   >
