@@ -55,7 +55,8 @@ jobs:
           tar -xzf "$archive" -C "$tools"
           audit="$(find "$tools" -type f -name cargo-audit -print -quit)"
           test -x "$audit"
-          PATH="$(dirname -- "$audit"):$PATH" ./run.sh audit
+          COMMS_APP_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+            PATH="$(dirname -- "$audit"):$PATH" ./run.sh audit
 
       - name: Install verification tools
         run: |
