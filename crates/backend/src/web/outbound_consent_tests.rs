@@ -274,8 +274,7 @@ async fn verify_peer_receive(choice: ReceiveChoice, batches: usize, interrupt: b
             let failure = tokio::time::timeout(Duration::from_secs(10), deliver())
                 .await
                 .expect("the loopback endpoint should close each retry promptly")
-                .err()
-                .expect("delivery must fail while the connection is interrupted");
+                .expect_err("delivery must fail while the connection is interrupted");
             assert_eq!(failure.status, StatusCode::SERVICE_UNAVAILABLE);
             disconnected.abort();
             assert!(disconnected.await.unwrap_err().is_cancelled());
