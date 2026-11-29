@@ -201,9 +201,9 @@ cmd="${1:-__desktop}"
 if [[ $# -gt 0 ]]; then
   shift
 fi
-# Desktop launch and help must not depend on an installed Android toolchain.
+# Repository verification checks the Android project without building it.
 case "$cmd" in
-  android* | verify) discover_android_host ;;
+  android*) discover_android_host ;;
 esac
 
 report_only=false
