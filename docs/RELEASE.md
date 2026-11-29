@@ -1,10 +1,36 @@
 # Release procedure
 
+Secure Comms `0.1.0-alpha` is experimental and a work in progress. The
+repository can be reviewed as source before downloadable releases are ready. Use
+test identities and non-sensitive data until independent security review and the
+release gates in [ISSUES.md](../ISSUES.md) are complete.
+
 The [verification workflow](../.github/workflows/verification.yml) builds a
 draft prerelease when a matching `v` tag is pushed. Repository checks and native
 backend tests must pass before desktop packaging. The draft includes the
 platform archives, `SHA256SUMS`, and `BUILD-REVISION` with the exact source
 commit.
+
+## Before making the repository public
+
+1. Use the verified sanitized source bundle and check that the public candidate
+   contains the intended branch and commits. Review author and committer email
+   addresses, tracked files, tags, and Markdown links. Keep private release
+   logs, profiles, pairing links, signing material, and local build output
+   outside the public Git history and release assets.
+2. Review the destination's branches, tags, issues, pull requests, Actions
+   history and artifacts, releases, and visibility settings. A fresh repository
+   populated from the sanitized bundle avoids exposing the existing private
+   repository's history and Actions logs. If the public repository URL changes,
+   update the README links and security-reporting URL before publication.
+   [GitHub visibility guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
+3. Enable private vulnerability reporting and review required branch and tag
+   protections on the destination. Run repository verification on the exact
+   candidate in a private staging repository and review the results before
+   opening public access.
+4. Decide separately whether to publish source and whether to publish
+   downloadable packages. Confirm the intended visibility change and release
+   publication separately. Keep the experimental status and known gaps visible.
 
 ## Prepare a tag
 
@@ -20,16 +46,39 @@ commit.
    and explicit legacy-profile access on desktop. For an APK, verify
    installation and an upgrade from the previous APK signed by the same key.
    Review the archives for unintended content and retain the device results.
-5. Publish the reviewed draft as a prerelease. Desktop archives are unsigned.
+5. Publish the reviewed draft as a prerelease after explicit approval. The
+   workflow's desktop archives are unsigned. Review the desktop signing gate
+   before distributing them.
 
 ## Android signing
 
+The application ID is `app.securecomms.client`. For a repository release, use a
+dedicated production key controlled by the project's release owner. An APK
+signature identifies a certificate. Its association with this repository comes
+from the tagged source, protected signing environment, and release metadata.
+
 Set the repository variable `RELEASE_ANDROID` to `true` to include a signed
-ARM64 APK. Configure the `android-release` GitHub environment with
+ARM64 APK. Configure the protected `android-release` GitHub environment with
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and
-`ANDROID_KEY_PASSWORD`. The job verifies the APK's signer and ZIP alignment.
-Keep the signing key available for future Android updates. With Android signing
-disabled, the draft contains the desktop packages.
+`ANDROID_KEY_PASSWORD`. Set its `ANDROID_SIGNER_SHA256` variable to the approved
+production certificate's SHA-256 fingerprint as 64 hex characters. The workflow
+checks that fingerprint and ZIP alignment, and attaches `ANDROID-SIGNER-SHA256`
+to the draft alongside the APK, `SHA256SUMS`, and `BUILD-REVISION`.
+
+Keep a protected offline backup of the production key. Keep the application ID
+and signing identity stable for updates, increase `versionCode`, and verify a
+data-retaining upgrade from the previous production-signed APK on a physical
+device. The QA APKs use a disposable test certificate. Use the production key
+for the first public APK and retain it for later updates.
+
+To verify a released APK, download it and the metadata from the same GitHub
+Release. Verify the file checksum, confirm `BUILD-REVISION` against the tag, and
+compare the signing certificate digest against `ANDROID-SIGNER-SHA256`.
+
+```sh
+sha256sum --ignore-missing --check SHA256SUMS
+apksigner verify --print-certs secure-comms-0.1.0-alpha-android-arm64.apk
+```
 
 ## Build a desktop archive locally
 

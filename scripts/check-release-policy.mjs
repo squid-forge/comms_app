@@ -72,6 +72,19 @@ for (const desktopGate of [
   }
 }
 
+for (const androidGate of [
+  "vars.ANDROID_SIGNER_SHA256",
+  '"${signers[0],,}" == "$expected_signer"',
+  "ANDROID-SIGNER-SHA256",
+  "--verify-tag --draft --prerelease",
+]) {
+  if (!verificationWorkflow.includes(androidGate)) {
+    violations.push(
+      `verification workflow is missing Android release gate: ${androidGate}`,
+    );
+  }
+}
+
 const refType = process.env.GITHUB_REF_TYPE;
 const refName = process.env.GITHUB_REF_NAME;
 if (refType === "tag" && refName !== `v${client.version}`) {

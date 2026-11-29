@@ -71,7 +71,8 @@ jobs:
         run: node scripts/run-playwright.mjs install --with-deps chromium
 
       - name: Verify repository
-        run: COMMS_APP_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" ./run.sh verify
+        run:
+          COMMS_APP_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" ./run.sh verify
 
       - name: Test browser UI
         working-directory: apps/client
@@ -202,9 +203,16 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           COMMS_APP_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           COMMS_APP_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          COMMS_APP_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          COMMS_APP_ANDROID_STORE_PASSWORD:
+            ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
         run: |
           set -euo pipefail
+          expected_signer="${ANDROID_EXPECTED_SIGNER_SHA256,,}"
+          if [[ ! "$expected_signer" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Set ANDROID_SIGNER_SHA256 to the production certificate SHA-256 fingerprint."
+            exit 1
+          fi
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           export COMMS_APP_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
@@ -219,12 +227,18 @@ jobs:
           mapfile -t apks < <(find apps/client/src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk')
           [[ "${#apks[@]}" -eq 1 ]]
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "${apks[0]}"
+          signer_output="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "${apks[0]}")"
+          mapfile -t signers < <(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest:[[:space:]]*//p' <<< "$signer_output")
+          [[ "${#signers[@]}" -eq 1 && "${signers[0],,}" == "$expected_signer" ]]
           mkdir -p .cache/release
           cp -- "${apks[0]}" ".cache/release/secure-comms-${GITHUB_REF_NAME#v}-android-arm64.apk"
+          printf '%s\n' "$expected_signer" > .cache/release/ANDROID-SIGNER-SHA256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-android-arm64
-          path: .cache/release/*.apk
+          path: |
+            .cache/release/*.apk
+            .cache/release/ANDROID-SIGNER-SHA256
           if-no-files-found: error
           include-hidden-files: true
           compression-level: 0
@@ -233,8 +247,8 @@ jobs:
     name: Create GitHub Release draft
     if: >-
       always() && !cancelled() && github.ref_type == 'tag' &&
-      needs.desktop-release.result == 'success' &&
-      (needs.android-release.result == 'success' || needs.android-release.result == 'skipped')
+      needs.desktop-release.result == 'success' && (needs.android-release.result
+      == 'success' || needs.android-release.result == 'skipped')
     needs: [desktop-release, android-release]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -263,12 +277,12 @@ jobs:
             "secure-comms-$version-macos-x64.tar.gz"
           )
           if [[ "$ANDROID_RELEASE_RESULT" == success ]]; then
-            files+=("secure-comms-$version-android-arm64.apk")
+            files+=("secure-comms-$version-android-arm64.apk" ANDROID-SIGNER-SHA256)
           fi
           git rev-parse HEAD > release/BUILD-REVISION
           (cd release && sha256sum -- "${files[@]}" BUILD-REVISION > SHA256SUMS)
           cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
-          Unaudited alpha. Use test identities and non-sensitive data.
+          Experimental alpha and work in progress. Use test identities and non-sensitive data.
 
           Download and fully extract the archive for your platform. Windows users
           can open Secure Comms.exe. On Linux and macOS, run ./secure-comms from the
@@ -276,14 +290,15 @@ jobs:
           attached, is signed for direct installation on ARM64 devices.
 
           SHA256SUMS contains the package checksums. BUILD-REVISION identifies the
-          corresponding source commit.
+          corresponding source commit. For Android, ANDROID-SIGNER-SHA256
+          identifies the APK signing certificate.
           EOF
           assets=(release/SHA256SUMS release/BUILD-REVISION)
           for file in "${files[@]}"; do assets+=("release/$file"); done
           if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)"; then
             [[ "$draft" == true ]] || { echo "Release is already published."; exit 1; }
             if [[ "$ANDROID_RELEASE_RESULT" == skipped ]]; then
-              old_apks="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name | select(endswith(".apk"))')"
+              old_apks="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name | select(endswith(".apk") or . == "ANDROID-SIGNER-SHA256")')"
               [[ -z "$old_apks" ]] || { echo "Draft has an older APK. Rebuild with Android signing or remove that draft asset."; exit 1; }
             fi
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber

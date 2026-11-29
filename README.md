@@ -4,15 +4,19 @@ Secure Comms is a local-first messenger for one-to-one text, voice clips, and
 resumable file transfers. Screen, camera, and audio presentation are
 experimental.
 
-> **Unaudited alpha.** Use test identities and non-sensitive data. See
+> **Experimental alpha (`0.1.0-alpha`) · Work in progress.** Secure Comms has
+> not completed independent security review or release verification. Use test
+> identities and non-sensitive data. See
 > [security and privacy](docs/SECURITY_REVIEW.md) and the
 > [release status](ISSUES.md).
 
 ## Get started
 
-Download the package for your device from
+When an experimental build is published, download the package for your device
+from this project's
 [GitHub Releases](https://github.com/squid-forge/comms/releases). Release
-packages include the compiled app and its web interface.
+packages include the compiled app and its web interface. If no build is
+available for your platform, follow the development instructions below.
 
 | Platform                        | Download and run                                                      |
 | ------------------------------- | --------------------------------------------------------------------- |
@@ -71,6 +75,10 @@ Android starts temporary sessions. If the app finds earlier saved data, startup
 offers **Start temporary session**, **Restore saved session**, or **Open
 previous profile** as applicable. Opening a previous profile uses its existing
 automatic-save behavior.
+
+The Android application ID is `app.securecomms.client`. For a published APK,
+verify the file checksum and signer fingerprint using the metadata attached to
+the same GitHub Release. See [Android signing](docs/RELEASE.md#android-signing).
 
 Background messaging is opt-in under **Settings → Service and storage** and
 requires notification permission. Device power restrictions can interrupt

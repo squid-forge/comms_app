@@ -1,6 +1,6 @@
 # Security policy
 
-Secure Comms is an unaudited alpha intended for testing. The
+Secure Comms is an experimental alpha and a work in progress. The
 [release status](ISSUES.md) tracks the security and platform requirements for a
 supported release.
 
