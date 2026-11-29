@@ -17,6 +17,7 @@
   import { formatClipDuration } from "../lib/voiceRecorder";
   import Icon from "./Icon.svelte";
   import IncomingFileConsent from "./IncomingFileConsent.svelte";
+  import MessageTimestamp from "./MessageTimestamp.svelte";
 
   export let message: Message | null = null;
   export let transfer: Transfer | null = null;
@@ -80,7 +81,7 @@
   $: waitingForConsent = Boolean(
     consentOffer && message?.payload.receiveConsent !== "accepted",
   );
-  $: timestampDetails = formatTimestamp(message?.receivedAt || timestamp);
+  $: messageTimestamp = message?.receivedAt || timestamp;
   $: messageDeliveryPending =
     message?.deliveryStatus === "sending" ||
     message?.deliveryStatus === "failed" ||
@@ -103,23 +104,6 @@
   function copy(value: string, message?: string): void | Promise<unknown> {
     if (!value) return;
     return oncopy(value, message);
-  }
-
-  function formatTimestamp(value: string) {
-    if (!value) return null;
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return null;
-    return {
-      iso: date.toISOString(),
-      short: date.toLocaleTimeString([], {
-        hour: "numeric",
-        minute: "2-digit",
-      }),
-      full: date.toLocaleString([], {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }),
-    };
   }
 
   async function act(name: string, action: () => void | Promise<unknown>) {
@@ -303,16 +287,11 @@
                 : message.deliveryStatus === "failed"
                   ? "Not sent"
                   : "Delivered"}
-            {#if timestampDetails}
-              ·
-            {/if}
           {/if}
-          {#if timestampDetails}<time
-              datetime={timestampDetails.iso}
-              title={timestampDetails.full}
-            >
-              {timestampDetails.short}
-            </time>{/if}
+          <MessageTimestamp
+            value={messageTimestamp}
+            separate={message.direction !== "received"}
+          />
         </span>
       </div>
     </header>
@@ -410,13 +389,7 @@
                       ? "Sent file"
                       : "Received file"
                     : `${transfer.receivedChunks}/${transfer.totalChunks}`)}
-          {#if timestampDetails}
-            · <time
-              datetime={timestampDetails.iso}
-              title={timestampDetails.full}
-            >
-              {timestampDetails.short}
-            </time>{/if}
+          <MessageTimestamp value={messageTimestamp} separate />
         </span>
       </div>
     </header>

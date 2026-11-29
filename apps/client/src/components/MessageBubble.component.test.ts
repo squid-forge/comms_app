@@ -17,6 +17,30 @@ function transfer(overrides: Partial<Transfer> = {}): Transfer {
   };
 }
 
+describe("MessageBubble timestamps", () => {
+  it.each(["sent", "received"] as const)(
+    "shows a semantic timestamp for %s chat messages",
+    (direction) => {
+      const receivedAt = "2026-08-14T12:00:00.000Z";
+      const view = render(MessageBubble, {
+        message: {
+          messageId: "timestamp-message",
+          direction,
+          receivedAt,
+          fromDisplayName: "Contact",
+          payload: { kind: "chat", text: "Hello" },
+        },
+      });
+
+      const time = view.container.querySelector("time");
+      expect(time?.dateTime).toBe(receivedAt);
+      expect(time?.parentElement?.textContent?.includes("·")).toBe(
+        direction === "sent",
+      );
+    },
+  );
+});
+
 describe("MessageBubble file previews", () => {
   it("offers a direct save action for a completed received file", async () => {
     const item = transfer({ outgoing: false, downloadUrl: "/download" });
