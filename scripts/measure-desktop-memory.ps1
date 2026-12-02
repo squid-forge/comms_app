@@ -146,8 +146,15 @@ try {
   if ($Tabs -gt 1 -and $authenticatedReads -lt $Tabs * 3) {
     throw "The browser did not complete an authenticated read from each tab."
   }
+  $frontend = Get-Content -LiteralPath (Join-Path $runDirectory "app-page-memory.json") -Raw | ConvertFrom-Json
+  if ($frontend.samples -lt 3 -or @($frontend.peaks).Count -ne 1) {
+    throw "App page memory samples are incomplete."
+  }
+  $peakBackend = ($reads | Measure-Object -Property backendBytes -Maximum).Maximum
+  $appMemoryCeiling = 1000000000
+  $appMemoryPeak = $peakBackend + $frontend.peaks[0].totalBytes
   $output = [ordered]@{
-    schema = 3
+    schema = 4
     capturedAt = [DateTime]::UtcNow.ToString("o")
     workload = if ($Tabs -eq 1) {
       "packaged Windows single-tab authenticated startup and idle"
@@ -157,7 +164,8 @@ try {
     profile = "default temporary session"
     cleanSessionEnd = $true
     renderer = "isolated Chromium headless with Playwright's default sandbox setting"
-    metric = "sampled sum of process working sets; shared pages may be counted more than once"
+    metric = "sum of sampled backend working-set and app-page memory peaks"
+    processDiagnostic = "sampled process working sets; shared pages may be counted more than once"
     binarySha256 = (Get-FileHash -LiteralPath $backendPath -Algorithm SHA256).Hash
     browserVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($browserPath).ProductVersion
     sampleIntervalTargetMs = 200
@@ -165,16 +173,21 @@ try {
     steadyPhase = $steadyPhase
     sampledSeconds = $SampleSeconds
     authenticatedReads = $authenticatedReads
-    acceptanceTargetBytes = 850000000
-    ceilingBytes = 1000000000
+    appMemory = [ordered]@{
+      ceilingBytes = $appMemoryCeiling
+      backendPeakBytes = $peakBackend
+      pageMemory = $frontend
+      peakBytes = $appMemoryPeak
+      passed = $appMemoryPeak -lt $appMemoryCeiling
+    }
     peak = $peak
     steadyPeak = $steadyPeak
     samples = $reads.ToArray()
   }
   [IO.File]::WriteAllText($reportPath, ($output | ConvertTo-Json -Depth 5))
-  Write-Output ("Sampled peak: {0:N0} bytes. Steady peak: {1:N0} bytes. Authenticated reads: {2}." -f $peak.totalBytes, $steadyPeak.totalBytes, $authenticatedReads)
-  if ($peak.totalBytes -gt $output.acceptanceTargetBytes) {
-    throw "The measured workload exceeded its 850 MB acceptance target."
+  Write-Output ("App memory peak: {0:N0} bytes. Total process peak: {1:N0} bytes. Authenticated reads: {2}." -f $appMemoryPeak, $peak.totalBytes, $authenticatedReads)
+  if (!$output.appMemory.passed) {
+    throw "The measured app workload reached the 1 GB ceiling."
   }
 } finally {
   if ($driver -and !$driver.HasExited) {

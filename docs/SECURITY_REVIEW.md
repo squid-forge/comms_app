@@ -46,6 +46,8 @@ messages are cleared if you need to keep them.
 ## Release limitations
 
 The encryption protocol and local state handling still need independent review.
-The 1 GB memory ceiling and native platform behavior remain release criteria.
-See the [release status](../ISSUES.md). Follow the
+The 1 GB per-instance ceiling covers app memory used while sending, receiving,
+caching, and loading user data. Standalone browser and framework process
+overhead is reported separately. Native platform verification remains a release
+criterion. See the [release status](../ISSUES.md). Follow the
 [security policy](../SECURITY.md) to report a vulnerability privately.

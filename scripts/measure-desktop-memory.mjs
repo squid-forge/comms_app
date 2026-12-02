@@ -2,6 +2,10 @@ import { access, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import {
+  startAppPageMemorySampling,
+  trackAppBlobUrls,
+} from "./measure-app-page-memory.mjs";
 
 const require = createRequire(
   new URL("../apps/client/package.json", import.meta.url),
@@ -98,7 +102,9 @@ try {
     executablePath,
   });
   try {
-    const page = await browser.newPage();
+    const context = await browser.newContext();
+    await trackAppBlobUrls(context);
+    const page = await context.newPage();
     stage = "opening and authenticating the local UI";
     await page.goto(bootstrapUrl);
     await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/app$/u);
@@ -124,6 +130,7 @@ try {
       );
       tabs.push(tab);
     }
+    const stopSampling = await startAppPageMemorySampling([tabs]);
     await writeFile(join(run, "ready"), "authenticated\n", { flag: "wx" });
     if (tabCount === 1) {
       stage = "waiting for sampling to finish";
@@ -141,6 +148,13 @@ try {
       }
       await writeFile(join(run, "requests"), String(reads), { flag: "wx" });
     }
+    stage = "verifying the app page memory samples";
+    const pageMemory = await stopSampling();
+    await writeFile(
+      join(run, "app-page-memory.json"),
+      JSON.stringify(pageMemory),
+      { flag: "wx" },
+    );
     stage = "ending the temporary session";
     await endTemporarySession(page);
   } finally {

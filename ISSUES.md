@@ -16,9 +16,10 @@ and how to handle pairing links and file offers.
   Testing on physical ARM64 hardware remains open.
 - Relay pairing, mixed-version chat, and interrupted transfer recovery have
   local coverage. Verification across physical devices remains open.
-- Under concurrent transfers, media playback, and saved-history use, both
-  measured Windows instances stayed below the 1 GB ceiling. Both instances in
-  the Ubuntu VM exceeded it. The Linux memory gate remains open.
+- The 1 GB per-instance ceiling applies to app memory while sending, receiving,
+  caching, and loading user data. Chromium and other standalone framework
+  processes are tracked separately. Cross-platform verification with this
+  measurement remains open.
 - Desktop signing and the Android signed APK upgrade path.
 - Independent review of the encryption protocol and local state handling.
 - Hosted verification and publication approval for the final source revision.

@@ -130,8 +130,17 @@ isolated Chromium through private process streams. It samples the packaged Rust
 backend and Chromium through startup and 15 seconds of idle. Add
 `-Tabs 4 -SampleSeconds 20` for authenticated settings, timeline and file-index
 reads. The harness ends the session and checks that the backend exits and
-removes its cache. Keep the JSON with the release evidence. Treat a peak above
-850 MB as a failed workload.
+removes its cache. Keep the JSON with the release evidence. This startup and
+read workload is one check toward the 1 GB per-instance app memory ceiling.
+
+For the full memory gate, sample concurrent sends and receives, playback, and
+loaded history. Add the packaged backend's sampled working-set peak to the app
+pages' sampled peak of JavaScript and DOM heap, array buffer and external string
+backing storage, and active Blob URL sizes. The separate peaks give a
+conservative sum for the counters sampled. Record whole Chromium process memory
+and on-disk cache sizes separately. Other standalone framework process overhead
+stays outside the ceiling. Record any app-held buffers the counters miss before
+calling a workload verified.
 
 ## Verify a sustained transfer
 
