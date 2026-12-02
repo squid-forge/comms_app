@@ -11,12 +11,14 @@ and how to handle pairing links and file offers.
   checkpoint recovery, and historical profile upgrades. Native macOS and
   production-signed upgrades remain open.
 - The Android QA APK upgrade recovered a saved checkpoint in an emulator. Native
-  folder access persisted after restart. Saving a relay payload and testing on
-  physical ARM64 hardware remain open.
+  folder access persisted after restart. Cancelling a relay file save left the
+  offer pending, and a retry saved a file that matched the sender's checksum.
+  Testing on physical ARM64 hardware remains open.
 - Relay pairing, mixed-version chat, and interrupted transfer recovery have
   local coverage. Verification across physical devices remains open.
-- Memory under concurrent transfers, media playback, and saved-history use. The
-  1 GB per-instance ceiling is a release criterion.
+- Under concurrent transfers, media playback, and saved-history use, both
+  measured Windows instances stayed below the 1 GB ceiling. Both instances in
+  the Ubuntu VM exceeded it. The Linux memory gate remains open.
 - Desktop signing and the Android signed APK upgrade path.
 - Independent review of the encryption protocol and local state handling.
 - Hosted verification and publication approval for the final source revision.

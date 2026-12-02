@@ -24,10 +24,11 @@ commit.
    repository's history and Actions logs. If the public repository URL changes,
    update the README links and security-reporting URL before publication.
    [GitHub visibility guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
-3. Enable private vulnerability reporting and review required branch and tag
-   protections on the destination. Run repository verification on the exact
-   candidate in a private staging repository and review the results before
-   opening public access.
+3. Review branch and tag protections on the destination. Run repository
+   verification on the exact candidate in a private staging repository and
+   review the results before opening public access. Enable private vulnerability
+   reporting as soon as GitHub offers it for the repository.
+   [GitHub vulnerability reporting guidance](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
 4. Decide separately whether to publish source and whether to publish
    downloadable packages. Confirm the intended visibility change and release
    publication separately. Keep the experimental status and known gaps visible.
