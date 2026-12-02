@@ -7,7 +7,7 @@ supported release.
 ## Report a vulnerability
 
 Use
-[GitHub private vulnerability reporting](https://github.com/squid-forge/comms/security/advisories/new).
+[GitHub private vulnerability reporting](https://github.com/squid-forge/comms_app/security/advisories/new).
 If that form is unavailable, ask a maintainer for a private reporting channel.
 Keep vulnerability details out of public issues, pull requests, and discussions.
 

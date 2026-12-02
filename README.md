@@ -14,7 +14,7 @@ experimental.
 
 When an experimental build is published, download the package for your device
 from this project's
-[GitHub Releases](https://github.com/squid-forge/comms/releases). Release
+[GitHub Releases](https://github.com/squid-forge/comms_app/releases). Release
 packages include the compiled app and its web interface. If no build is
 available for your platform, follow the development instructions below.
 
@@ -132,7 +132,7 @@ See the [release procedure](docs/RELEASE.md) to build and publish packages.
 ## Security and license
 
 Use the [security policy](SECURITY.md) for private vulnerability reports and the
-[issue tracker](https://github.com/squid-forge/comms/issues) for other bugs.
+[issue tracker](https://github.com/squid-forge/comms_app/issues) for other bugs.
 
 Secure Comms is licensed under [AGPL-3.0-or-later](LICENSE). The frontend build
 includes dependency notices in `THIRD_PARTY_LICENSES.txt`.

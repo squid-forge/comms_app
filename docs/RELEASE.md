@@ -22,7 +22,8 @@ commit.
    history and artifacts, releases, and visibility settings. A fresh repository
    populated from the sanitized bundle avoids exposing the existing private
    repository's history and Actions logs. If the public repository URL changes,
-   update the README links and security-reporting URL before publication.
+   update the README, packaged install instructions, and security-reporting URL
+   before publication.
    [GitHub visibility guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
 3. Review branch and tag protections on the destination. Run repository
    verification on the exact candidate in a private staging repository and

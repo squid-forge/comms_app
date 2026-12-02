@@ -20,4 +20,4 @@ These desktop builds are unsigned. Verify the SHA-256 checksum against the
 release before opening. Use this unaudited alpha with non-sensitive data.
 
 Release assets, checksums, and corresponding source
-https://github.com/squid-forge/comms/releases
+https://github.com/squid-forge/comms_app/releases
