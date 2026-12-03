@@ -381,19 +381,21 @@ pub(crate) fn init_tracing(diagnostics: Option<DiagnosticsConfig>) {
                     .with_thread_names(cfg!(debug_assertions))
                     .with_writer(writer)
                     .with_filter(diagnostic_log_filter());
-                tracing_subscriber::registry()
+                let installed = tracing_subscriber::registry()
                     .with(terminal_layer)
                     .with(diagnostics_layer)
-                    .init();
-                info!(
-                    label = %config.label,
-                    run_id = %config.run_id,
-                    run_log = %config.run_log_path.display(),
-                    latest_log = %config.latest_log_path.display(),
-                    max_log_bytes = MAX_DIAGNOSTIC_LOG_BYTES,
-                    retained_run_directories = MAX_DIAGNOSTIC_RUN_DIRECTORIES,
-                    "diagnostic logging initialized"
-                );
+                    .try_init();
+                if installed.is_ok() {
+                    info!(
+                        label = %config.label,
+                        run_id = %config.run_id,
+                        run_log = %config.run_log_path.display(),
+                        latest_log = %config.latest_log_path.display(),
+                        max_log_bytes = MAX_DIAGNOSTIC_LOG_BYTES,
+                        retained_run_directories = MAX_DIAGNOSTIC_RUN_DIRECTORIES,
+                        "diagnostic logging initialized"
+                    );
+                }
                 return;
             }
             Err(error) => {
@@ -415,7 +417,8 @@ pub(crate) fn init_tracing(diagnostics: Option<DiagnosticsConfig>) {
             .with_file(true)
             .with_line_number(true);
     }
-    builder.init();
+    // Embedded backend retries share the process-wide subscriber installed at first startup.
+    let _ = builder.try_init();
 }
 
 fn diagnostic_log_filter() -> EnvFilter {
@@ -598,6 +601,12 @@ async fn write_json_file(path: &FsPath, value: &Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_backend_retry_reuses_process_subscriber() {
+        init_tracing(None);
+        init_tracing(None);
+    }
 
     fn make_owned_run(runs_dir: &FsPath, name: &str) -> PathBuf {
         let run_dir = runs_dir.join(name);
