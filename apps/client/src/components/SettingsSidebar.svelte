@@ -8,11 +8,12 @@
   import ServiceSettings from "./ServiceSettings.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
   import SessionCheckpointSettings from "./SessionCheckpointSettings.svelte";
-  import type {
-    Accent,
-    ContrastMode,
-    ThemeMode,
-    UiScale,
+  import {
+    DEFAULT_APPEARANCE,
+    type Accent,
+    type ContrastMode,
+    type ThemeMode,
+    type UiScale,
   } from "../lib/appearance";
   import {
     emptyInfrastructureMetrics,
@@ -30,12 +31,12 @@
   export let storageLabel = "";
   export let platform: PlatformInfo | null = null;
   export let storageBusy = "";
-  export let themeMode: ThemeMode = "system";
-  export let accent: Accent = "blue";
+  export let themeMode: ThemeMode = DEFAULT_APPEARANCE.theme;
+  export let accent: Accent = DEFAULT_APPEARANCE.accent;
   export let customBase = "";
   export let customAccent = "";
-  export let contrastMode: ContrastMode = "standard";
-  export let uiScale: UiScale = "comfortable";
+  export let contrastMode: ContrastMode = DEFAULT_APPEARANCE.contrast;
+  export let uiScale: UiScale = DEFAULT_APPEARANCE.scale;
   export let removeFileMetadata = true;
   export let entries: UiLogEntry[] = [];
   export let hasConversation = false;

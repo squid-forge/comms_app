@@ -81,6 +81,15 @@
   $: waitingForConsent = Boolean(
     consentOffer && message?.payload.receiveConsent !== "accepted",
   );
+  $: pendingConsentOffer =
+    waitingForConsent &&
+    onreceive &&
+    message?.payload.receiveConsent !== "declined"
+      ? consentOffer
+      : undefined;
+  $: canOpenInSession =
+    pendingConsentOffer !== undefined &&
+    pendingConsentOffer.commitment.size <= 8 * 1024 * 1024;
   $: messageTimestamp = message?.receivedAt || timestamp;
   $: messageDeliveryPending =
     message?.deliveryStatus === "sending" ||
@@ -468,7 +477,7 @@
             onerror={markPreviewFailed}
           />
         {:else}
-          <i class="play-icon" aria-hidden="true">▶</i>
+          <i aria-hidden="true"><Icon name="play" /></i>
         {/if}
       {:else}
         <i aria-hidden="true">
@@ -494,17 +503,16 @@
           </span>
         {/if}
 
-        {#if waitingForConsent}
-          {#if consentOffer && onreceive && message?.payload.receiveConsent !== "declined"}
-            <IncomingFileConsent
-              offer={consentOffer}
-              {canChooseDestination}
-              disabled={!canPeerActions || Boolean(busyAction)}
-              onchoose={(choice: FileReceiveChoice) =>
-                act(choice, () => onreceive?.({ ...consentOffer, choice }))}
-            />
+        {#if pendingConsentOffer}
+          {@const size = pendingConsentOffer.commitment.size}
+          <span>{size.toLocaleString()} {size === 1 ? "byte" : "bytes"}</span>
+          {#if canChooseDestination}
+            <small>A saved file can be opened outside Secure Comms.</small>
           {/if}
-        {:else if !transfer.removed && !transfer.complete && !transfer.awaitingConsent}
+          {#if !canOpenInSession}
+            <small>Opening in memory is available for files up to 8 MiB.</small>
+          {/if}
+        {:else if !waitingForConsent && !transfer.removed && !transfer.complete && !transfer.awaitingConsent}
           <div class="transfer-stats">
             <span>
               {transfer.complete
@@ -570,6 +578,16 @@
       </div>
     </div>
     <footer class="message-actions" role="group" aria-label="File actions">
+      {#if pendingConsentOffer}
+        {@const offer = pendingConsentOffer}
+        <IncomingFileConsent
+          {canOpenInSession}
+          {canChooseDestination}
+          disabled={!canPeerActions || Boolean(busyAction)}
+          onchoose={(choice: FileReceiveChoice) =>
+            act(choice, () => onreceive?.({ ...offer, choice }))}
+        />
+      {/if}
       {#if message && onreply}
         <button
           class="message-action icon-label"
@@ -588,7 +606,9 @@
             return act("save", () => onsave(transfer));
           }}
         >
-          <Icon name="save" />{busyAction === "save" ? "Saving…" : "Save file…"}
+          <Icon name="download" />{busyAction === "save"
+            ? "Saving…"
+            : "Save file…"}
         </button>
       {/if}
       <details
@@ -661,46 +681,6 @@
 {/if}
 
 <style>
-  .message-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 4px;
-    margin-top: 8px;
-    padding-top: 4px;
-    border-top: 1px solid var(--line);
-  }
-
-  .message-action,
-  .message-menu summary {
-    min-width: 32px;
-    min-height: 30px;
-    gap: 5px;
-    padding: 4px 7px;
-    border: 0;
-    border-radius: 5px;
-    color: var(--muted);
-    background: transparent;
-    font: inherit;
-    font-size: 0.73rem;
-    font-weight: 600;
-  }
-
-  .message-menu summary {
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .message-menu summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .message-action:hover:not(:disabled),
-  .message-menu summary:hover,
-  .message-menu[open] summary {
-    color: var(--text);
-    background: var(--surface-hover);
-  }
-
   .menu-popover {
     width: 174px;
     gap: 3px;
@@ -779,12 +759,6 @@
   }
 
   @media (pointer: coarse) {
-    .message-action,
-    .message-menu summary {
-      min-width: 44px;
-      min-height: 44px;
-    }
-
     .menu-popover button {
       min-height: 44px;
     }

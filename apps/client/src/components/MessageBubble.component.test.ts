@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { Message, Transfer } from "../lib/types";
 import MessageBubble from "./MessageBubble.svelte";
@@ -52,7 +52,7 @@ describe("MessageBubble file previews", () => {
     expect(onsave).toHaveBeenCalledWith(item);
   });
 
-  it("shows a decision before transfer controls and submits the original commitment", async () => {
+  it("puts receive decisions in the file action bar and submits the original commitment", async () => {
     const onreceive = vi.fn();
     const transferId = "file_consent_transfer";
     const message: Message = {
@@ -77,25 +77,25 @@ describe("MessageBubble file previews", () => {
         previewUrl: "",
       }),
       onreceive,
+      canChooseDestination: true,
     });
     expect(view.getByText(/Waiting for your approval/u)).toBeTruthy();
+    expect(view.getByText("42 bytes")).toBeTruthy();
     expect(view.queryByRole("progressbar")).toBeNull();
-    await fireEvent.click(
-      view.getByRole("button", { name: "Open for this session" }),
-    );
-    expect(onreceive).toHaveBeenCalledWith({
-      offerId: "original-offer",
-      commitment: { transferId, contentSha256: "a".repeat(64), size: 42 },
-      choice: "sessionMemory",
-    });
-    await fireEvent.click(
-      view.getByRole("button", { name: "Keep encrypted in app" }),
-    );
-    expect(onreceive).toHaveBeenCalledWith({
-      offerId: "original-offer",
-      commitment: { transferId, contentSha256: "a".repeat(64), size: 42 },
-      choice: "encryptedCache",
-    });
+    const actions = within(view.getByRole("group", { name: "File actions" }));
+    for (const [name, choice] of [
+      ["Open for this session", "sessionMemory"],
+      ["Keep encrypted in app", "encryptedCache"],
+      ["Save to a file…", "selectedDestination"],
+      ["Decline", "decline"],
+    ] as const) {
+      await fireEvent.click(actions.getByRole("button", { name }));
+      expect(onreceive).toHaveBeenLastCalledWith({
+        offerId: "original-offer",
+        commitment: { transferId, contentSha256: "a".repeat(64), size: 42 },
+        choice,
+      });
+    }
   });
 
   it("opens a normalized image preview from the thumbnail", async () => {

@@ -27,6 +27,11 @@
   {:else if name === "user"}
     <circle cx="12" cy="8" r="4" />
     <path d="M4 21a8 8 0 0 1 16 0" />
+  {:else if name === "contacts"}
+    <rect x="5" y="3" width="15" height="18" rx="2" />
+    <path d="M3 7h4M3 12h4M3 17h4" />
+    <circle cx="13" cy="10" r="2" />
+    <path d="M9.5 16a3.5 3.5 0 0 1 7 0" />
   {:else if name === "activity"}
     <path d="M3 12h4l2.5-7 5 14 2.5-7h4" />
   {:else if name === "palette"}

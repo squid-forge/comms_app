@@ -1,41 +1,42 @@
 <script lang="ts">
-  import type {
-    FileReceiveChoice,
-    FileReceiveDecision,
-  } from "../lib/fileConsent";
+  import type { FileReceiveChoice } from "../lib/fileConsent";
+  import Icon from "./Icon.svelte";
 
-  export let offer: Omit<FileReceiveDecision, "choice">;
+  export let canOpenInSession = false;
   export let disabled = false;
   export let canChooseDestination = false;
   export let onchoose: (choice: FileReceiveChoice) => void | Promise<unknown>;
-  $: fitsSession = offer.commitment.size <= 8 * 1024 * 1024;
 </script>
 
-<span>
-  {offer.commitment.size.toLocaleString()}
-  {offer.commitment.size === 1 ? "byte" : "bytes"}
-</span>
-<div class="file-consent-actions">
-  {#if fitsSession}
-    <button {disabled} onclick={() => onchoose("sessionMemory")}>
-      Open for this session
-    </button>
-  {/if}
-  <button {disabled} onclick={() => onchoose("encryptedCache")}>
-    Keep encrypted in app
+{#if canOpenInSession}
+  <button
+    class="message-action icon-label"
+    {disabled}
+    onclick={() => onchoose("sessionMemory")}
+  >
+    <Icon name="play" />Open for this session
   </button>
-  {#if canChooseDestination}
-    <button {disabled} onclick={() => onchoose("selectedDestination")}>
-      Save to a file…
-    </button>
-  {/if}
-  <button class="ghost" {disabled} onclick={() => onchoose("decline")}>
-    Decline
-  </button>
-</div>
-{#if canChooseDestination}
-  <small>A saved file can be opened outside Secure Comms.</small>
 {/if}
-{#if !fitsSession}<small>
-    Opening in memory is available for files up to 8 MiB.
-  </small>{/if}
+<button
+  class="message-action icon-label"
+  {disabled}
+  onclick={() => onchoose("encryptedCache")}
+>
+  <Icon name="shield" />Keep encrypted in app
+</button>
+{#if canChooseDestination}
+  <button
+    class="message-action icon-label"
+    {disabled}
+    onclick={() => onchoose("selectedDestination")}
+  >
+    <Icon name="download" />Save to a file…
+  </button>
+{/if}
+<button
+  class="message-action icon-label"
+  {disabled}
+  onclick={() => onchoose("decline")}
+>
+  <Icon name="close" />Decline
+</button>

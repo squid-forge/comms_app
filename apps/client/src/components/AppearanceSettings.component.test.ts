@@ -6,7 +6,7 @@ describe("AppearanceSettings", () => {
   it("offers additional themes and persistent interface sizing choices", async () => {
     const onappearancechange = vi.fn();
     const view = render(AppearanceSettings, { onappearancechange });
-    await fireEvent.click(view.getByText("System theme · 100%"));
+    await fireEvent.click(view.getByText("Rose theme · 100%"));
 
     const midnight = view.getByRole("button", { name: /^Ink/ });
     const scale = view.getByRole("slider", { name: "Interface size" });
@@ -34,7 +34,7 @@ describe("AppearanceSettings", () => {
     await fireEvent.click(view.getByRole("button", { name: "Reset" }));
 
     expect(
-      view.getByRole("button", { name: /System/ }).getAttribute("aria-pressed"),
+      view.getByRole("button", { name: /^Rose/ }).getAttribute("aria-pressed"),
     ).toBe("true");
     expect(
       view
@@ -43,7 +43,7 @@ describe("AppearanceSettings", () => {
     ).toBe("Default, 100%");
     expect(
       view
-        .getByRole("button", { name: "Blue highlights" })
+        .getByRole("button", { name: "Purple highlights" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(onappearancechange).toHaveBeenCalledTimes(1);
@@ -70,7 +70,7 @@ describe("custom appearance", () => {
     ).toBe("false");
     expect(
       view
-        .getByRole("button", { name: "Blue highlights" })
+        .getByRole("button", { name: "Purple highlights" })
         .getAttribute("aria-pressed"),
     ).toBe("false");
     await fireEvent.click(view.getByRole("button", { name: "Use theme" }));

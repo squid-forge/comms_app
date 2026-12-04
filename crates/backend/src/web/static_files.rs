@@ -112,6 +112,7 @@ fn content_type(path: &FsPath) -> &'static str {
         "css" => "text/css; charset=utf-8",
         "js" => "text/javascript; charset=utf-8",
         "json" => "application/json; charset=utf-8",
+        "png" => "image/png",
         "svg" => "image/svg+xml",
         _ => "application/octet-stream",
     }
@@ -153,7 +154,12 @@ fn valid_optional_port(value: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_safe_relative_path, wildcard_host_port};
+    use super::{FsPath, content_type, is_safe_relative_path, wildcard_host_port};
+
+    #[test]
+    fn png_assets_use_image_content_type() {
+        assert_eq!(content_type(FsPath::new("icon.png")), "image/png");
+    }
 
     #[test]
     fn static_paths_require_normal_relative_components() {

@@ -135,6 +135,9 @@ test("workspace reflows from large desktop to the 320 CSS-pixel zoom equivalent"
     page.getByRole("button", { name: "Open settings" }),
   ).toBeVisible();
   await expect(page.locator(".connection-indicator")).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "Waiting for traffic" }),
+  ).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 320, height: 720 });
@@ -613,6 +616,10 @@ test("desktop widths from laptop to ultrawide keep panels docked without overflo
   ]) {
     await page.setViewportSize(viewport);
     await page.goto("/visual/ui-preview.html");
+    const header = page.locator(".conversation-head");
+    const mark = header.getByRole("img", { name: "Secure Comms" });
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    await expect(mark).toHaveJSProperty("naturalWidth", 64);
     await expect(
       page.getByRole("button", { name: "Open contacts" }),
     ).toBeVisible();
@@ -635,6 +642,15 @@ test("desktop widths from laptop to ultrawide keep panels docked without overflo
       .getByRole("button", { name: "Close contacts" })
       .click()
       .catch(() => {});
+    await header.getByRole("button", { name: "Open settings" }).click();
+    await expect(page.locator("#settings-sidebar")).toBeVisible();
+    const settings = await header
+      .getByRole("button", { name: "Close settings" })
+      .boundingBox();
+    const icon = await mark.boundingBox();
+    expect(icon?.x).toBeGreaterThanOrEqual(
+      (settings?.x ?? 0) + (settings?.width ?? 0),
+    );
     await expectNoHorizontalOverflow(page);
   }
 });

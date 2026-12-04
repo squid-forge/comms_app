@@ -12,11 +12,12 @@
   import MessageBubble from "./MessageBubble.svelte";
   import SettingsSidebar from "./SettingsSidebar.svelte";
   import type { Contact } from "../lib/contacts";
-  import type {
-    Accent,
-    ContrastMode,
-    ThemeMode,
-    UiScale,
+  import {
+    DEFAULT_APPEARANCE,
+    type Accent,
+    type ContrastMode,
+    type ThemeMode,
+    type UiScale,
   } from "../lib/appearance";
   import { findReplyTarget } from "../lib/replyState";
   import { callMediaSummary } from "../lib/mediaFlow";
@@ -82,12 +83,12 @@
   export let callStateLabel = "";
   export let infrastructureMetrics: InfrastructureMetricsView =
     emptyInfrastructureMetrics();
-  export let themeMode: ThemeMode = "system";
-  export let accent: Accent = "blue";
+  export let themeMode: ThemeMode = DEFAULT_APPEARANCE.theme;
+  export let accent: Accent = DEFAULT_APPEARANCE.accent;
   export let customBase = "";
   export let customAccent = "";
-  export let contrastMode: ContrastMode = "standard";
-  export let uiScale: UiScale = "comfortable";
+  export let contrastMode: ContrastMode = DEFAULT_APPEARANCE.contrast;
+  export let uiScale: UiScale = DEFAULT_APPEARANCE.scale;
   export let removeFileMetadata = true;
   export let unpairBusy = false;
   export let conversationClearBusy: "" | "local" | "both" = "";
@@ -647,7 +648,7 @@
                       if (!contactsOpen) ontogglecontacts();
                     }}
                   >
-                    <Icon name="user" />View contacts
+                    <Icon name="contacts" />View contacts
                   </button>
                 </div>
               {/if}

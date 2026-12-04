@@ -11,7 +11,10 @@
   export let metrics: InfrastructureMetricsView = emptyInfrastructureMetrics();
 
   $: chart = bandwidthChart(metrics.history.slice(-24), 64, 20);
-  $: statusLabel = `${metrics.healthLabel}. Upload ${formatBitrate(metrics.uploadBps)}. Download ${formatBitrate(metrics.downloadBps)}. Contact response time ${formatMetricDuration(metrics.peerRttMs)}.`;
+  $: showMetrics = metrics.health !== "idle" && metrics.health !== "offline";
+  $: statusLabel = showMetrics
+    ? `${metrics.healthLabel}. Upload ${formatBitrate(metrics.uploadBps)}. Download ${formatBitrate(metrics.downloadBps)}. Contact response time ${formatMetricDuration(metrics.peerRttMs)}.`
+    : metrics.healthLabel;
 </script>
 
 <div
@@ -23,18 +26,22 @@
   <span class="connection-icon" aria-hidden="true">
     <Icon name="activity" size={15} />
   </span>
-  <svg class="connection-sparkline" viewBox="0 0 64 20" aria-hidden="true">
-    <path d="M0 18.5H64" class="sparkline-baseline" />
-    {#if chart.download}
-      <polyline points={chart.download} class="sparkline-download" />
-      <polyline points={chart.upload} class="sparkline-upload" />
-    {/if}
-  </svg>
-  <span class="metric-copy">
-    <b>↑ {formatBitrate(metrics.uploadBps)}</b>
-    <b>↓ {formatBitrate(metrics.downloadBps)}</b>
-    <small>{formatMetricDuration(metrics.peerRttMs)}</small>
-  </span>
+  {#if showMetrics}
+    <svg class="connection-sparkline" viewBox="0 0 64 20" aria-hidden="true">
+      <path d="M0 18.5H64" class="sparkline-baseline" />
+      {#if chart.download}
+        <polyline points={chart.download} class="sparkline-download" />
+        <polyline points={chart.upload} class="sparkline-upload" />
+      {/if}
+    </svg>
+    <span class="metric-copy">
+      <b>↑ {formatBitrate(metrics.uploadBps)}</b>
+      <b>↓ {formatBitrate(metrics.downloadBps)}</b>
+      <small>{formatMetricDuration(metrics.peerRttMs)}</small>
+    </span>
+  {:else}
+    <span class="connection-status">{metrics.healthLabel}</span>
+  {/if}
 </div>
 
 <style>
@@ -54,6 +61,13 @@
   .connection-icon {
     display: grid;
     color: var(--ok-text);
+  }
+
+  .connection-status {
+    overflow: hidden;
+    font-size: 0.72rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .health-fair .connection-icon,

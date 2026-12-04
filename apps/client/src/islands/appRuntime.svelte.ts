@@ -13,6 +13,7 @@ import {
   storageStatus,
 } from "../lib/appPresentation";
 import {
+  DEFAULT_APPEARANCE,
   type Accent,
   type ContrastMode,
   type ThemeMode,
@@ -98,12 +99,12 @@ export class AppRuntime {
   savingFile: Transfer | null = $state<Transfer | null>(null);
   lastMediaError = $state("");
   lastMediaErrorAt = $state(0);
-  themeMode: ThemeMode = $state<ThemeMode>("system");
-  accent: Accent = $state<Accent>("blue");
+  themeMode: ThemeMode = $state(DEFAULT_APPEARANCE.theme);
+  accent: Accent = $state(DEFAULT_APPEARANCE.accent);
   customBase = $state("");
   customAccent = $state("");
-  contrastMode: ContrastMode = $state<ContrastMode>("standard");
-  uiScale: UiScale = $state<UiScale>("comfortable");
+  contrastMode: ContrastMode = $state(DEFAULT_APPEARANCE.contrast);
+  uiScale: UiScale = $state(DEFAULT_APPEARANCE.scale);
   removeFileMetadata = $state(
     DEFAULT_FILE_PRIVACY_PREFERENCES.removeMetadataBeforeSending,
   );

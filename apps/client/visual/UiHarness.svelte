@@ -5,6 +5,7 @@
   import type { Contact } from "../src/lib/contacts";
   import type { MediaView, Message, Transfer } from "../src/lib/types";
   import {
+    DEFAULT_APPEARANCE,
     THEME_OPTIONS,
     UI_SCALE_OPTIONS,
     type Accent,
@@ -33,10 +34,10 @@
   let themeMode: ThemeMode =
     THEME_OPTIONS.find(
       (option) => option.value !== "system" && option.value === requestedTheme,
-    )?.value ?? "dark";
+    )?.value ?? DEFAULT_APPEARANCE.theme;
   let contactsOpen = false;
   let settingsOpen = requestedPanel === "settings";
-  let accent: Accent = "blue";
+  let accent: Accent = DEFAULT_APPEARANCE.accent;
   let customBase = "";
   let customAccent = "";
   $: custom = customAppearance(themeMode, accent, customBase, customAccent);

@@ -169,7 +169,7 @@
           <Icon name="close" />Cancel
         </button>
         <button class="primary icon-label" disabled={busy || !canSubmit}>
-          <Icon name="save" />{busy ? "Saving…" : "Save file"}
+          <Icon name="download" />{busy ? "Saving…" : "Save file"}
         </button>
       </div>
     </form>

@@ -29,6 +29,12 @@ body {
   text-align: center;
 }
 
+.boot-mark {
+  display: block;
+  margin: 0 auto 12px;
+  border-radius: 10px;
+}
+
 .boot strong {
   display: block;
   margin-bottom: 8px;

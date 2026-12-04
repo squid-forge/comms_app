@@ -39,6 +39,7 @@ test("Android startup opens a profile only after a choice and can recover with a
     });
   });
   await page.goto("http://tauri.localhost/");
+  await expect(page.locator(".boot-mark")).toHaveJSProperty("naturalWidth", 64);
   await expect(
     page.getByText("Choose how to start this session."),
   ).toBeVisible();
@@ -104,6 +105,15 @@ test("real app remains interactive when its local service is unavailable", async
     }),
   );
   await page.goto("/app.html");
+  const shell = page.locator(".app-shell");
+  await expect(shell).toHaveAttribute("data-theme", "rose");
+  await expect(shell).toHaveAttribute("data-accent", "purple");
+  const favicon = await page
+    .locator('link[rel="icon"]')
+    .evaluate((link) => (link as HTMLLinkElement).href);
+  await expect(
+    page.getByRole("img", { name: "Secure Comms" }),
+  ).toHaveJSProperty("src", favicon);
   await expect(
     page.getByRole("button", { name: "Open settings" }),
   ).toBeVisible();
@@ -339,6 +349,7 @@ test("history pressure offers a dismissible save action on a narrow screen", asy
 test("selects a destination before approval and writes only the completed file", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   const id = "file_consent_destination";
   await page.addInitScript(() => {
     Object.defineProperty(window, "showSaveFilePicker", {
@@ -454,7 +465,10 @@ test("selects a destination before approval and writes only the completed file",
   });
   await page.goto("/app.html");
   const root = page.locator("html");
-  await page.getByRole("button", { name: "Save to a file…" }).click();
+  const fileActions = page.getByRole("group", { name: "File actions" });
+  const save = fileActions.getByRole("button", { name: "Save to a file…" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
   await expect(root).toHaveAttribute("data-picker", "open");
   expect(approved).toBe(0);
   expect(downloads).toBe(0);

@@ -59,8 +59,8 @@ const CONTRAST_PREFERENCE_KEY = "secure-comms-contrast";
 const SCALE_PREFERENCE_KEY = "secure-comms-ui-scale";
 
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
-  theme: "system",
-  accent: "blue",
+  theme: "rose",
+  accent: "purple",
   contrast: "standard",
   scale: "comfortable",
 };

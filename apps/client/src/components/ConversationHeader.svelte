@@ -6,6 +6,7 @@
   import ConnectionIndicator from "./ConnectionIndicator.svelte";
   import type { Notice } from "../lib/types";
   import Icon from "./Icon.svelte";
+  import appIcon from "../../src-tauri/icons/64x64.png";
 
   export let infrastructureMetrics: InfrastructureMetricsView =
     emptyInfrastructureMetrics();
@@ -33,9 +34,6 @@
 
 <header class="conversation-head">
   <div class="titlebar-identity">
-    <span class="workspace-brand" aria-label="Secure Comms">
-      comms<span aria-hidden="true">/</span>
-    </span>
     <span class="peer-avatar" aria-hidden="true">{peerInitial}</span>
     <div class="conversation-title">
       <h1><bdi>{peerLabel}</bdi></h1>
@@ -82,33 +80,6 @@
   <ConnectionIndicator metrics={infrastructureMetrics} />
 
   <div class="conversation-actions">
-    <nav class="workspace-navigation" aria-label="Workspace">
-      <button
-        id="conversation-contacts-toggle"
-        class="toolbar-button workspace-toggle icon-label"
-        class:active={contactsOpen}
-        aria-expanded={contactsOpen}
-        aria-controls="contacts-sidebar"
-        aria-label={contactsOpen ? "Close contacts" : "Open contacts"}
-        title={contactsOpen ? "Close contacts" : "Open contacts"}
-        onclick={ontogglecontacts}
-      >
-        <Icon name="user-plus" /><span class="control-label">Contacts</span>
-      </button>
-      <button
-        id="conversation-settings-toggle"
-        class="toolbar-button workspace-toggle icon-label"
-        class:active={settingsOpen}
-        aria-expanded={settingsOpen}
-        aria-controls="settings-sidebar"
-        aria-label={settingsOpen ? "Close settings" : "Open settings"}
-        title={settingsOpen ? "Close settings" : "Open settings"}
-        onclick={ontogglesettings}
-      >
-        <Icon name="settings" /><span class="control-label">Settings</span>
-      </button>
-    </nav>
-
     <button
       class="toolbar-button icon-label"
       disabled={!peerActionsReady ||
@@ -140,5 +111,34 @@
         </span>
       </button>
     {/if}
+    <nav class="workspace-navigation" aria-label="Workspace">
+      <button
+        id="conversation-contacts-toggle"
+        class="toolbar-button workspace-toggle icon-label"
+        class:active={contactsOpen}
+        aria-expanded={contactsOpen}
+        aria-controls="contacts-sidebar"
+        aria-label={contactsOpen ? "Close contacts" : "Open contacts"}
+        title={contactsOpen ? "Close contacts" : "Open contacts"}
+        onclick={ontogglecontacts}
+      >
+        <Icon name="contacts" /><span class="control-label">Contacts</span>
+      </button>
+      <button
+        id="conversation-settings-toggle"
+        class="toolbar-button workspace-toggle icon-label"
+        class:active={settingsOpen}
+        aria-expanded={settingsOpen}
+        aria-controls="settings-sidebar"
+        aria-label={settingsOpen ? "Close settings" : "Open settings"}
+        title={settingsOpen ? "Close settings" : "Open settings"}
+        onclick={ontogglesettings}
+      >
+        <Icon name="settings" /><span class="control-label">Settings</span>
+      </button>
+    </nav>
+    <span class="titlebar-app-mark">
+      <img src={appIcon} alt="Secure Comms" width="36" height="36" />
+    </span>
   </div>
 </header>

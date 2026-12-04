@@ -142,11 +142,6 @@
   font-size: 0.69rem;
 }
 
-.file-preview .play-icon {
-  color: var(--accent);
-  font-size: 1.05rem;
-}
-
 .transfer-stats {
   min-width: 0;
   display: flex;

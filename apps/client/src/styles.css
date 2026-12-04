@@ -311,6 +311,11 @@ textarea {
   color: var(--muted);
 }
 
+.app-loading img {
+  justify-self: center;
+  border-radius: var(--radius-xl, 10px);
+}
+
 .communications-page {
   min-width: 0;
   min-height: 0;
