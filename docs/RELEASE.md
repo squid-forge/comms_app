@@ -23,7 +23,9 @@ commit.
    populated from the sanitized bundle avoids exposing the existing private
    repository's history and Actions logs. If the public repository URL changes,
    update the README, packaged install instructions, and security-reporting URL
-   before publication.
+   before publication. For a source-only opening, remove or let the build
+   artifacts expire in Actions, even if the release is still a draft. Retain a
+   private copy of the verified packages.
    [GitHub visibility guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
 3. Review branch and tag protections on the destination. Run repository
    verification on the exact candidate in a private staging repository and
@@ -44,13 +46,39 @@ commit.
    scans Git history with redacted Gitleaks output. Review advisory warnings and
    record the disposition for each shipped platform.
 3. Tag the verified commit with the version prefixed by `v` and push the tag.
-4. Download the draft packages and verify the checksums. Check temporary startup
-   and explicit legacy-profile access on desktop. For an APK, verify
+4. Download and [verify each draft archive](#verify-a-download). Check temporary
+   startup and explicit legacy-profile access on desktop. For an APK, verify
    installation and an upgrade from the previous APK signed by the same key.
    Review the archives for unintended content and retain the device results.
 5. Publish the reviewed draft as a prerelease after explicit approval. The
    workflow's desktop archives are unsigned. Review the desktop signing gate
    before distributing them.
+
+## Verify a download
+
+Download the platform archive and `SHA256SUMS`. Set `package` to the exact
+archive filename. This check requires that file and its unique checksum entry.
+On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
+
+```sh
+package=secure-comms-0.1.0-alpha-windows-x64.zip
+entry=$(awk -v name="$package" '$2 == name {print; count++} END {if (count != 1) exit 1}' SHA256SUMS) &&
+  printf '%s\n' "$entry" | sha256sum -c
+```
+
+If the draft includes a project signature, confirm the public key fingerprint
+through a trusted project channel. Verify `RELEASE-MANIFEST.txt` with its
+detached signature and public key, then run the archive check above using
+`RELEASE-MANIFEST.txt` in place of `SHA256SUMS`.
+
+```sh
+openssl dgst -sha256 -verify RELEASE-SIGNING-PUBLIC-KEY.pem \
+  -signature RELEASE-MANIFEST.sig RELEASE-MANIFEST.txt
+```
+
+Check that `BUILD-REVISION` matches the release tag. Verify the signature and
+every draft asset immediately before publishing. A rebuild requires a fresh
+signed manifest covering the replacement assets.
 
 ## Android signing
 
@@ -75,10 +103,10 @@ for the first public APK and retain it for later updates.
 
 To verify a released APK, download it and the metadata from the same GitHub
 Release. Verify the file checksum, confirm `BUILD-REVISION` against the tag, and
-compare the signing certificate digest against `ANDROID-SIGNER-SHA256`.
+compare the signing certificate digest against `ANDROID-SIGNER-SHA256`. Use the
+[download check](#verify-a-download) with the APK filename.
 
 ```sh
-sha256sum --ignore-missing --check SHA256SUMS
 apksigner verify --print-certs secure-comms-0.1.0-alpha-android-arm64.apk
 ```
 

@@ -85,6 +85,7 @@ jobs:
           name: web-release
           path: apps/client/dist
           if-no-files-found: error
+          retention-days: 1
 
   desktop-backend:
     name: Native backend (${{ matrix.os }})
@@ -176,6 +177,7 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           compression-level: 0
+          retention-days: 1
 
   android-release:
     name: Package signed Android APK
@@ -246,6 +248,7 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           compression-level: 0
+          retention-days: 1
 
   release-draft:
     name: Create GitHub Release draft
@@ -299,13 +302,17 @@ jobs:
           EOF
           assets=(release/SHA256SUMS release/BUILD-REVISION)
           for file in "${files[@]}"; do assets+=("release/$file"); done
-          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)"; then
-            [[ "$draft" == true ]] || { echo "Release is already published."; exit 1; }
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets 2>/dev/null)"; then
+            jq -e '.isDraft' <<< "$draft" >/dev/null || { echo "Release is already published."; exit 1; }
+            if jq -e 'any(.assets[]; .name == "RELEASE-MANIFEST.sig")' <<< "$draft" >/dev/null; then
+              echo "This draft has a project signature. Prepare a new release before replacing its assets."
+              exit 1
+            fi
             if [[ "$ANDROID_RELEASE_RESULT" == skipped ]]; then
-              old_apks="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name | select(endswith(".apk") or . == "ANDROID-SIGNER-SHA256")')"
+              old_apks="$(jq -r '.assets[].name | select(endswith(".apk") or . == "ANDROID-SIGNER-SHA256")' <<< "$draft")"
               [[ -z "$old_apks" ]] || { echo "Draft has an older APK. Rebuild with Android signing or remove that draft asset."; exit 1; }
             fi
-            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}"
           else
             gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --draft --prerelease \
               --title "Secure Comms $version" --notes-file "$RUNNER_TEMP/release-notes.md"
