@@ -1,23 +1,20 @@
 # Release procedure
 
-Secure Comms `0.1.0-alpha` is experimental and a work in progress. The
-repository can be reviewed as source before downloadable releases are ready. Use
-test identities and non-sensitive data until independent security review and the
-release gates in [ISSUES.md](../ISSUES.md) are complete.
+Secure Comms `0.1.0-alpha` is experimental. Use test identities and
+non-sensitive data while the [release requirements](../ISSUES.md) are open.
+Source publication and download publication are separate decisions.
 
-The [verification workflow](../.github/workflows/verification.yml) builds a
-draft prerelease when a matching `v` tag is pushed. Repository checks and native
-backend tests must pass before desktop packaging. The draft includes the
-platform archives, `SHA256SUMS`, and `BUILD-REVISION` with the exact source
-commit.
+Pushing a matching `v` tag starts the
+[verification workflow](../.github/workflows/verification.yml). Repository
+checks and native backend tests gate desktop packaging. The workflow attaches
+the archives, `SHA256SUMS`, and `BUILD-REVISION` to a draft prerelease.
 
 ## Before making the repository public
 
-1. Use the verified sanitized source bundle and check that the public candidate
-   contains the intended branch and commits. Review author and committer email
-   addresses, tracked files, tags, and Markdown links. Keep private release
-   logs, profiles, pairing links, signing material, and local build output
-   outside the public Git history and release assets.
+1. Review the candidate's branches, tags, commit metadata, tracked files, and
+   documentation links. Keep private release logs, profiles, pairing links,
+   signing material, and local build output outside Git history and release
+   assets.
 2. Review the destination's branches, tags, issues, pull requests, Actions
    history and artifacts, releases, and visibility settings. A fresh repository
    populated from the sanitized bundle avoids exposing the existing private
@@ -27,10 +24,10 @@ commit.
    artifacts expire in Actions, even if the release is still a draft. Retain a
    private copy of the verified packages.
    [GitHub visibility guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
-3. Review branch and tag protections on the destination. Run repository
-   verification on the exact candidate in a private staging repository and
-   review the results before opening public access. Enable private vulnerability
-   reporting as soon as GitHub offers it for the repository.
+3. Run hosted verification on the exact commit and review its logs. Require
+   verification on `main` and protect release tags. Where the private plan
+   limits repository settings, apply those protections and enable private
+   vulnerability reporting when the repository becomes public.
    [GitHub vulnerability reporting guidance](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
 4. Decide separately whether to publish source and whether to publish
    downloadable packages. Confirm the intended visibility change and release
@@ -50,15 +47,16 @@ commit.
    startup and explicit legacy-profile access on desktop. For an APK, verify
    installation and an upgrade from the previous APK signed by the same key.
    Review the archives for unintended content and retain the device results.
-5. Publish the reviewed draft as a prerelease after explicit approval. The
-   workflow's desktop archives are unsigned. Review the desktop signing gate
-   before distributing them.
+5. Verify the final draft assets and obtain publication approval. The workflow
+   produces desktop archives without operating-system publisher signatures.
+   Finish the platform signing and test requirements in
+   [release status](../ISSUES.md) before distribution.
 
 ## Verify a download
 
-Download the platform archive and `SHA256SUMS`. Set `package` to the exact
-archive filename. This check requires that file and its unique checksum entry.
-On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
+Download the platform archive and `SHA256SUMS` from the same release. On
+Windows, run the example in Git Bash. On macOS, use `shasum -a 256 -c` in place
+of `sha256sum -c`. Set `package` to the exact filename you downloaded.
 
 ```sh
 package=secure-comms-0.1.0-alpha-windows-x64.zip
@@ -66,19 +64,24 @@ entry=$(awk -v name="$package" '$2 == name {print; count++} END {if (count != 1)
   printf '%s\n' "$entry" | sha256sum -c
 ```
 
-If the draft includes a project signature, confirm the public key fingerprint
-through a trusted project channel. Verify `RELEASE-MANIFEST.txt` with its
-detached signature and public key, then run the archive check above using
-`RELEASE-MANIFEST.txt` in place of `SHA256SUMS`.
+### Verify a project signature
+
+If the release includes a project signature, obtain the public key fingerprint
+through a trusted project channel. Compare it with the first command's result,
+then verify the manifest with the second command.
 
 ```sh
+openssl pkey -pubin -in RELEASE-SIGNING-PUBLIC-KEY.pem -outform DER |
+  openssl dgst -sha256
 openssl dgst -sha256 -verify RELEASE-SIGNING-PUBLIC-KEY.pem \
   -signature RELEASE-MANIFEST.sig RELEASE-MANIFEST.txt
 ```
 
-Check that `BUILD-REVISION` matches the release tag. Verify the signature and
-every draft asset immediately before publishing. A rebuild requires a fresh
-signed manifest covering the replacement assets.
+Run the archive check using `RELEASE-MANIFEST.txt` in place of `SHA256SUMS` and
+confirm `BUILD-REVISION` matches the release tag. The manifest signature covers
+archive bytes. Windows Authenticode and macOS Developer ID signatures establish
+publisher identity at the operating-system level. A rebuild requires a fresh
+manifest signature covering the replacement assets.
 
 ## Android signing
 
@@ -127,12 +130,17 @@ the package directory. CI remaps the workspace and Cargo cache paths in each
 executable and rejects packages containing either build directory. The Windows
 CI build statically links the C runtime with `-C target-feature=+crt-static`.
 
-Release builds choose a loopback port at startup and start a temporary session.
-Launch with `--open-previous-profile` to reopen a legacy default profile.
-Windows uses `%LOCALAPPDATA%\CommsApp\profiles\desktop-default`, macOS uses
-`~/Library/Application Support/CommsApp/profiles/desktop-default`, and Linux
-uses `$XDG_STATE_HOME/comms-app/profiles/desktop-default`, falling back to
-`~/.local/state/comms-app/profiles/desktop-default`.
+## Open a legacy desktop profile
+
+Release builds choose a loopback port at startup and open a temporary session by
+default. Launch with `--open-previous-profile` to reopen the default legacy
+profile for your platform.
+
+| Platform | Default legacy profile                                                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows  | `%LOCALAPPDATA%\CommsApp\profiles\desktop-default`                                                                                        |
+| macOS    | `~/Library/Application Support/CommsApp/profiles/desktop-default`                                                                         |
+| Linux    | `$XDG_STATE_HOME/comms-app/profiles/desktop-default`, or `~/.local/state/comms-app/profiles/desktop-default` if `XDG_STATE_HOME` is unset |
 
 For a legacy profile at a different path, run the release executable with
 `--state-dir` pointing to the original profile directory. Continue using the

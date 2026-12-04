@@ -1,8 +1,9 @@
 # Architecture
 
-This guide describes the runtime, source ownership, and the invariants that
-changes must preserve. See [release status](../ISSUES.md) for open risks and
-verification evidence.
+This guide describes the desktop and Android runtimes, how data moves through
+the app, and the rules that keep those flows consistent. Use the
+[source map](#source-map) to locate code and [release status](../ISSUES.md) to
+check platform coverage.
 
 ## Product requirements
 
@@ -16,9 +17,9 @@ The maintained application must:
 4. support text, replies, voice clips, deletion controls, resumable files,
    previews, user-authorized export, and consent-driven media capture;
 5. preserve encrypted relationships, history, completed staging, sessions, and
-   acknowledgements across normal restart;
-6. fail clearly and without replacement when credentials, state, peer identity,
-   storage, permissions, or integrity evidence do not match; and
+   acknowledgements across normal restart when a persistent profile is used;
+6. report credential, state, identity, storage, permission, and integrity
+   failures while preserving existing state for recovery; and
 7. expose bounded redacted diagnostics and reproducible verification commands.
 
 Groups, iOS, hosted accounts, cloud profiles, telemetry, public discovery, and
@@ -39,24 +40,26 @@ native Rust launcher                 Tauri application
                          authenticated peer
 ```
 
-Desktop passes one validated bootstrap URL directly to the OS browser launcher
-without a shell and exposes no native IPC. Android's Tauri commands are limited
-to `platform_info` and `issue_bootstrap` for the main window on literal
-embedded-loopback origins. A separate main-frame WebView message bridge binds to
-the validated backend origin and allowlists directory selection, file export,
-app settings, sensitive clipboard operations, and explicit background-messaging
-controls. Background changes require a visible activity and on-demand
-notification consent. WebView permission policy denies unrelated and unknown
-capabilities; only the bound main backend page retains OS capture consent. CSP
-blocks child frames. Permission requests expire after 60 seconds and deferred
-results recheck the trusted backend origin. Disabling background messaging or
-clearing a directory cancels pending consent; launcher failures clear request
-state. A cancelled OS dialog is consumed before another request can start.
-Directory selection requires a visible activity. The private foreground service
-has an ongoing notification with an immutable Close action, never starts at
-boot, and never enables camera or microphone capture. It uses a documented
-`specialUse` subtype for continuous peer connectivity; distribution policy
-approval and device lifecycle evidence remain pending.
+Desktop passes a validated one-use bootstrap URL directly to the browser
+launcher without a shell. The browser uses authenticated loopback HTTP and
+WebSocket endpoints. On Android, the bundled startup page in the main WebView
+can call `platform_info`, `issue_bootstrap`, and `start_session`. The main
+WebView on the embedded `127.0.0.1` origin can call `platform_info` and
+`issue_bootstrap`. A separate main-frame message bridge binds to the validated
+backend origin and allowlists directory selection, file export, app settings,
+sensitive clipboard operations, and explicit background-messaging controls.
+Background changes require a visible activity and on-demand notification
+consent. WebView permission policy denies unrelated and unknown capabilities;
+only the bound main backend page retains OS capture consent. CSP blocks child
+frames. Permission requests expire after 60 seconds and deferred results recheck
+the trusted backend origin. Disabling background messaging or clearing a
+directory cancels pending consent; launcher failures clear request state. A
+cancelled OS dialog is consumed before another request can start. Directory
+selection requires a visible activity. The private foreground service has an
+ongoing notification with an immutable Close action, never starts at boot, and
+never enables camera or microphone capture. It uses a documented `specialUse`
+subtype for continuous peer connectivity; distribution policy approval and
+device lifecycle evidence remain pending.
 
 The Android service retains the existing Rust process backend when the activity
 is hidden or destroyed. Its narrow JNI exports toggle background ownership and
@@ -75,9 +78,9 @@ session lifetime. WebSockets use short-lived one-use tickets. The server sends a
 fresh Ping every 30 seconds, closes sockets whose matching Pong is absent at the
 next tick, and flushes client Ping replies without waiting for UI events.
 
-The Svelte/browser process may render state and submit user gestures. It is not
-trusted for identity, authorization, peer admission, durable truth, quotas,
-cryptographic acceptance, or deletion semantics; those remain Rust decisions.
+The Svelte client renders state and submits user actions. The Rust backend owns
+identity, authorization, peer admission, durable state, quotas, cryptographic
+validation, and deletion.
 
 Attachment selection prepares a cleaned copy and records removed metadata
 categories and byte counts in the user-visible Software events log. Original
@@ -88,9 +91,9 @@ existing send-time warning. All settings sections start collapsed on each open.
 
 ## Design boundaries
 
-Dependencies point toward Rust-owned domain and cryptographic policy. Loopback
-HTTP/WebSocket, peer transport, credential stores, browser launch, and Android
-IPC are bounded adapters, never alternate authorities.
+Rust owns domain and cryptographic policy. Loopback HTTP and WebSocket routes,
+peer transport, credential storage, browser launch, and Android IPC implement
+the boundaries around that policy.
 
 ```text
 App.svelte → AppRuntime → composed workflow controllers
@@ -98,10 +101,9 @@ App.svelte → AppRuntime → composed workflow controllers
         components → shared policy → platform/API adapters
 ```
 
-- `AppRuntime` coordinates snapshots and transient view state; durable truth
-  always comes back from Rust.
-- Components own rendering and short-lived user-gesture resources, not identity,
-  authorization, history, quotas, or peer acceptance.
+- `AppRuntime` coordinates snapshots and transient view state. Rust returns the
+  authoritative state for durable changes.
+- Components own rendering and short-lived resources created by user actions.
 - Reusable policy lives in `lib/`, stateful workflows in `islands/`, platform
   capability code in `platform/`, and network access in the local API adapter.
 - Async work captures pairing scope and object identity; late results are
@@ -135,14 +137,12 @@ only after peer acceptance.
 ### Protocol compatibility
 
 The wire protocol negotiates per relationship. Capability tokens are the payload
-kinds themselves plus named field additions (`fileResumeDirection`). The
-handshake profile (v6) advertises each side's supported set at pairing; the
-relationship stores the intersection. Profiles v5 and older advertise nothing:
-those relationships keep the legacy assumptions (every payload kind of the
-previous generation, no field additions) until feedback arrives. A receiver that
-rejects an unknown payload kind answers with its own supported set, and a sender
-that receives such a rejection — advertised or deduced from the kind it just
-tried — records the pruned set on the relationship. Learning is idempotent,
+kinds and named field additions such as `fileResumeDirection`. Version 6 pairing
+profiles advertise the supported set. The relationship stores their
+intersection. Profiles from version 5 and earlier use the previous generation's
+payload kinds and omit new fields until a peer reports what it supports. When a
+receiver rejects an unknown kind, it can return its supported set. The sender
+records that set or rules out the rejected kind. Learning is idempotent,
 persists across restart, and survives re-importing the same legacy link; a fresh
 pairing with a newer advertisement replaces what was learned. Emission is gated
 on the negotiated set: `file_status_query` is skipped for peers that cannot
@@ -162,11 +162,10 @@ backpressure from awaiting staging and delivery before the next upload. Rust
 derives metadata from the allocation, validates session/relationship ownership,
 exact chunk lengths, verified peer state, and the existing in-flight lease.
 Binary and legacy JSON local uploads share encrypted staging and commitment
-checks. The binary handler buffers one bounded body; this is not an unbounded
-HTTP stream or a peer wire-format migration. Peer chunks remain negotiated
-JSON/base64 payloads. Chunks use strict identifiers, pairing-scoped
-authenticated encryption, atomic manifests, and a final SHA-256 commitment.
-Receiver acknowledgement updates spool and history under the
+checks. The binary handler buffers one bounded request body. The peer transport
+still sends negotiated JSON/base64 payloads. Chunks use strict identifiers,
+pairing-scoped authenticated encryption, atomic manifests, and a final SHA-256
+commitment. Receiver acknowledgement updates spool and history under the
 durable-mutation/cache lock order. When a batch completes a transfer the
 receiver additionally attempts a `file_transfer_status` push so the sender can
 record completion even if its own delivery response was lost. Resending an
@@ -182,7 +181,7 @@ the app's protection.
 
 The renderer coalesces live uploads, durable resume snapshots, and file-offer
 history by direction plus transfer ID before rendering. A transfer therefore
-owns one canonical bubble even when allocation and refresh responses race.
+owns one message bubble even when allocation and refresh responses race.
 Reconciliation uses direction-scoped indexes, retains incoming and outgoing
 object identity for pending actions, and preserves monotonic acknowledgement,
 completion, and live pause reasons. Local pause sequences belong to each
@@ -206,7 +205,7 @@ report. Recovery is bounded (three attempts with backoff) and fails closed:
 unknown transfers, commitment mismatches, and peers that cannot answer the query
 — known through negotiation or learned from one rejection — skip the query and
 fall back to the existing redelivery, push, and visible-tab polling paths. A
-local status-query endpoint lets a visible tab trigger the same healing
+local status-query endpoint lets a visible tab trigger the same recovery
 mid-session. `file_transfer` events carry an explicit `direction` and the
 renderer reconciles by direction plus transfer id, so incoming and outgoing
 state may share one id.
@@ -285,7 +284,7 @@ quality controls, a centered idle placeholder, and local preview/fullscreen
 support. Legacy peer caption events remain parseable for compatibility; the UI
 has no manual live caption control.
 
-## Source ownership
+## Source map
 
 | Path                            | Owner                                                                            |
 | ------------------------------- | -------------------------------------------------------------------------------- |
@@ -302,7 +301,8 @@ has no manual live caption control.
 | `schemas/`                      | checked HTTP and peer contract baselines                                         |
 | `scripts/`                      | setup, policy, recovery, evidence, and runner helpers                            |
 
-Generated declarations come from the contract script and are not hand-edited.
+Edit the schemas and regenerate the client declarations with
+`npm --prefix apps/client run contracts:generate`.
 
 Desktop launch logic lives in `scripts/run/desktop.sh` on Unix and
 `scripts/run/windows-desktop.ps1` on Windows. The platform entry points handle

@@ -1,23 +1,27 @@
 Secure Comms desktop alpha
 
-Extract the entire archive. Keep the executable and its web folder together.
+This experimental alpha is for test identities and non-sensitive data.
+Verify the archive using the checksum and instructions on its release page.
+The desktop executable has no operating-system publisher signature.
 
-Windows
-  Open Secure Comms.exe.
+Download and open
 
-Linux and macOS
-  Open a terminal in the extracted folder and run ./secure-comms.
-  Linux requires a desktop browser launcher such as xdg-open or gio.
+1. Extract the entire archive. Keep the executable and its web folder together.
+2. On Windows, open Secure Comms.exe. On Linux or macOS, open a terminal in the
+   extracted folder and run ./secure-comms. Linux needs xdg-open or gio to open
+   the browser.
+3. Leave the terminal open while using Secure Comms in your browser.
 
-Keep the Secure Comms terminal open while using the app. Press Ctrl+C to end
-the temporary session. The next launch starts with a fresh identity. To reopen
-a previous desktop profile, use --open-previous-profile from a terminal.
-To keep your current identity and selected text history, open Settings,
-then Saved session. Use --restore-session on a later launch to reuse that
-identity. Pair and verify contacts again after restoring.
+Temporary and saved sessions
 
-These desktop builds are unsigned. Verify the SHA-256 checksum against the
-release before opening. Use this unaudited alpha with non-sensitive data.
+The app starts with a fresh temporary identity by default. To end the session,
+open Settings, choose Saved session, then choose End session. Ctrl+C in the
+terminal also ends the session.
+
+Use Settings, then Saved session, to keep your identity and selected text
+history in an encrypted checkpoint. Launch with --restore-session to load it.
+Pair and verify your contacts again after restoring. To reopen a legacy
+desktop profile instead, launch with --open-previous-profile.
 
 Release assets, checksums, and corresponding source
 https://github.com/squid-forge/comms_app/releases

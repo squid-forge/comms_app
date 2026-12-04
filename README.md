@@ -1,22 +1,21 @@
 # Secure Comms
 
-Secure Comms is a local-first messenger for one-to-one text, voice clips, and
-resumable file transfers. Screen, camera, and audio presentation are
-experimental.
+Secure Comms is a local-first messenger for one-to-one text conversations, voice
+clips, and resumable file transfers. Live presentation can share a screen,
+camera, or audio and is experimental.
 
-> **Experimental alpha (`0.1.0-alpha`) · Work in progress.** Secure Comms has
-> not completed independent security review or release verification. Use test
-> identities and non-sensitive data. See
-> [security and privacy](docs/SECURITY_REVIEW.md) and the
+> **Experimental alpha (`0.1.0-alpha`).** Independent security review and device
+> verification are still open. Use test identities and non-sensitive data. See
+> the [security and privacy guide](docs/SECURITY_REVIEW.md) and
 > [release status](ISSUES.md).
 
 ## Get started
 
-When an experimental build is published, download the package for your device
-from this project's
-[GitHub Releases](https://github.com/squid-forge/comms_app/releases). Release
-packages include the compiled app and its web interface. If no build is
-available for your platform, follow the development instructions below.
+Find published builds on
+[GitHub Releases](https://github.com/squid-forge/comms_app/releases). Choose the
+archive for your platform and
+[verify the download](docs/RELEASE.md#verify-a-download) before opening it. If
+an archive is unavailable, [build from source](#development).
 
 | Platform                        | Download and run                                                      |
 | ------------------------------- | --------------------------------------------------------------------- |
@@ -25,25 +24,27 @@ available for your platform, follow the development instructions below.
 | macOS (Apple silicon or Intel)  | Extract the matching archive and run `./secure-comms` in that folder. |
 | Android 7.0+ (ARM64)            | Install the signed APK when one is attached to the release.           |
 
-Desktop builds are unsigned. Verify the package against `SHA256SUMS` on the
-release page. Keep the executable next to the extracted `web` folder. The app
-opens in your default browser. On Linux, have `xdg-open` or `gio` available. Use
-`--browser-executable` with the absolute path to a trusted browser launcher to
-open the app in a different browser. The launcher receives the one-use local
+Extract the entire desktop archive and keep the executable beside the `web`
+folder. The current desktop builds lack operating-system publisher signatures.
+The app opens in your default browser. On Linux, install `xdg-open` or `gio`.
+Use `--browser-executable` with the absolute path to a trusted browser launcher
+to open the app in a different browser. The launcher receives the one-use local
 startup URL as its only argument. Leave the terminal open while using the app.
 Choose **Settings → Saved session → End session** to close a temporary session,
 or press Ctrl+C in the terminal.
 
-Desktop starts a temporary session with a fresh identity each time. To reopen an
-earlier desktop profile, launch with `--open-previous-profile` or provide its
-directory with `--state-dir`. Android updates signed with the same key preserve
-existing app data.
+### Choose how to keep a session
+
+Desktop starts in temporary mode with a fresh identity by default. To reopen an
+older profile, launch with `--open-previous-profile` or pass its directory to
+`--state-dir`. The
+[legacy profile guide](docs/RELEASE.md#open-a-legacy-desktop-profile) lists the
+default directories and upgrade behavior.
 
 Use **Settings → Saved session** to keep your identity and selected text history
 in a device-bound encrypted checkpoint. Launch with `--restore-session` on
 desktop or choose **Restore saved session** at Android startup. Pair and verify
-contacts again after restoring. Restore the saved session to view its history
-from a new session.
+contacts again after restoring.
 
 ## Pair with a contact
 
@@ -52,17 +53,14 @@ from a new session.
    shown there. Enter a name for your contact, paste their link, and choose
    **Pair contact**. The app creates a new invitation for the next contact.
 3. Compare the complete, case-sensitive identity code over a separate trusted
-   channel. If the codes match, both people can verify the contact and start
-   messaging.
+   channel. If the codes match, choose **Verify contact** on both devices.
 
 Pairing links are sensitive. Share each link only with the intended contact.
 
-A file offer shows its size before any file bytes are sent. The recipient can
-open files up to 8 MiB for the current session, keep a file in the encrypted app
-cache, or decline. In a temporary session, **Save to a file** lets the recipient
-pick a destination before approval on browsers with a Save As picker and on
-Android. The app verifies the file in its temporary encrypted cache before
-saving it.
+File offers show the size before any file bytes are sent. The recipient chooses
+whether to open, keep, save, or decline the file. The
+[file consent guide](docs/SECURITY_REVIEW.md#receiving-a-file) explains where
+each option stores the file.
 
 Profiles and keys are stored locally. The app has no hosted accounts, telemetry,
 groups, or multi-device sync. Peer traffic uses encrypted Iroh connections
@@ -71,14 +69,14 @@ keep the local service running to receive messages.
 
 ## Android
 
-Android starts temporary sessions. If the app finds earlier saved data, startup
-offers **Start temporary session**, **Restore saved session**, or **Open
-previous profile** as applicable. Opening a previous profile uses its existing
-automatic-save behavior.
+Android starts in temporary mode by default. If the app finds earlier saved
+data, startup offers **Start temporary session**, **Restore saved session**, or
+**Open previous profile** as applicable. Opening a previous profile uses its
+existing automatic-save behavior.
 
-The Android application ID is `app.securecomms.client`. For a published APK,
-verify the file checksum and signer fingerprint using the metadata attached to
-the same GitHub Release. See [Android signing](docs/RELEASE.md#android-signing).
+The Android application ID is `app.securecomms.client`. Use the
+[Android release instructions](docs/RELEASE.md#android-signing) to verify a
+published APK. An update signed with the same key can preserve app data.
 
 Background messaging is opt-in under **Settings → Service and storage** and
 requires notification permission. Device power restrictions can interrupt
@@ -94,10 +92,12 @@ prerequisites or `two` to run two isolated test profiles on one computer. macOS
 builds need Xcode Command Line Tools and Homebrew Bash, coreutils, and
 findutils. Windows builds need Visual Studio C++ Build Tools.
 
-Use the [architecture guide](docs/ARCHITECTURE.md) to find the code responsible
-for a feature and [release status](ISSUES.md) to see what has been verified.
-Edit the contracts in [schemas/](schemas/) and regenerate frontend declarations
-with `npm run contracts:generate` from `apps/client`.
+Use the [source map](docs/ARCHITECTURE.md#source-map) to find the code
+responsible for a feature. Edit contracts in [schemas/](schemas/) and regenerate
+frontend declarations with `npm --prefix apps/client run contracts:generate`.
+
+Use a commit subject that names the change. In the commit body or pull request,
+explain why it matters and record the checks you ran.
 
 On Linux or macOS, install ripgrep, ShellCheck, and shfmt. From a fresh
 checkout, run the following commands from the repository root:
@@ -127,7 +127,16 @@ a connected device. To build a local debug APK, use `./run.sh android-apk` or
 `.\run.ps1 android-apk`. The `--clean` and `--clear-app-data` options on the
 device installer erase the installed profile.
 
-See the [release procedure](docs/RELEASE.md) to build and publish packages.
+## Documentation
+
+| Guide                                           | What it covers                                             |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| [Desktop installation](docs/INSTALL.txt)        | Quick instructions included in every desktop archive       |
+| [Architecture](docs/ARCHITECTURE.md)            | Runtime boundaries, protocol behavior, and the source map  |
+| [Security and privacy](docs/SECURITY_REVIEW.md) | Pairing, session storage, file consent, and data retention |
+| [Release status](ISSUES.md)                     | Verified behavior and open release requirements            |
+| [Release procedure](docs/RELEASE.md)            | Publication, packaging, signing, and release checks        |
+| [Security policy](SECURITY.md)                  | How to report a vulnerability privately                    |
 
 ## Security and license
 
