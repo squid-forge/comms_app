@@ -37,13 +37,7 @@ jobs:
           node-version-file: .node-version
       - run: npm ci
         working-directory: apps/client
+      - name: Prepare Android build tools
+        run: bash scripts/run/prepare-ci-android.sh
       - name: Build and verify ARM64 debug APK
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          export COMMS_APP_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-          export COMMS_APP_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          export COMMS_APP_ANDROID_BUILD_TOOLS_VERSION=36.0.0
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'platform-tools'
-          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-          ./run.sh android-apk --target aarch64
+        run: ./run.sh android-apk --target aarch64

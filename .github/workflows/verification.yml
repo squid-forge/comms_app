@@ -205,11 +205,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/client/package-lock.json
       - name: Prepare Android build tools
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'platform-tools'
-          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+        run: bash scripts/run/prepare-ci-android.sh
       - name: Install client dependencies
         working-directory: apps/client
         run: npm ci
@@ -228,11 +224,6 @@ jobs:
             echo "Set ANDROID_SIGNER_SHA256 to the production certificate SHA-256 fingerprint."
             exit 1
           fi
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          export COMMS_APP_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-          export COMMS_APP_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          export COMMS_APP_ANDROID_BUILD_TOOLS_VERSION=36.0.0
           export COMMS_APP_ANDROID_KEYSTORE
           COMMS_APP_ANDROID_KEYSTORE="$(mktemp "$RUNNER_TEMP/secure-comms-key.XXXXXXXX")"
           trap 'rm -f -- "$COMMS_APP_ANDROID_KEYSTORE"' EXIT
