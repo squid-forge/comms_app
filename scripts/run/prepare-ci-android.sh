@@ -21,14 +21,16 @@ rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-andro
 
 # Runner images allow group writes to tool folders. Limit writes before
 # run.sh adds these directories to PATH.
-jdk_bin="$(realpath -- "$JAVA_HOME/bin")"
-sdk_root="$(realpath -- "$ANDROID_HOME")"
-sdk_tools_bin="$(dirname -- "$(realpath -- "$sdkmanager")")"
-sudo chmod go-w -- \
-  "$jdk_bin" "$(dirname -- "$jdk_bin")" \
-  "$sdk_tools_bin" "$(dirname -- "$sdk_tools_bin")" \
-  "$sdk_root/cmdline-tools" "$sdk_root/platform-tools" \
-  "$sdk_root" "$(dirname -- "$sdk_root")"
+for tool_dir in "$JAVA_HOME/bin" "$(dirname -- "$sdkmanager")" "$ANDROID_HOME/platform-tools"; do
+  directory="$(realpath -- "$tool_dir")"
+  while [[ "$directory" == /usr/* ]]; do
+    mode="$(stat -c '%a' -- "$directory")"
+    if ((8#$mode & 0022)); then
+      sudo chmod go-w -- "$directory"
+    fi
+    directory="${directory%/*}"
+  done
+done
 
 {
   printf 'COMMS_APP_JAVA_HOME=%s\n' "$JAVA_HOME"
