@@ -339,3 +339,19 @@ theme identifiers so upgrades retain saved preferences.
 - Compose a focused controller when a workflow needs state or lifecycle
   ownership.
 - Do not infer platform/device/accessibility evidence from compilation.
+
+## Code quality checklist
+
+- Keep each source file focused on one responsibility. Aim for 500 lines or
+  fewer when creating a module. At 700 lines or 30 KiB, review whether a piece
+  of the file has its own responsibility and can be tested in isolation.
+- The source policy enforces an 800-line ceiling for maintained client, Rust,
+  Kotlin, Gradle, PowerShell, and shell source. Generated declarations, Gradle
+  build output, dependencies, and binary assets are outside that limit.
+- Share logic when callers have the same contract. Check success, retry,
+  cancellation, and cleanup for each caller before consolidating.
+- Review consent, storage, and peer transport changes for scope checks, lock
+  order, persistence failures, and compatibility with existing profiles.
+- Run the repository checks and browser tests. Check packaged desktop startup
+  when changing bundling, and compile the Android APK when changing native code
+  or its build inputs. Use the release workload for sustained transfer checks.

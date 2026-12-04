@@ -15,21 +15,35 @@ const allowedDocuments = new Set([
 ]);
 const sourceExtensions = new Set([
   ".css",
+  ".gradle",
   ".kt",
+  ".kts",
   ".mjs",
   ".ps1",
   ".rs",
+  ".sh",
   ".svelte",
   ".ts",
 ]);
 const ignoredDirectories = new Set([
   "coverage",
   "dist",
-  "gen",
   "node_modules",
   "playwright-report",
   "target",
   "test-results",
+]);
+const android = "apps/client/src-tauri/gen/android";
+const generatedPaths = new Set([
+  "apps/client/src/lib/generated/protocol.d.ts",
+  "apps/client/src-tauri/gen/schemas",
+  `${android}/build`,
+  `${android}/app/build`,
+  `${android}/buildSrc/build`,
+  `${android}/app/src/main/assets/_up_`,
+  `${android}/app/src/main/java/app/securecomms/client/generated`,
+  `${android}/app/tauri.build.gradle.kts`,
+  `${android}/tauri.settings.gradle`,
 ]);
 const residueSuffixes = [".bak", ".orig", ".rej"];
 const violations = [];
@@ -43,7 +57,10 @@ for (const path of await maintainedFiles(repositoryRoot)) {
   if (residueSuffixes.some((suffix) => path.endsWith(suffix))) {
     violations.push(`${repositoryPath}: remove editor or patch residue`);
   }
-  if (!sourceExtensions.has(extname(path)) && repositoryPath !== "run.sh")
+  if (
+    !sourceExtensions.has(extname(path)) ||
+    generatedPaths.has(repositoryPath)
+  )
     continue;
   const lines = lineCount(await readFile(path, "utf8"));
   if (lines > 800) {
@@ -67,6 +84,10 @@ async function maintainedFiles(directory) {
     if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue;
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
+      if (
+        generatedPaths.has(relative(repositoryRoot, path).split(sep).join("/"))
+      )
+        continue;
       files.push(...(await maintainedFiles(path)));
     } else {
       files.push(path);

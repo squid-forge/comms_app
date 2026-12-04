@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fileApi from "../lib/api";
+import * as tauri from "../platform/tauri";
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import MessageBubble from "../components/MessageBubble.svelte";
@@ -26,6 +27,60 @@ function outgoing(patch: Partial<Transfer> = {}): Transfer {
     ...patch,
   };
 }
+
+describe("native session recovery on manual retry", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("tries native recovery once before resync when the session is unauthorized", async () => {
+    vi.useFakeTimers();
+    const app = new AppRuntime();
+    app.localServiceState = "unauthorized";
+    app.socketState = "connected";
+    const bootstrap = vi
+      .spyOn(tauri, "tauriIssueBootstrap")
+      .mockImplementation(() => new Promise(() => {}));
+    const resync = vi.spyOn(app.sync, "resyncClientState").mockResolvedValue();
+    const retry = app.sync.retryConnection();
+    expect(bootstrap).toHaveBeenCalledOnce();
+    expect(resync).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(app.NATIVE_SESSION_RECOVERY_TIMEOUT_MS);
+    await retry;
+    expect(resync).toHaveBeenCalledOnce();
+    expect(bootstrap).toHaveBeenCalledOnce();
+    expect(
+      app.uiLogs.some(
+        (entry) => entry.message === "Native session recovery timed out",
+      ),
+    ).toBe(true);
+  });
+
+  it("tries native recovery after resync discovers a disconnected service", async () => {
+    const app = new AppRuntime();
+    app.localServiceState = "connected";
+    app.socketState = "connected";
+    const resync = vi
+      .spyOn(app.sync, "resyncClientState")
+      .mockImplementation(() => {
+        app.localServiceState = "disconnected";
+        return Promise.resolve();
+      });
+    const bootstrap = vi
+      .spyOn(tauri, "tauriIssueBootstrap")
+      .mockResolvedValue(null);
+    await app.sync.retryConnection();
+    expect(resync).toHaveBeenCalledOnce();
+    expect(bootstrap).toHaveBeenCalledOnce();
+    expect(resync).toHaveBeenCalledBefore(bootstrap);
+  });
+});
 
 describe("file reconciliation scheduling", () => {
   beforeEach(() => {

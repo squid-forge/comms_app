@@ -307,17 +307,44 @@ function utf8Bytes(value: string): number {
     : value.length;
 }
 
-async function requestBlob(
+async function fetchLocalFile(
   path: string,
-  maxBytes: number,
-  signal?: AbortSignal,
-): Promise<Blob> {
+  signal: AbortSignal,
+): Promise<Response> {
   if (!isLocalApiPath(path)) {
     throw new ClientRequestError(
       "The app blocked an invalid local-service request.",
       `Blocked non-local API path: ${JSON.stringify(path)}`,
     );
   }
+  const response = await fetch(path, {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    signal,
+    headers: await localFileRequestHeaders(),
+  });
+  if (response.ok) return response;
+  const data: unknown = await response.json().catch(() => ({}));
+  const serverMessage =
+    isRecord(data) && typeof data.error === "string" ? data.error : "";
+  throw new ClientRequestError(
+    userMessageForRequestFailure({
+      path,
+      status: response.status,
+      serverMessage,
+    }),
+    `GET ${path} returned ${response.status}${serverMessage ? `: ${serverMessage}` : ""}`,
+    response.status,
+  );
+}
+
+async function requestBlob(
+  path: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<Blob> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -325,33 +352,7 @@ async function requestBlob(
   const timeoutMs = 90_000;
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const instanceId = await clientInstanceId();
-    const proof = sessionProof();
-    const response = await fetch(path, {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-      signal: controller.signal,
-      headers: {
-        "x-secure-comms-client-instance": instanceId,
-        ...(proof ? { "x-secure-comms-session-proof": proof } : {}),
-      },
-    });
-    if (!response.ok) {
-      const data: unknown = await response.json().catch(() => ({}));
-      const serverMessage =
-        isRecord(data) && typeof data.error === "string" ? data.error : "";
-      throw new ClientRequestError(
-        userMessageForRequestFailure({
-          path,
-          status: response.status,
-          serverMessage,
-        }),
-        `GET ${path} returned ${response.status}${serverMessage ? `: ${serverMessage}` : ""}`,
-        response.status,
-      );
-    }
+    const response = await fetchLocalFile(path, controller.signal);
     return await readBoundedBlob(response, maxBytes);
   } catch (error) {
     if (error instanceof ClientRequestError) throw error;
@@ -388,12 +389,6 @@ export async function streamFileDownload(
   stallTimeoutMs = 120_000,
   cancellation?: AbortSignal,
 ): Promise<void> {
-  if (!isLocalApiPath(path)) {
-    throw new ClientRequestError(
-      "The app blocked an invalid local-service request.",
-      `Blocked non-local API path: ${JSON.stringify(path)}`,
-    );
-  }
   const controller = new AbortController();
   const cancel = () => controller.abort();
   cancellation?.addEventListener("abort", cancel, { once: true });
@@ -404,28 +399,7 @@ export async function streamFileDownload(
     timeout = window.setTimeout(() => controller.abort(), stallTimeoutMs);
   };
   try {
-    const response = await fetch(path, {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-      signal: controller.signal,
-      headers: await localFileRequestHeaders(),
-    });
-    if (!response.ok) {
-      const data: unknown = await response.json().catch(() => ({}));
-      const serverMessage =
-        isRecord(data) && typeof data.error === "string" ? data.error : "";
-      throw new ClientRequestError(
-        userMessageForRequestFailure({
-          path,
-          status: response.status,
-          serverMessage,
-        }),
-        `GET ${path} returned ${response.status}${serverMessage ? `: ${serverMessage}` : ""}`,
-        response.status,
-      );
-    }
+    const response = await fetchLocalFile(path, controller.signal);
     const reader = response.body?.getReader();
     if (!reader)
       throw new Error("The file download could not start. Try again.");

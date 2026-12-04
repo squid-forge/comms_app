@@ -12,9 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
-import android.provider.DocumentsContract
 import android.provider.Settings
-import android.webkit.CookieManager
 import android.webkit.WebView
 import android.view.View
 import android.view.WindowManager
@@ -30,10 +28,6 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import java.io.InputStream
-import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -479,14 +473,14 @@ class MainActivity : TauriActivity() {
     if (destination != null) destination.started = true
     storageExecutor.execute {
       try {
-        exportDownload(
+        FileExporter(contentResolver).exportDownload(
           treeUri,
           sourceUrl,
           suggestedName,
           mimeType,
           requestProof,
           clientInstance,
-          destination,
+          destination?.cancelled,
           expectedBytes
         )
         replyBridge(replyProxy, JSONObject().put("requestId", requestId))
@@ -571,130 +565,6 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  private fun exportDownload(
-    treeUri: Uri,
-    sourceUrl: String,
-    suggestedName: String,
-    requestedMimeType: String,
-    requestProof: String,
-    clientInstance: String,
-    destination: ReceiveDestination?,
-    expectedBytes: Long
-  ) {
-    if (destination?.cancelled?.get() == true) throw IllegalStateException("The file save was cancelled.")
-    val fileName = safeFileName(suggestedName)
-    val mimeType = safeMimeType(requestedMimeType)
-    val connection = URL(sourceUrl).openConnection() as HttpURLConnection
-    connection.instanceFollowRedirects = false
-    connection.connectTimeout = 15_000
-    connection.readTimeout = 60_000
-    connection.requestMethod = "GET"
-    CookieManager.getInstance().getCookie(sourceUrl)?.takeIf { it.isNotBlank() }?.let {
-      connection.setRequestProperty("Cookie", it)
-    }
-    connection.setRequestProperty("X-Secure-Comms-Session-Proof", requestProof)
-    connection.setRequestProperty("X-Secure-Comms-Client-Instance", clientInstance)
-
-    var documentUri: Uri? = null
-    try {
-      val responseCode = connection.responseCode
-      if (responseCode != HttpURLConnection.HTTP_OK) {
-        throw IllegalStateException("File download failed ($responseCode)")
-      }
-      if (connection.contentLengthLong > MAX_EXPORT_BYTES) {
-        throw IllegalStateException("This file exceeds the 64 GiB export limit.")
-      }
-      if (destination != null && (destination.cancelled.get() ||
-        (connection.contentLengthLong >= 0 && connection.contentLengthLong != expectedBytes))) {
-        throw IllegalStateException("The save was cancelled or the approved size changed.")
-      }
-      val treeDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
-        treeUri,
-        DocumentsContract.getTreeDocumentId(treeUri)
-      )
-      documentUri = DocumentsContract.createDocument(
-        contentResolver,
-        treeDocumentUri,
-        mimeType,
-        if (destination == null) fileName else ".secure-comms-${UUID.randomUUID()}.part"
-      ) ?: throw IllegalStateException("The file could not be created in the selected folder.")
-      if (destination != null) {
-        val required = DocumentsContract.Document.FLAG_SUPPORTS_RENAME or
-          DocumentsContract.Document.FLAG_SUPPORTS_DELETE
-        if ((documentFlags(documentUri) and required) != required) {
-          throw IllegalStateException("The selected provider cannot safely finish the file.")
-        }
-      }
-      val output = contentResolver.openOutputStream(documentUri, "w")
-        ?: throw IllegalStateException("The selected folder cannot be written to.")
-      output.use { outputFile ->
-        connection.inputStream.use { input ->
-          val maximum = if (destination == null) MAX_EXPORT_BYTES else expectedBytes
-          val copied = copyWithLimit(input, outputFile, maximum, destination?.cancelled)
-          if (destination != null && copied != expectedBytes) {
-            throw IllegalStateException("The saved length did not match the approved offer.")
-          }
-        }
-      }
-      if (destination != null) {
-        if (destination.cancelled.get()) throw IllegalStateException("The file save was cancelled.")
-        ensureAvailableName(treeUri, fileName)
-        DocumentsContract.renameDocument(contentResolver, documentUri, fileName)
-          ?: throw IllegalStateException("The provider cannot publish the completed file.")
-      }
-    } catch (error: Exception) {
-      documentUri?.let { uri ->
-        try {
-          DocumentsContract.deleteDocument(contentResolver, uri)
-        } catch (_: Exception) {
-          // Best-effort cleanup for a partially written export.
-        }
-      }
-      throw error
-    } finally {
-      connection.disconnect()
-    }
-  }
-
-  private fun documentFlags(uri: Uri): Int = contentResolver.query(
-    uri, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null
-  )?.use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 } ?: 0
-
-  private fun ensureAvailableName(treeUri: Uri, fileName: String) {
-    val contents = DocumentsContract.buildChildDocumentsUriUsingTree(
-      treeUri, DocumentsContract.getTreeDocumentId(treeUri)
-    )
-    val free = contentResolver.query(
-      contents, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null
-    )?.use { cursor ->
-      while (cursor.moveToNext()) {
-        if (fileName.equals(cursor.getString(0), ignoreCase = true)) return@use false
-      }
-      true
-    } ?: false
-    if (!free) throw IllegalStateException("The chosen name is unavailable.")
-  }
-
-  private fun copyWithLimit(
-    input: InputStream,
-    output: OutputStream,
-    maxBytes: Long,
-    cancelled: AtomicBoolean?
-  ): Long {
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    var total = 0L
-    while (true) {
-      if (cancelled?.get() == true) throw IllegalStateException("The file save was cancelled.")
-      val count = input.read(buffer)
-      if (count < 0) return total
-      if (total > maxBytes - count.toLong()) {
-        throw IllegalStateException("This file exceeds the 64 GiB export limit.")
-      }
-      output.write(buffer, 0, count)
-      total += count.toLong()
-    }
-  }
-
   private fun clearReceiveDestinations() {
     receiveDestinations.values.forEach { it.cancelled.set(true) }
     receiveDestinations.clear()
@@ -716,19 +586,6 @@ class MainActivity : TauriActivity() {
     ?.takeIf { it.isNotBlank() }
     ?.take(80)
     ?: "Selected folder"
-
-  private fun safeFileName(value: String): String {
-    val cleaned = value
-      .replace(Regex("[\\u0000-\\u001f/\\\\:]"), "_")
-      .trim()
-      .trim('.')
-      .take(180)
-    return cleaned.ifBlank { "secure-comms-file" }
-  }
-
-  private fun safeMimeType(value: String): String = value
-    .takeIf { it.matches(Regex("[A-Za-z0-9.+_-]{1,64}/[A-Za-z0-9.+_-]{1,64}")) }
-    ?: "application/octet-stream"
 
   private fun isTrustedDownloadUrl(value: String): Boolean {
     val trusted = trustedBackendOrigin ?: return false
@@ -819,7 +676,6 @@ class MainActivity : TauriActivity() {
     private const val BRIDGE_NAME = "SecureCommsAndroid"
     private const val MAX_BRIDGE_MESSAGE_CHARS = 70_000
     private const val MAX_CLIPBOARD_CHARS = 65_536
-    private const val MAX_EXPORT_BYTES = 64L * 1024L * 1024L * 1024L
     private const val CLIPBOARD_CLEAR_DELAY_MS = 60_000L
     private const val LEGACY_SENSITIVE_CLIPBOARD_KEY = "android.content.extra.IS_SENSITIVE"
     private val REQUEST_ID_PATTERN = Regex("[A-Za-z0-9_-]{16,96}")

@@ -199,3 +199,69 @@ impl InnerState {
         true
     }
 }
+
+impl AppState {
+    /// Authenticate a browser request without taking the global state write
+    /// lock on the common path. The idle deadline is refreshed at most once a
+    /// minute; WebSocket sessions also retain their independent durable tick.
+    pub(crate) fn authenticate_session(
+        &self,
+        token: &str,
+        request_proof: Option<&str>,
+    ) -> Option<SessionRecord> {
+        let now_unix = OffsetDateTime::now_utc().unix_timestamp();
+        let session = self.read_inner().current_session_for_token_and_proof(
+            token,
+            request_proof,
+            now_unix,
+        )?;
+        if !session_request_refresh_due(&session, now_unix) {
+            return Some(session);
+        }
+        self.write_inner()
+            .session_for_token_and_proof_at(token, request_proof, now_unix)
+    }
+
+    /// Refresh a WebSocket-owned session and periodically make the idle bump
+    /// durable. The global throttle avoids one state rewrite per socket tick.
+    pub(crate) async fn refresh_ws_session(&self, session_id: &str, auth_epoch: u64) -> bool {
+        let _mutation = self.persistent_mutation_lock.lock().await;
+        if !self
+            .write_inner()
+            .refresh_session_by_id(session_id, auth_epoch)
+        {
+            return false;
+        }
+        let now_unix = OffsetDateTime::now_utc().unix_timestamp();
+        let last_persisted = self
+            .last_session_refresh_persisted_at_unix
+            .load(Ordering::Relaxed);
+        if now_unix.saturating_sub(last_persisted) < SESSION_REFRESH_PERSIST_INTERVAL_SECONDS {
+            return true;
+        }
+        if self
+            .last_session_refresh_persisted_at_unix
+            .compare_exchange(
+                last_persisted,
+                now_unix,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
+            .is_err()
+        {
+            return true;
+        }
+        if let Err(error) = self.persist().await {
+            let _ = self
+                .last_session_refresh_persisted_at_unix
+                .compare_exchange(
+                    now_unix,
+                    last_persisted,
+                    Ordering::AcqRel,
+                    Ordering::Relaxed,
+                );
+            warn!(error = %error, "failed to persist refreshed WebSocket session");
+        }
+        true
+    }
+}

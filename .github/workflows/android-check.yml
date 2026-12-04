@@ -1,0 +1,49 @@
+name: Android build check
+
+on:
+  pull_request:
+    paths: &android-inputs
+      - ".github/workflows/android-check.yml"
+      - ".node-version"
+      - "apps/client/src-tauri/**"
+      - "apps/client/package*.json"
+      - "crates/**"
+      - "Cargo.*"
+      - "rust-toolchain.toml"
+      - "run.sh"
+      - "scripts/run/**"
+  push:
+    branches: [main]
+    paths: *android-inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        working-directory: apps/client
+      - name: Build and verify ARM64 debug APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export COMMS_APP_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          export COMMS_APP_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export COMMS_APP_ANDROID_BUILD_TOOLS_VERSION=36.0.0
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'platform-tools'
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          ./run.sh android-apk --target aarch64

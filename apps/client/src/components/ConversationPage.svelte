@@ -21,14 +21,7 @@
   } from "../lib/appearance";
   import { findReplyTarget } from "../lib/replyState";
   import { callMediaSummary } from "../lib/mediaFlow";
-  import {
-    createConversationScrollSnapshot,
-    isNearConversationBottom,
-    newReceivedMessageCount,
-    restoredConversationScrollTop,
-    shouldFollowConversationTail,
-    type ConversationScrollSnapshot,
-  } from "../lib/conversationScroll";
+  import ConversationTimeline from "./ConversationTimeline.svelte";
   import {
     emptyInfrastructureMetrics,
     type InfrastructureMetricsView,
@@ -169,21 +162,11 @@
     replyTo: string,
   ) => Promise<void>;
   export let oncancelreply: () => void = () => {};
-  let messagesElement: HTMLElement;
   let drawerViewport = false;
   let callPanelOpen = false;
   let observedCallState = mediaState.callState;
   let incomingCallAction = "";
   let ongoingCallAction = "";
-  let activeScrollScope = "";
-  const scrollPositions = new Map<string, ConversationScrollSnapshot>();
-  let storedScroll: ConversationScrollSnapshot | null = null;
-  let scrollRestorePending = false;
-  let renderedMessageIds = new Set<string>();
-  let scrollRenderSequence = 0;
-  let atLatestMessage = true;
-  let showJumpToLatest = false;
-  let newMessagesBelow = 0;
   $: drawerOpen = drawerViewport && (contactsOpen || settingsOpen);
   $: if (!callLive || mediaState.callState === "idle") callPanelOpen = false;
   $: if (
@@ -196,12 +179,6 @@
   $: if (!mediaState.incoming) incomingCallAction = "";
   $: if (!callLive) ongoingCallAction = "";
   $: ongoingCallDetail = callMediaSummary(mediaState);
-  $: synchronizeConversationScroll(
-    pairingId,
-    messagesReady,
-    messages,
-    fileTransferPresentation.unlinked,
-  );
   function synchronizeCallPanelAfterStateChange(callState: string) {
     if (callState === observedCallState) return;
     if (
@@ -217,131 +194,6 @@
     if (message.direction === "received") return peerLabel;
     return identityName.trim() || message.fromDisplayName || "You";
   }
-  function scrollMetrics() {
-    return {
-      scrollTop: messagesElement?.scrollTop || 0,
-      scrollHeight: messagesElement?.scrollHeight || 0,
-      clientHeight: messagesElement?.clientHeight || 0,
-    };
-  }
-  function refreshScrollControls() {
-    if (!messagesElement) return;
-    atLatestMessage = isNearConversationBottom(scrollMetrics());
-    showJumpToLatest =
-      (messages.length > 0 || fileTransferPresentation.unlinked.length > 0) &&
-      !atLatestMessage;
-    if (atLatestMessage) newMessagesBelow = 0;
-  }
-  function setScrollTop(top: number, smooth = false) {
-    if (!messagesElement) return;
-    const boundedTop = Math.max(
-      0,
-      Math.min(
-        top,
-        messagesElement.scrollHeight - messagesElement.clientHeight,
-      ),
-    );
-    if (smooth && typeof messagesElement.scrollTo === "function") {
-      messagesElement.scrollTo({ top: boundedTop, behavior: "smooth" });
-    } else {
-      messagesElement.scrollTop = boundedTop;
-    }
-    handleMessagesScroll();
-  }
-  function jumpToLatest() {
-    newMessagesBelow = 0;
-    setScrollTop(messagesElement?.scrollHeight || 0, true);
-  }
-  function handleMessagesScroll() {
-    refreshScrollControls();
-  }
-
-  function activateScrollScope(scope: string) {
-    if (scope === activeScrollScope) return false;
-    if (activeScrollScope && messagesElement && !scrollRestorePending) {
-      scrollPositions.delete(activeScrollScope);
-      scrollPositions.set(
-        activeScrollScope,
-        createConversationScrollSnapshot(scrollMetrics()),
-      );
-      if (scrollPositions.size > 64) {
-        const oldest = scrollPositions.keys().next().value;
-        if (oldest !== undefined) scrollPositions.delete(oldest);
-      }
-    }
-    activeScrollScope = scope;
-    storedScroll = scrollPositions.get(scope) ?? null;
-    scrollRestorePending = Boolean(scope);
-    renderedMessageIds = new Set();
-    newMessagesBelow = 0;
-    showJumpToLatest = false;
-    atLatestMessage = true;
-    return true;
-  }
-
-  function synchronizeConversationScroll(
-    scope: string,
-    available: boolean,
-    nextMessages: Message[],
-    nextTransfers: Transfer[],
-  ) {
-    const scopeChanged = activateScrollScope(scope);
-    const wasNearBottom =
-      scopeChanged ||
-      !messagesElement ||
-      isNearConversationBottom(scrollMetrics());
-    const addedMessages = scopeChanged
-      ? []
-      : nextMessages.filter(
-          (message) => !renderedMessageIds.has(message.messageId),
-        );
-    renderedMessageIds = new Set(
-      nextMessages.map((message) => message.messageId),
-    );
-    const hasItems = nextMessages.length > 0 || nextTransfers.length > 0;
-    const sequence = ++scrollRenderSequence;
-
-    void tick().then(() => {
-      if (sequence !== scrollRenderSequence || scope !== activeScrollScope)
-        return;
-      if (!messagesElement) return;
-
-      if (scrollRestorePending) {
-        if (!available || !hasItems) {
-          refreshScrollControls();
-          return;
-        }
-        scrollRestorePending = false;
-        const top = storedScroll
-          ? restoredConversationScrollTop(scrollMetrics(), storedScroll)
-          : messagesElement.scrollHeight;
-        storedScroll = null;
-        setScrollTop(top);
-        return;
-      }
-
-      if (!hasItems) {
-        newMessagesBelow = 0;
-        setScrollTop(0);
-        return;
-      }
-
-      if (
-        addedMessages.length > 0 &&
-        shouldFollowConversationTail(wasNearBottom, addedMessages)
-      ) {
-        setScrollTop(messagesElement.scrollHeight);
-        return;
-      }
-
-      newMessagesBelow = Math.min(
-        99,
-        newMessagesBelow + newReceivedMessageCount(addedMessages),
-      );
-      refreshScrollControls();
-    });
-  }
-
   async function actOnIncomingCall(
     name: string,
     action: () => void | Promise<unknown>,
@@ -383,28 +235,12 @@
   }
 
   onMount(() => {
-    try {
-      localStorage.removeItem("secure-comms-conversation-scroll-v1");
-    } catch {
-      // The browser can disable local storage.
-    }
     const media = window.matchMedia(DRAWER_VIEWPORT_QUERY);
     const sync = () => (drawerViewport = media.matches);
     sync();
     media.addEventListener("change", sync);
-    const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(() => {
-            if (scrollRestorePending) return;
-            if (atLatestMessage && messagesElement)
-              setScrollTop(messagesElement.scrollHeight);
-            else refreshScrollControls();
-          });
-    if (messagesElement) resizeObserver?.observe(messagesElement);
     return () => {
       media.removeEventListener("change", sync);
-      resizeObserver?.disconnect();
     };
   });
 </script>
@@ -594,142 +430,120 @@
         {onopenpermissions}
       />
 
-      <section class="timeline">
-        <h2 class="visually-hidden">Messages</h2>
-
-        <div
-          class="messages"
-          bind:this={messagesElement}
-          role="log"
-          aria-label="Conversation messages"
-          aria-live="polite"
-          aria-relevant="additions"
-          onscroll={handleMessagesScroll}
-        >
-          {#if historyTrimmed && contextAvailable}
-            <p class="empty">
-              Earlier messages were cleared from this conversation.
-            </p>
-          {/if}
-          {#if localServiceState === "starting"}
-            <p class="empty">Loading conversation…</p>
-          {:else if !contextAvailable}
-            <div class="empty-state">
-              <span class="empty-state-icon" aria-hidden="true">
-                <Icon name="refresh" size={24} />
-              </span>
-              <strong>Conversation unavailable</strong>
-              <span>Reconnect to the local service to load messages.</span>
-              <button class="icon-label" onclick={onretry}>
-                <Icon name="refresh" />Retry connection
-              </button>
-            </div>
-          {:else if messages.length === 0 && fileTransferPresentation.unlinked.length === 0}
-            <div class="empty-state">
-              <span class="empty-state-icon" aria-hidden="true">
-                <Icon name={pairingId ? "message" : "user-plus"} size={24} />
-              </span>
-              <strong>
-                {pairingId ? "No messages yet" : "Choose a contact"}
-              </strong>
-              <span>
-                {pairingId
-                  ? "Write a message or attach a file to begin."
-                  : "Add a trusted contact or open your contacts to start a conversation."}
-              </span>
-              {#if !pairingId}
-                <div class="empty-state-actions">
-                  <button class="primary icon-label" onclick={onaddcontact}>
-                    <Icon name="user-plus" />Add contact
-                  </button>
-                  <button
-                    class="icon-label"
-                    onclick={() => {
-                      if (!contactsOpen) ontogglecontacts();
-                    }}
-                  >
-                    <Icon name="contacts" />View contacts
-                  </button>
-                </div>
-              {/if}
-            </div>
-          {/if}
-
-          {#each messages as message (message.messageId)}
-            {@const replyTarget = findReplyTarget(
-              messages,
-              message.payload.replyTo,
-            )}
-            {#if message.payload?.kind === "file_offer"}
-              <MessageBubble
-                {message}
-                authorLabel={messageAuthor(message)}
-                {replyTarget}
-                replyAuthorLabel={messageAuthor(replyTarget)}
-                transfer={fileTransferPresentation.byMessageId.get(
-                  message.messageId,
-                ) || null}
-                {onview}
-                onreceive={onreceivefile}
-                {canChooseDestination}
-                {oncopy}
-                canPeerActions={peerActionsReady}
-                onsave={onsavefile}
-                onremove={onremovefile}
-                onpause={onpausefile}
-                {ondeletefile}
-                onnote={onattachnote}
-                {onreply}
-                {onjumptoreply}
-              />
-            {:else}
-              <MessageBubble
-                {message}
-                authorLabel={messageAuthor(message)}
-                replyAuthorLabel={messageAuthor(replyTarget)}
-                {oncopy}
-                ondelete={ondeletemessage}
-                canPeerActions={peerActionsReady}
-                {onreply}
-                {onjumptoreply}
-                {replyTarget}
-              />
+      <ConversationTimeline
+        {pairingId}
+        {messagesReady}
+        {messages}
+        unlinked={fileTransferPresentation.unlinked}
+      >
+        {#if historyTrimmed && contextAvailable}
+          <p class="empty">
+            Earlier messages were cleared from this conversation.
+          </p>
+        {/if}
+        {#if localServiceState === "starting"}
+          <p class="empty">Loading conversation…</p>
+        {:else if !contextAvailable}
+          <div class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">
+              <Icon name="refresh" size={24} />
+            </span>
+            <strong>Conversation unavailable</strong>
+            <span>Reconnect to the local service to load messages.</span>
+            <button class="icon-label" onclick={onretry}>
+              <Icon name="refresh" />Retry connection
+            </button>
+          </div>
+        {:else if messages.length === 0 && fileTransferPresentation.unlinked.length === 0}
+          <div class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">
+              <Icon name={pairingId ? "message" : "user-plus"} size={24} />
+            </span>
+            <strong>
+              {pairingId ? "No messages yet" : "Choose a contact"}
+            </strong>
+            <span>
+              {pairingId
+                ? "Write a message or attach a file to begin."
+                : "Add a trusted contact or open your contacts to start a conversation."}
+            </span>
+            {#if !pairingId}
+              <div class="empty-state-actions">
+                <button class="primary icon-label" onclick={onaddcontact}>
+                  <Icon name="user-plus" />Add contact
+                </button>
+                <button
+                  class="icon-label"
+                  onclick={() => {
+                    if (!contactsOpen) ontogglecontacts();
+                  }}
+                >
+                  <Icon name="contacts" />View contacts
+                </button>
+              </div>
             {/if}
-          {/each}
+          </div>
+        {/if}
 
-          {#each fileTransferPresentation.unlinked as transfer (`${transfer.outgoing ? "sent" : "received"}:${transfer.transferId}`)}
+        {#each messages as message (message.messageId)}
+          {@const replyTarget = findReplyTarget(
+            messages,
+            message.payload.replyTo,
+          )}
+          {#if message.payload?.kind === "file_offer"}
             <MessageBubble
-              {transfer}
-              authorLabel={transfer.outgoing
-                ? identityName.trim() || "You"
-                : peerLabel}
-              timestamp={transfer.observedAt
-                ? new Date(transfer.observedAt).toISOString()
-                : ""}
+              {message}
+              authorLabel={messageAuthor(message)}
+              {replyTarget}
+              replyAuthorLabel={messageAuthor(replyTarget)}
+              transfer={fileTransferPresentation.byMessageId.get(
+                message.messageId,
+              ) || null}
               {onview}
+              onreceive={onreceivefile}
+              {canChooseDestination}
               {oncopy}
+              canPeerActions={peerActionsReady}
               onsave={onsavefile}
               onremove={onremovefile}
               onpause={onpausefile}
+              {ondeletefile}
+              onnote={onattachnote}
+              {onreply}
+              {onjumptoreply}
             />
-          {/each}
-        </div>
-        {#if showJumpToLatest}
-          <button
-            class="jump-to-latest"
-            aria-label={newMessagesBelow > 0
-              ? `Jump to latest message, ${newMessagesBelow} new ${newMessagesBelow === 1 ? "message" : "messages"}`
-              : "Jump to latest message"}
-            title="Jump to latest message"
-            onclick={jumpToLatest}
-          >
-            <Icon name="chevron-down" />
-            {#if newMessagesBelow > 0}<span aria-hidden="true">
-                {newMessagesBelow}
-              </span>{/if}
-          </button>
-        {/if}
-      </section>
+          {:else}
+            <MessageBubble
+              {message}
+              authorLabel={messageAuthor(message)}
+              replyAuthorLabel={messageAuthor(replyTarget)}
+              {oncopy}
+              ondelete={ondeletemessage}
+              canPeerActions={peerActionsReady}
+              {onreply}
+              {onjumptoreply}
+              {replyTarget}
+            />
+          {/if}
+        {/each}
+
+        {#each fileTransferPresentation.unlinked as transfer (`${transfer.outgoing ? "sent" : "received"}:${transfer.transferId}`)}
+          <MessageBubble
+            {transfer}
+            authorLabel={transfer.outgoing
+              ? identityName.trim() || "You"
+              : peerLabel}
+            timestamp={transfer.observedAt
+              ? new Date(transfer.observedAt).toISOString()
+              : ""}
+            {onview}
+            {oncopy}
+            onsave={onsavefile}
+            onremove={onremovefile}
+            onpause={onpausefile}
+          />
+        {/each}
+      </ConversationTimeline>
 
       {#if pairingId}
         <Composer

@@ -8,6 +8,7 @@ pub(crate) mod file_consent;
 pub(crate) mod file_recovery;
 pub(crate) mod payload;
 pub(crate) mod peer;
+mod peer_delivery;
 pub(crate) mod peer_ingress;
 pub(crate) mod relationship_store;
 pub(crate) mod settings_protocol;

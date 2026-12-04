@@ -424,11 +424,7 @@ async function inspectFetchCallSites() {
           }
         } else if (repositoryPath === "src/lib/api.ts") {
           const owner = enclosingFunction(node);
-          const allowedOwners = new Set([
-            "request",
-            "requestBlob",
-            "streamFileDownload",
-          ]);
+          const allowedOwners = new Set(["request", "fetchLocalFile"]);
           if (
             !owner ||
             !allowedOwners.has(owner.name?.text ?? "") ||

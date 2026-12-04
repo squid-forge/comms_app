@@ -9,7 +9,13 @@ import {
   createOutgoingTransfer,
   transferPauseReasons,
 } from "../lib/fileTransferUi.js";
-import type { Message, ProtocolConfig, Transfer } from "../lib/types.js";
+import type {
+  FileSendProgress,
+  FileSendResult,
+  Message,
+  ProtocolConfig,
+  Transfer,
+} from "../lib/types.js";
 import { updateTransferEta } from "../lib/transferEta.js";
 import { FileBatchSender } from "./files.js";
 
@@ -134,6 +140,28 @@ export class FileTransferController {
     this.options.onChange(transfer);
   }
 
+  private updateProgress(transfer: Transfer, progress: FileSendProgress) {
+    applyFileSendProgress(transfer, progress);
+    if (transfer.complete || transfer.removed)
+      this.sender.cancel(transfer.transferId);
+    this.options.onChange(transfer);
+  }
+
+  private finishSend(transfer: Transfer, sent: FileSendResult, status: string) {
+    Object.assign(transfer, {
+      receivedChunks: sent.totalChunks,
+      complete: true,
+      paused: false,
+      status,
+    });
+    delete transfer.pausedBy;
+    delete transfer.pauseReasons;
+    this.options.onChange(transfer);
+    if (sent.offerMessage) this.options.onMessage(sent.offerMessage);
+    if (sent.persistenceWarning)
+      this.options.onError(sent.persistenceWarning, sent.persistenceWarning);
+  }
+
   private async run(
     transfer: Transfer,
     file: File,
@@ -145,27 +173,13 @@ export class FileTransferController {
         file,
         transfer.clientTransferId || "",
         caption,
-        (progress) => {
-          applyFileSendProgress(transfer, progress);
-          if (transfer.complete || transfer.removed)
-            this.sender.cancel(transfer.transferId);
-          this.options.onChange(transfer);
-        },
+        (progress) => this.updateProgress(transfer, progress),
       );
       Object.assign(transfer, {
         transferId: sent.transferId,
         totalChunks: sent.totalChunks,
-        receivedChunks: sent.totalChunks,
-        complete: true,
-        paused: false,
-        status: sentMetadataStatus(coverage),
       });
-      delete transfer.pausedBy;
-      delete transfer.pauseReasons;
-      this.options.onChange(transfer);
-      if (sent.offerMessage) this.options.onMessage(sent.offerMessage);
-      if (sent.persistenceWarning)
-        this.options.onError(sent.persistenceWarning, sent.persistenceWarning);
+      this.finishSend(transfer, sent, sentMetadataStatus(coverage));
     } catch (error) {
       if (
         transfer.complete ||
@@ -191,26 +205,10 @@ export class FileTransferController {
         transfer.transferId,
         transfer.totalChunks,
         transfer.receivedChunks,
-        (progress) => {
-          applyFileSendProgress(transfer, progress);
-          if (transfer.complete || transfer.removed)
-            this.sender.cancel(transfer.transferId);
-          this.options.onChange(transfer);
-        },
+        (progress) => this.updateProgress(transfer, progress),
       );
       if (!sent) return;
-      Object.assign(transfer, {
-        receivedChunks: sent.totalChunks,
-        complete: true,
-        paused: false,
-        status: "Delivered",
-      });
-      delete transfer.pausedBy;
-      delete transfer.pauseReasons;
-      this.options.onChange(transfer);
-      if (sent.offerMessage) this.options.onMessage(sent.offerMessage);
-      if (sent.persistenceWarning)
-        this.options.onError(sent.persistenceWarning, sent.persistenceWarning);
+      this.finishSend(transfer, sent, "Delivered");
     } catch (error) {
       if (
         transfer.complete ||

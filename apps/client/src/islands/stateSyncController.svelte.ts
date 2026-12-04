@@ -209,6 +209,26 @@ export class StateSyncController {
       await this.resyncClientState();
     }
   };
+  private async tryNativeSessionRecovery(): Promise<boolean> {
+    const recovery = await settleWithin(
+      recoverNativeSession(tauriIssueBootstrap, (url) =>
+        window.location.replace(url),
+      ).catch((error) => {
+        this.host.logUi(
+          "warning",
+          "network",
+          "Native session recovery could not be started",
+          error,
+        );
+        return false;
+      }),
+      this.host.NATIVE_SESSION_RECOVERY_TIMEOUT_MS,
+    );
+    if ("value" in recovery) return recovery.value;
+    this.host.logUi("warning", "network", "Native session recovery timed out");
+    return false;
+  }
+
   retryConnection = async () => {
     if (this.host.syncBusy) return;
     let nativeRecoveryAttempted = false;
@@ -217,28 +237,7 @@ export class StateSyncController {
       (!this.host.context && this.host.localServiceState === "disconnected")
     ) {
       nativeRecoveryAttempted = true;
-      const recovery = await settleWithin(
-        recoverNativeSession(tauriIssueBootstrap, (url) =>
-          window.location.replace(url),
-        ).catch((error) => {
-          this.host.logUi(
-            "warning",
-            "network",
-            "Native session recovery could not be started",
-            error,
-          );
-          return false;
-        }),
-        this.host.NATIVE_SESSION_RECOVERY_TIMEOUT_MS,
-      );
-      if ("value" in recovery && recovery.value) return;
-      if (!("value" in recovery)) {
-        this.host.logUi(
-          "warning",
-          "network",
-          "Native session recovery timed out",
-        );
-      }
+      if (await this.tryNativeSessionRecovery()) return;
     }
     if (this.host.socketState !== "connected") this.connection.retry();
     await this.resyncClientState();
@@ -249,28 +248,7 @@ export class StateSyncController {
         this.host.settingsRequestFailed,
       )
     ) {
-      const recovery = await settleWithin(
-        recoverNativeSession(tauriIssueBootstrap, (url) =>
-          window.location.replace(url),
-        ).catch((error) => {
-          this.host.logUi(
-            "warning",
-            "network",
-            "Native session recovery could not be started",
-            error,
-          );
-          return false;
-        }),
-        this.host.NATIVE_SESSION_RECOVERY_TIMEOUT_MS,
-      );
-      if ("value" in recovery && recovery.value) return;
-      if (!("value" in recovery)) {
-        this.host.logUi(
-          "warning",
-          "network",
-          "Native session recovery timed out",
-        );
-      }
+      if (await this.tryNativeSessionRecovery()) return;
     }
     if (this.host.localServiceState === "connected")
       this.host.tell("App connection restored.", "ok");

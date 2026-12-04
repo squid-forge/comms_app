@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import MessageOptionsMenu from "./MessageOptionsMenu.svelte";
   import {
     messageDomId,
     replyPreview,
@@ -52,10 +52,7 @@
   let busyAction = "";
   let noteEditing = false;
   let noteDraft = "";
-  let fileOptionsMenu: HTMLDetailsElement;
-  let fileOptionsPopover: HTMLDivElement;
-  let fileOptionsPositionFrame: number | null = null;
-  let fileOptionsListenersAttached = false;
+  let optionsMenu: { close: (restoreFocus?: boolean) => void } | undefined;
   let failedPreviewUrl = "";
 
   $: transferProgress = authoritativeTransferProgress(transfer);
@@ -125,112 +122,21 @@
     }
   }
 
-  function closeFileOptions() {
-    if (fileOptionsPositionFrame !== null) {
-      cancelAnimationFrame(fileOptionsPositionFrame);
-      fileOptionsPositionFrame = null;
-    }
-    detachFileOptionsListeners();
-    fileOptionsPopover?.removeAttribute("data-positioned");
-    if (fileOptionsMenu) fileOptionsMenu.open = false;
-  }
-
-  function closeFileOptionsOnScroll(event: Event) {
-    if (!fileOptionsPopover?.contains(event.target as Node)) closeFileOptions();
-  }
-
-  function closeFileOptionsOnPointer(event: PointerEvent) {
-    if (!fileOptionsMenu?.contains(event.target as Node)) closeFileOptions();
-  }
-
-  function closeFileOptionsOnKey(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    closeFileOptions();
-    fileOptionsMenu?.querySelector<HTMLElement>("summary")?.focus();
-  }
-
-  function attachFileOptionsListeners() {
-    if (fileOptionsListenersAttached) return;
-    document.addEventListener("scroll", closeFileOptionsOnScroll, true);
-    document.addEventListener("pointerdown", closeFileOptionsOnPointer, true);
-    document.addEventListener("keydown", closeFileOptionsOnKey);
-    window.addEventListener("resize", closeFileOptions);
-    fileOptionsListenersAttached = true;
-  }
-
-  function detachFileOptionsListeners() {
-    if (!fileOptionsListenersAttached) return;
-    document.removeEventListener("scroll", closeFileOptionsOnScroll, true);
-    document.removeEventListener(
-      "pointerdown",
-      closeFileOptionsOnPointer,
-      true,
-    );
-    document.removeEventListener("keydown", closeFileOptionsOnKey);
-    window.removeEventListener("resize", closeFileOptions);
-    fileOptionsListenersAttached = false;
-  }
-
-  function positionFileOptions() {
-    if (!fileOptionsMenu?.open || !fileOptionsPopover) {
-      detachFileOptionsListeners();
-      fileOptionsPopover?.removeAttribute("data-positioned");
-      return;
-    }
-
-    attachFileOptionsListeners();
-    fileOptionsPopover.removeAttribute("data-positioned");
-    if (fileOptionsPositionFrame !== null)
-      cancelAnimationFrame(fileOptionsPositionFrame);
-    fileOptionsPositionFrame = requestAnimationFrame(() => {
-      fileOptionsPositionFrame = null;
-      const trigger = fileOptionsMenu.querySelector("summary");
-      if (!trigger || !fileOptionsMenu.open) return;
-
-      const triggerRect = trigger.getBoundingClientRect();
-      const popoverRect = fileOptionsPopover.getBoundingClientRect();
-      const viewportMargin = 8;
-      const gap = 5;
-      const left = Math.max(
-        viewportMargin,
-        Math.min(
-          triggerRect.right - popoverRect.width,
-          window.innerWidth - popoverRect.width - viewportMargin,
-        ),
-      );
-      const top =
-        triggerRect.bottom + gap + popoverRect.height <=
-        window.innerHeight - viewportMargin
-          ? triggerRect.bottom + gap
-          : Math.max(
-              viewportMargin,
-              triggerRect.top - popoverRect.height - gap,
-            );
-
-      fileOptionsPopover.style.left = `${left}px`;
-      fileOptionsPopover.style.top = `${top}px`;
-      fileOptionsPopover.dataset.positioned = "true";
-    });
-  }
-
   async function fileAction(
     name: string,
     action: () => void | Promise<unknown>,
   ) {
-    const trigger = fileOptionsMenu?.querySelector<HTMLElement>("summary");
-    closeFileOptions();
-    trigger?.focus();
+    optionsMenu?.close(true);
     await act(name, action);
   }
 
   function beginReply() {
-    closeFileOptions();
+    optionsMenu?.close();
     if (message) onreply?.(message);
   }
 
   function beginNote() {
-    closeFileOptions();
+    optionsMenu?.close();
     noteDraft = transfer?.caption || "";
     noteEditing = true;
   }
@@ -269,12 +175,6 @@
       durationMs > 0 ? `, ${formatClipDuration(durationMs)}` : "";
     return `Voice message${durationLabel}`;
   }
-
-  onDestroy(() => {
-    detachFileOptionsListeners();
-    if (fileOptionsPositionFrame !== null)
-      cancelAnimationFrame(fileOptionsPositionFrame);
-  });
 </script>
 
 {#if message?.payload.kind === "chat"}
@@ -329,46 +229,30 @@
           <Icon name="reply" />Reply
         </button>
       {/if}
-      <details
-        class="message-menu"
-        bind:this={fileOptionsMenu}
-        ontoggle={positionFileOptions}
-      >
-        <summary
+      <MessageOptionsMenu bind:this={optionsMenu} label="Message options">
+        <button
           class="icon-label"
-          aria-label="Message options"
-          title="Message options"
+          disabled={Boolean(busyAction)}
+          onclick={() =>
+            fileAction("copy", () => copy(message.payload.body || ""))}
         >
-          <Icon name="more" />Options
-        </summary>
-        <div
-          class="menu-popover file-options-popover"
-          bind:this={fileOptionsPopover}
-        >
+          <Icon name="copy" />Copy text
+        </button>
+        {#if ondelete}
           <button
-            class="icon-label"
-            disabled={Boolean(busyAction)}
+            class="danger-menu-item icon-label"
+            disabled={!canPeerActions ||
+              messageDeliveryPending ||
+              Boolean(busyAction)}
             onclick={() =>
-              fileAction("copy", () => copy(message.payload.body || ""))}
+              fileAction("delete", () => ondelete?.(message.messageId))}
           >
-            <Icon name="copy" />Copy text
+            <Icon name="trash" />{busyAction === "delete"
+              ? "Deleting…"
+              : "Delete for both"}
           </button>
-          {#if ondelete}
-            <button
-              class="danger-menu-item icon-label"
-              disabled={!canPeerActions ||
-                messageDeliveryPending ||
-                Boolean(busyAction)}
-              onclick={() =>
-                fileAction("delete", () => ondelete?.(message.messageId))}
-            >
-              <Icon name="trash" />{busyAction === "delete"
-                ? "Deleting…"
-                : "Delete for both"}
-            </button>
-          {/if}
-        </div>
-      </details>
+        {/if}
+      </MessageOptionsMenu>
     </footer>
   </article>
 {:else if transfer}
@@ -602,7 +486,7 @@
           class="message-action icon-label"
           disabled={Boolean(busyAction)}
           onclick={() => {
-            closeFileOptions();
+            optionsMenu?.close();
             return act("save", () => onsave(transfer));
           }}
         >
@@ -611,91 +495,60 @@
             : "Save file…"}
         </button>
       {/if}
-      <details
-        class="message-menu"
-        bind:this={fileOptionsMenu}
-        ontoggle={positionFileOptions}
-      >
-        <summary
+      <MessageOptionsMenu bind:this={optionsMenu} label="File options">
+        <button
           class="icon-label"
-          aria-label="File options"
-          title="File options"
+          disabled={Boolean(busyAction)}
+          onclick={() =>
+            fileAction("copy", () =>
+              copy(transfer?.fileName || "", "File name copied."),
+            )}
         >
-          <Icon name="more" />Options
-        </summary>
-        <div
-          class="menu-popover file-options-popover"
-          bind:this={fileOptionsPopover}
-        >
+          <Icon name="copy" />Copy filename
+        </button>
+        {#if message && transfer.outgoing && transfer.complete && !transfer.removed && onnote}
           <button
             class="icon-label"
+            disabled={!canPeerActions || Boolean(busyAction)}
+            onclick={beginNote}
+          >
+            <Icon name="edit" />{transfer.caption ? "Edit note" : "Add note"}
+          </button>
+        {/if}
+        {#if transfer.complete && !transfer.outgoing && !transfer.removed}
+          <button
+            class="danger-menu-item icon-label"
             disabled={Boolean(busyAction)}
             onclick={() =>
-              fileAction("copy", () =>
-                copy(transfer?.fileName || "", "File name copied."),
+              fileAction("remove", () => onremove(transfer.transferId))}
+          >
+            <Icon name="trash" />{busyAction === "remove"
+              ? "Removing…"
+              : "Remove local copy"}
+          </button>
+        {/if}
+        {#if message && ondeletefile}
+          <button
+            class="danger-menu-item icon-label"
+            disabled={!canPeerActions || Boolean(busyAction)}
+            onclick={() =>
+              fileAction("delete", () =>
+                ondeletefile?.(
+                  message.payload.transferId || transfer.transferId,
+                ),
               )}
           >
-            <Icon name="copy" />Copy filename
+            <Icon name="trash" />{busyAction === "delete"
+              ? "Deleting…"
+              : "Delete for both"}
           </button>
-          {#if message && transfer.outgoing && transfer.complete && !transfer.removed && onnote}
-            <button
-              class="icon-label"
-              disabled={!canPeerActions || Boolean(busyAction)}
-              onclick={beginNote}
-            >
-              <Icon name="edit" />{transfer.caption ? "Edit note" : "Add note"}
-            </button>
-          {/if}
-          {#if transfer.complete && !transfer.outgoing && !transfer.removed}
-            <button
-              class="danger-menu-item icon-label"
-              disabled={Boolean(busyAction)}
-              onclick={() =>
-                fileAction("remove", () => onremove(transfer.transferId))}
-            >
-              <Icon name="trash" />{busyAction === "remove"
-                ? "Removing…"
-                : "Remove local copy"}
-            </button>
-          {/if}
-          {#if message && ondeletefile}
-            <button
-              class="danger-menu-item icon-label"
-              disabled={!canPeerActions || Boolean(busyAction)}
-              onclick={() =>
-                fileAction("delete", () =>
-                  ondeletefile?.(
-                    message.payload.transferId || transfer.transferId,
-                  ),
-                )}
-            >
-              <Icon name="trash" />{busyAction === "delete"
-                ? "Deleting…"
-                : "Delete for both"}
-            </button>
-          {/if}
-        </div>
-      </details>
+        {/if}
+      </MessageOptionsMenu>
     </footer>
   </article>
 {/if}
 
 <style>
-  .menu-popover {
-    width: 174px;
-    gap: 3px;
-    padding: 6px;
-    border-color: color-mix(in srgb, var(--line) 76%, transparent);
-    border-radius: 6px;
-    background: var(--panel);
-    box-shadow: var(--shadow-popover);
-  }
-
-  .menu-popover button {
-    min-height: 36px;
-    border-radius: 5px;
-  }
-
   .reply-quote {
     border-radius: 5px;
   }
@@ -755,12 +608,6 @@
 
     .file-preview {
       grid-template-columns: 52px minmax(0, 1fr);
-    }
-  }
-
-  @media (pointer: coarse) {
-    .menu-popover button {
-      min-height: 44px;
     }
   }
 </style>
