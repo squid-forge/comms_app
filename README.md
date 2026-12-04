@@ -4,6 +4,8 @@ Secure Comms is a local-first messenger for one-to-one text conversations, voice
 clips, and resumable file transfers. Live presentation can share a screen,
 camera, or audio and is experimental.
 
+Maintained by `squid_dev`.
+
 > **Experimental alpha (`0.1.0-alpha`).** Independent security review and device
 > verification are still open. Use test identities and non-sensitive data. See
 > the [security and privacy guide](docs/SECURITY_REVIEW.md) and
