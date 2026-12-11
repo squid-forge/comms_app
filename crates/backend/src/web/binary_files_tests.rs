@@ -91,6 +91,7 @@ async fn binary_http_upload_enforces_auth_bounds_ownership_and_commitments() {
         temporary_file_root: None,
         history_export_dir: None,
         restore_checkpoint: false,
+        restore_passphrase: None,
         storage: Default::default(),
         diagnostics_dir: None,
         instance_label: "binary-test".to_string(),

@@ -133,13 +133,18 @@ export interface Context {
 }
 
 interface IncomingCall {
-  sessionId?: string;
-  [key: string]: unknown;
+  /** Unanswered presentation request id; answers are routed per caller. */
+  sessionId: string;
+  /** Pairing of the caller so several users can ring at once. */
+  pairingId?: string;
+  /** Display name resolved from the local contacts when known. */
+  callerName?: string;
 }
 
 export interface MediaView {
   callState: string;
-  incoming?: IncomingCall | null;
+  /** Every request still ringing, one entry per caller. */
+  incoming?: IncomingCall[] | null;
   localStream?: MediaStream | null;
   remoteReady?: boolean;
   screenEnabled?: boolean;
@@ -152,6 +157,12 @@ export interface MediaView {
   remoteMicEnabled?: boolean;
   remoteSystemAudioEnabled?: boolean;
   remoteQuality?: string;
+  /** Human-readable label of the active streaming path. */
+  pathLabel?: string;
+  /** Quality of the active streaming path for badge styling. */
+  pathQuality?: "good" | "fair" | "poor" | "unknown";
+  /** The peer's reported transport, mirrored from their media state. */
+  remoteConnection?: string;
   lastError?: string;
 }
 
@@ -165,6 +176,8 @@ export interface MediaStateSnapshot {
   localMediaEpoch: number;
   remoteMediaEpoch: number;
   owner: boolean;
+  /** Unanswered presentation requests, one entry per caller. */
+  incoming: { sessionId: string; pairingId?: string }[];
 }
 
 export interface FileSendProgress {
@@ -194,6 +207,8 @@ export interface ShareOptions {
   microphone: boolean;
   systemAudio: boolean;
   quality: string;
+  /** Streaming transport; WebRTC falls back to the app stream automatically. */
+  protocol?: "app" | "webrtc";
 }
 
 export interface CaptureCapabilities {

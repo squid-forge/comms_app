@@ -16,7 +16,8 @@ mod web;
 pub use server::{
     embedded::{
         EmbeddedBackend, EmbeddedBackendController, EmbeddedBackendInfo, EmbeddedBackendPhase,
-        EmbeddedBackendStatus, EmbeddedProfile, spawn_embedded_backend,
+        EmbeddedBackendStatus, EmbeddedProfile, saved_session_unlock_error, spawn_embedded_backend,
     },
     runtime::run_from_env,
 };
+pub use support::passphrase::Passphrase;

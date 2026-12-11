@@ -1,6 +1,7 @@
 import type { MediaControl as ProtocolMediaControl } from "./generated/protocol";
 import { isAllowedMediaPacketMimeType } from "./mediaFlow.ts";
 import { parseLiveCaption, type LiveCaption } from "./mediaCaption.ts";
+import { parseMediaSignal, type MediaSignalMessage } from "./webrtcSignal.ts";
 import { isRecord } from "./validation.ts";
 
 export const MAX_PACKET_CHUNKS = 128;
@@ -18,6 +19,7 @@ const MEDIA_CONTROL_EVENTS = new Set([
   "hangup",
   "error",
   "caption",
+  "signal",
 ]);
 
 interface MediaControl extends Pick<
@@ -26,6 +28,7 @@ interface MediaControl extends Pick<
 > {
   caption: LiveCaption | null;
   error: string | null;
+  signal: MediaSignalMessage | null;
   state: Record<string, unknown> | null;
 }
 
@@ -67,11 +70,15 @@ export function parseMediaControl(value: unknown): MediaControl | null {
   const caption =
     value.event === "caption" ? parseLiveCaption(value.caption, 0) : null;
   if (value.event === "caption" && !caption) return null;
+  const signal =
+    value.event === "signal" ? parseMediaSignal(value.signal) : null;
+  if (value.event === "signal" && !signal) return null;
   return {
     caption,
     error,
     event: value.event,
     sessionId: value.sessionId,
+    signal,
     state,
   };
 }

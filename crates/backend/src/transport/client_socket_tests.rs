@@ -89,6 +89,7 @@ async fn websocket_closes_after_a_missed_heartbeat_or_session_end() {
         temporary_file_root: None,
         history_export_dir: None,
         restore_checkpoint: false,
+        restore_passphrase: None,
         storage: Default::default(),
         diagnostics_dir: None,
         instance_label: "heartbeat-test".into(),

@@ -30,7 +30,7 @@
   --control-hover-line: var(--line-strong);
   --code-surface: var(--soft);
   --bubble: var(--surface-2);
-  --bubble-out: color-mix(in srgb, var(--accent) 7%, var(--surface-2));
+  --bubble-out: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
   --bubble-border: var(--line-subtle);
   --bubble-hover-border: var(--line-strong);
   --viewer: var(--panel);
@@ -39,20 +39,22 @@
   --warning-surface: color-mix(in srgb, var(--warning) 8%, var(--panel));
   --warning-text: #f1d49f;
   --drawer-backdrop: rgba(2, 4, 7, 0.7);
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
-  --control-radius: 5px;
-  --shadow-soft: none;
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.32);
-  --shadow-app: 0 8px 24px rgba(0, 0, 0, 0.2);
-  --settings-profile: var(--muted);
-  --settings-runtime: var(--muted);
-  --settings-infrastructure: var(--muted);
-  --settings-appearance: var(--muted);
-  --settings-privacy: var(--muted);
-  --settings-diagnostics: var(--muted);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --control-radius: 10px;
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --shadow-popover:
+    0 16px 38px rgba(0, 0, 0, 0.34), 0 2px 10px rgba(0, 0, 0, 0.18);
+  --shadow-app: 0 20px 52px rgba(0, 0, 0, 0.32);
+  --settings-profile: #b3bcff;
+  --settings-session: #85d2c2;
+  --settings-runtime: #92d192;
+  --settings-infrastructure: #8fc6f2;
+  --settings-appearance: #f2a3c2;
+  --settings-privacy: #e8be7e;
+  --settings-diagnostics: #c2acef;
   --settings-about: var(--muted);
 }
 
@@ -132,12 +134,13 @@
   --warning: #765300;
   --danger: #ad2036;
   --danger-text: #98182d;
-  --settings-profile: var(--muted);
-  --settings-runtime: var(--muted);
-  --settings-infrastructure: var(--muted);
-  --settings-appearance: var(--muted);
-  --settings-privacy: var(--muted);
-  --settings-diagnostics: var(--muted);
+  --settings-profile: #4b4fa6;
+  --settings-session: #1d7264;
+  --settings-runtime: #2c7a3c;
+  --settings-infrastructure: #2a6491;
+  --settings-appearance: #99436e;
+  --settings-privacy: #7c5a1c;
+  --settings-diagnostics: #6750a3;
   --settings-about: var(--muted);
   --drawer-backdrop: rgba(25, 31, 40, 0.38);
 }
@@ -172,9 +175,10 @@
   --viewer-stage: #e8edf2;
   --media-stage: #e4e9ef;
   --warning-text: #62430a;
-  --shadow-soft: none;
-  --shadow-popover: 0 12px 32px rgba(45, 58, 76, 0.18);
-  --shadow-app: 0 8px 24px rgba(30, 35, 25, 0.16);
+  --shadow-soft: 0 1px 2px rgba(30, 35, 25, 0.1);
+  --shadow-popover:
+    0 16px 38px rgba(45, 58, 76, 0.2), 0 2px 10px rgba(45, 58, 76, 0.12);
+  --shadow-app: 0 20px 52px rgba(30, 35, 25, 0.2);
 }
 
 .app-shell[data-theme="midnight"] {
@@ -241,9 +245,10 @@
   --viewer-stage: #ece3d7;
   --media-stage: #e7ddd0;
   --warning-text: #63430a;
-  --shadow-soft: none;
-  --shadow-popover: 0 12px 32px rgba(79, 61, 35, 0.18);
-  --shadow-app: 0 8px 24px rgba(30, 35, 25, 0.16);
+  --shadow-soft: 0 1px 2px rgba(30, 35, 25, 0.1);
+  --shadow-popover:
+    0 16px 38px rgba(79, 61, 35, 0.2), 0 2px 10px rgba(79, 61, 35, 0.12);
+  --shadow-app: 0 20px 52px rgba(30, 35, 25, 0.2);
 }
 
 .app-shell[data-theme="sunrise"] {
@@ -262,9 +267,10 @@
   --viewer-stage: #f1dfdc;
   --media-stage: #ecd7d3;
   --warning-text: #63430a;
-  --shadow-soft: none;
-  --shadow-popover: 0 12px 32px rgba(93, 50, 52, 0.18);
-  --shadow-app: 0 8px 24px rgba(30, 35, 25, 0.16);
+  --shadow-soft: 0 1px 2px rgba(30, 35, 25, 0.1);
+  --shadow-popover:
+    0 16px 38px rgba(93, 50, 52, 0.2), 0 2px 10px rgba(93, 50, 52, 0.12);
+  --shadow-app: 0 20px 52px rgba(30, 35, 25, 0.2);
 }
 
 .app-shell[data-theme="ocean"] {
@@ -284,23 +290,25 @@
 }
 
 .app-shell[data-theme="rose"] {
-  --bg: #eee1e5;
-  --panel: #fff5f8;
-  --raised: #efdee4;
-  --soft: #f6e9ee;
-  --line: #cdb5bf;
-  --muted: #705562;
-  --text: #35252f;
-  --workspace: #fcf0f4;
-  --surface-1: #fff5f8;
-  --surface-2: #f5e5ec;
-  --surface-3: #ebd3df;
+  --bg: #eee5e4;
+  --panel: #fffbf9;
+  --raised: #f1e4e6;
+  --soft: #f5eced;
+  --line: #cbb6bd;
+  --muted: #6f555f;
+  --text: #35252e;
+  --workspace: #f6eeee;
+  --surface-1: #fffbf9;
+  --surface-2: #fcf6f4;
+  --surface-3: #eedde3;
   --surface-hover: rgba(53, 37, 47, 0.06);
   --viewer-stage: #efdee5;
   --media-stage: #ead6e0;
   --warning-text: #63430a;
-  --shadow-popover: 0 12px 32px rgba(65, 35, 50, 0.18);
-  --shadow-app: 0 8px 24px rgba(65, 35, 50, 0.16);
+  --shadow-soft: 0 1px 2px rgba(30, 35, 25, 0.1);
+  --shadow-popover:
+    0 16px 38px rgba(65, 35, 50, 0.2), 0 2px 10px rgba(65, 35, 50, 0.12);
+  --shadow-app: 0 20px 52px rgba(65, 35, 50, 0.18);
 }
 
 .app-shell[data-custom-base="true"] {

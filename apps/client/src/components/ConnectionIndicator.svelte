@@ -9,6 +9,8 @@
   import Icon from "./Icon.svelte";
 
   export let metrics: InfrastructureMetricsView = emptyInfrastructureMetrics();
+  /** Hides the indicator; the header offers a way to show it again. */
+  export let onhide: (() => void) | null = null;
 
   $: chart = bandwidthChart(metrics.history.slice(-24), 64, 20);
   $: showMetrics = metrics.health !== "idle" && metrics.health !== "offline";
@@ -41,6 +43,16 @@
     </span>
   {:else}
     <span class="connection-status">{metrics.healthLabel}</span>
+  {/if}
+  {#if onhide}
+    <button
+      class="connection-hide"
+      aria-label="Hide connection speed"
+      title="Hide connection speed"
+      onclick={onhide}
+    >
+      <Icon name="close" size={12} />
+    </button>
   {/if}
 </div>
 
@@ -126,6 +138,33 @@
     font-size: 0.6rem;
   }
 
+  .connection-hide {
+    width: 20px;
+    min-height: 20px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    color: var(--muted);
+    background: transparent;
+    opacity: 0.7;
+  }
+
+  .connection-hide:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--surface-hover);
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .connection-hide {
+      width: 32px;
+      min-height: 32px;
+    }
+  }
+
   @media (max-width: 1040px) {
     .metric-copy {
       display: none;
@@ -138,8 +177,28 @@
     }
   }
 
+  /* Phones keep the connection speed visible in one compact line. */
   @media (max-width: 760px) {
     .connection-indicator {
+      gap: 5px;
+      padding: 4px 6px;
+    }
+
+    .connection-sparkline,
+    .connection-status {
+      display: none;
+    }
+
+    .metric-copy {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.58rem;
+      white-space: nowrap;
+    }
+
+    .metric-copy small {
       display: none;
     }
   }

@@ -14,8 +14,7 @@
 </script>
 
 <SettingsGroup
-  eyebrow="Privacy"
-  title="Data and conversation"
+  title="Privacy"
   description={removeFileMetadata
     ? "Metadata cleaning is on"
     : "Metadata cleaning is off"}
@@ -38,7 +37,7 @@
   </label>
   <p class:privacy-warning={!removeFileMetadata} class="privacy-status">
     {removeFileMetadata
-      ? "See metadata removal results in Software events. Unsupported formats require confirmation."
+      ? "See metadata removal results in Diagnostics. Unsupported formats require confirmation."
       : "Shared files may retain location, author, device, or editing details."}
   </p>
   <h3>Clear this conversation</h3>
@@ -87,10 +86,10 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
-    gap: 10px;
-    padding: 11px;
+    gap: 8px;
+    padding: 9px 10px;
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 11px;
     background: color-mix(in srgb, var(--raised) 70%, transparent);
   }
 
@@ -99,28 +98,65 @@
     accent-color: var(--accent);
   }
 
+  .privacy-option input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 40px;
+    height: 24px;
+    margin: 1px 0 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--surface-3);
+    box-shadow: inset 0 0 0 1px var(--line);
+    cursor: pointer;
+    position: relative;
+    transition: background-color 140ms ease;
+  }
+
+  .privacy-option input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: transform 140ms ease;
+  }
+
+  .privacy-option input[type="checkbox"]:checked {
+    background: var(--accent);
+    box-shadow: none;
+  }
+
+  .privacy-option input[type="checkbox"]:checked::after {
+    transform: translateX(16px);
+  }
+
   .privacy-option strong,
   .privacy-option small {
     display: block;
   }
 
   .privacy-option strong {
-    font-size: 0.77rem;
+    font-size: 0.75rem;
   }
 
   .privacy-option small,
   .privacy-status {
     color: var(--muted);
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     line-height: 1.45;
   }
 
   .privacy-option small {
-    margin-top: 4px;
+    margin-top: 3px;
   }
 
   .privacy-status {
-    margin: 8px 2px 16px;
+    margin: 6px 2px 12px;
   }
 
   .privacy-warning {

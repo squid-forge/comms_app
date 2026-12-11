@@ -13,6 +13,8 @@ export type SecureCommsPeerPayloadProtocol =
   | FileTransferStatus
   | FileStatusQuery
   | FileConsentQuery
+  | ContactStatusQuery
+  | PqOffer
   | MediaControlPayload
   | MediaPacketPayload
   | MediaPacketBatchPayload;
@@ -64,10 +66,12 @@ export type MediaControl = {
     | "state"
     | "hangup"
     | "error"
-    | "caption";
+    | "caption"
+    | "signal";
   state?: MediaState | null;
   error?: string | null;
   caption?: MediaCaption | null;
+  signal?: MediaSignal | null;
 };
 
 export interface Chat {
@@ -140,6 +144,21 @@ export interface FileConsentQuery {
   contentSha256: string;
   size: number;
 }
+export interface ContactStatusQuery {
+  kind: "contact_status_query";
+  nonce: string;
+}
+export interface PqOffer {
+  kind: "pq_offer";
+  /**
+   * Identifier of one post-quantum upgrade attempt; retries reuse it
+   */
+  offerId: string;
+  /**
+   * Base64url ML-KEM-768 offer public key (FIPS 203)
+   */
+  kemPublicKey: string;
+}
 export interface MediaControlPayload {
   kind: "iroh_media_control";
   control: MediaControl;
@@ -179,6 +198,13 @@ export interface MediaCaption {
   sequence: number;
   text: string;
   language?: string;
+}
+export interface MediaSignal {
+  kind: "offer" | "answer" | "candidate";
+  sdp?: string;
+  candidate?: string;
+  sdpMid?: string;
+  sdpMLineIndex?: number;
 }
 export interface MediaPacketPayload {
   kind: "iroh_media_packet";

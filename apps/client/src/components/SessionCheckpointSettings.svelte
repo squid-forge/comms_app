@@ -5,22 +5,45 @@
     CheckpointStatus,
     HistorySelection,
   } from "../lib/checkpoint";
+  import type { PlatformInfo } from "../lib/types";
+  import Icon from "./Icon.svelte";
+  import ServiceSettings from "./ServiceSettings.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
 
   export let android = false;
   export let onendsession: (() => Promise<void>) | undefined = undefined;
   export let endingSession = false;
+  export let storageLabel = "";
+  export let platform: PlatformInfo | null = null;
+  export let storageBusy = "";
+  export let onchoosedirectory: () => void | Promise<unknown> = () => {};
+  export let oncleardirectory: () => void | Promise<unknown> = () => {};
 
   let open = false;
-  let requested = false;
   let status: CheckpointStatus | undefined;
   let history: HistorySelection = "none";
   let viewed: ArchivedHistory | undefined;
   let selectedContact = 0;
   let busy = false;
   let notice = "";
+  let passphrase = "";
+  let passphraseConfirm = "";
+  let passphraseError = "";
+  let revealPassphrase = false;
+  let allowProtectionRemoval = false;
+  $: historyAvailable = Boolean(
+    status?.checkpoint &&
+    (status.historyAvailable ?? !status.checkpoint.passphraseProtected),
+  );
+  $: historyContacts =
+    status?.checkpoint?.contacts
+      .map((contact, index) => ({ ...contact, index }))
+      .filter((contact) => contact.messageCount > 0) ?? [];
+  $: replacingProtected = Boolean(
+    status?.replacementPassphraseProtected ||
+    status?.checkpoint?.passphraseProtected,
+  );
 
-  $: if (open && !requested) void refresh();
   $: if (!open) viewed = undefined;
 
   async function perform(action: () => Promise<void>) {
@@ -39,28 +62,68 @@
   }
 
   async function refresh() {
-    requested = true;
     await perform(async () => {
-      status = await api.checkpointStatus();
+      applyStatus(await api.checkpointStatus());
     });
+  }
+
+  function applyStatus(next: CheckpointStatus) {
+    if (status?.replacementRevision !== next.replacementRevision) {
+      allowProtectionRemoval = false;
+    }
+    if (status?.checkpoint?.revision !== next.checkpoint?.revision) {
+      const first = next.checkpoint?.contacts.findIndex(
+        (contact) => contact.messageCount > 0,
+      );
+      selectedContact = Math.max(0, first ?? 0);
+      viewed = undefined;
+    }
+    status = next;
   }
 
   async function save() {
     if (!status?.available) return;
+    const trimmed = passphrase.trim();
+    if (trimmed && trimmed.length < 8) {
+      passphraseError =
+        "Use at least 8 characters, or leave the passphrase empty.";
+      return;
+    }
+    if (trimmed && trimmed !== passphraseConfirm.trim()) {
+      passphraseError = "The passphrases do not match.";
+      return;
+    }
+    if (replacingProtected && !trimmed && !allowProtectionRemoval) {
+      passphraseError = "Enter a passphrase or confirm removing protection.";
+      return;
+    }
     const expectedRevision = status.replacementRevision;
     await perform(async () => {
-      status = await api.saveCheckpoint(history, {
-        expectedRevision,
-      });
-      viewed = undefined;
-      selectedContact = 0;
+      applyStatus(
+        await api.saveCheckpoint(history, {
+          expectedRevision,
+          ...(trimmed ? { passphrase: trimmed } : {}),
+          ...(replacingProtected && !trimmed && allowProtectionRemoval
+            ? { allowProtectionRemoval: true }
+            : {}),
+        }),
+      );
+      passphrase = "";
+      passphraseConfirm = "";
+      passphraseError = "";
+      allowProtectionRemoval = false;
       notice = "Session saved.";
     });
   }
 
   async function showHistory(before?: number) {
     const checkpoint = status?.checkpoint;
-    if (!checkpoint) return;
+    if (
+      !checkpoint ||
+      !historyAvailable ||
+      !checkpoint.contacts[selectedContact]?.messageCount
+    )
+      return;
     await perform(async () => {
       const page = await api.checkpointHistory(
         checkpoint.revision,
@@ -74,17 +137,20 @@
 
 <SettingsGroup
   bind:open
-  eyebrow="Session"
+  onopenchange={(expanded) => {
+    if (expanded && !busy) void refresh();
+  }}
   title="Saved session"
-  description="Encrypted checkpoints and session controls"
-  icon="lock"
-  tone="privacy"
+  description="Save, end, or store this session"
+  icon="save"
+  tone="session"
 >
   {#if open}
     {#if status?.available}
       <p class="settings-help">
         Save your identity and choose which chat history to keep. Restored
-        contacts need to pair again.
+        contacts need to pair again. A passphrase adds a second lock — once set,
+        the saved session cannot be opened without it, even on this device.
       </p>
       <label>
         History to include
@@ -94,9 +160,85 @@
           <option value="all">All verified conversations</option>
         </select>
       </label>
-      <button disabled={busy} onclick={save}>
-        {status.replacementRevision ? "Replace saved session" : "Save session"}
-      </button>
+      <div class="passphrase-field">
+        <label for="session-passphrase">Passphrase (optional)</label>
+        <span class="passphrase-row">
+          <input
+            id="session-passphrase"
+            type={revealPassphrase ? "text" : "password"}
+            autocomplete="new-password"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            maxlength="256"
+            placeholder="Empty keeps device-only protection"
+            disabled={busy}
+            bind:value={passphrase}
+            oninput={() => (passphraseError = "")}
+          />
+          <button
+            type="button"
+            class="ghost passphrase-reveal"
+            aria-label={revealPassphrase
+              ? "Hide passphrase"
+              : "Show passphrase"}
+            title={revealPassphrase ? "Hide passphrase" : "Show passphrase"}
+            disabled={busy}
+            onclick={() => (revealPassphrase = !revealPassphrase)}
+          >
+            {revealPassphrase ? "Hide" : "Show"}
+          </button>
+        </span>
+      </div>
+      {#if passphrase}
+        <div class="passphrase-field">
+          <label for="session-passphrase-confirm">Repeat the passphrase</label>
+          <span class="passphrase-row">
+            <input
+              id="session-passphrase-confirm"
+              type={revealPassphrase ? "text" : "password"}
+              autocomplete="new-password"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              maxlength="256"
+              disabled={busy}
+              bind:value={passphraseConfirm}
+              oninput={() => (passphraseError = "")}
+            />
+          </span>
+        </div>
+      {/if}
+      {#if replacingProtected && !passphrase.trim()}
+        <label class="settings-check">
+          <input
+            type="checkbox"
+            bind:checked={allowProtectionRemoval}
+            disabled={busy}
+          />
+          Remove passphrase protection from the replacement
+        </label>
+      {/if}
+      {#if passphraseError}
+        <div class="passphrase-error" role="alert">
+          {passphraseError}
+        </div>
+      {/if}
+      <div class="session-actions">
+        <button
+          class="primary icon-label"
+          aria-label={status.replacementRevision
+            ? "Replace saved session"
+            : "Save session"}
+          title={status.replacementRevision
+            ? "Replace saved session"
+            : "Save session"}
+          disabled={busy}
+          onclick={save}
+        >
+          <Icon name="save" />{status.replacementRevision ? "Replace" : "Save"}
+        </button>
+      </div>
       {#if status.replacementRevision && !status.checkpoint}
         <p class="settings-help">
           Restore the saved session at startup to view its history. Replacing it
@@ -115,7 +257,14 @@
             Launch with <code>--restore-session</code> to reuse the saved identity.
           {/if}
         </p>
-        {#if status.checkpoint.contacts.length}
+        {#if !historyContacts.length}
+          <p class="settings-help">No messages in this saved session.</p>
+        {:else if !historyAvailable}
+          <p class="settings-help">
+            Restore this saved session with its passphrase to view saved
+            messages.
+          </p>
+        {:else}
           <label>
             Saved contact
             <select
@@ -123,18 +272,24 @@
               disabled={busy}
               onchange={() => (viewed = undefined)}
             >
-              {#each status.checkpoint.contacts as contact, index (index)}
-                <option value={index}>
+              {#each historyContacts as contact (contact.index)}
+                <option value={contact.index}>
                   {contact.nickname} ({contact.messageCount})
                 </option>
               {/each}
             </select>
           </label>
-          <button disabled={busy} onclick={() => showHistory()}>
-            View saved history
+          <button
+            class="icon-label"
+            aria-label="View saved history"
+            title="View saved history"
+            disabled={busy}
+            onclick={() => showHistory()}
+          >
+            <Icon name="message" />History
           </button>
         {/if}
-        {#if viewed}
+        {#if viewed && historyAvailable}
           {#if viewed.messages.length}
             <ol>
               {#each viewed.messages as entry (entry)}
@@ -151,10 +306,13 @@
           {/if}
           {#if viewed.nextBefore !== null}
             <button
+              class="icon-label"
+              aria-label="Older messages"
+              title="Older messages"
               disabled={busy}
               onclick={() => showHistory(viewed?.nextBefore ?? undefined)}
             >
-              Older messages
+              <Icon name="chevron-down" />Older
             </button>
           {/if}
         {/if}
@@ -164,15 +322,29 @@
         Checkpoints are available in temporary sessions.
       </p>
     {:else if !busy}
-      <button onclick={refresh}>Try again</button>
+      <button aria-label="Try again" title="Try again" onclick={refresh}>
+        Retry
+      </button>
     {/if}
+  {/if}
+  <p class="eyebrow">Storage and service</p>
+  <ServiceSettings
+    {storageLabel}
+    {platform}
+    busy={storageBusy}
+    onchoose={onchoosedirectory}
+    onclear={oncleardirectory}
+  />
+  {#if open}
     {#if onendsession}
       <button
-        class="danger-button"
+        class="danger-button icon-label"
+        aria-label="End session"
+        title="End session"
         disabled={busy || endingSession}
         onclick={onendsession}
       >
-        End session
+        <Icon name="close" />End
       </button>
     {/if}
     <p class="settings-help" role="status">{busy ? "Working…" : notice}</p>
@@ -184,21 +356,101 @@
   select {
     display: block;
   }
-  select {
-    max-width: 100%;
-    margin: 4px 0 8px;
+
+  label {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 620;
   }
+
+  select,
+  input {
+    width: 100%;
+    max-width: 100%;
+    height: 32px;
+    margin: 3px 0 6px;
+    padding: 4px 8px;
+    background: var(--soft);
+    font-size: 0.74rem;
+  }
+
+  .passphrase-error {
+    margin: 0;
+    color: var(--danger-text);
+    font-size: 0.72rem;
+  }
+
+  label.settings-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  button {
+    min-height: 32px;
+    margin-top: 4px;
+    padding: 6px 10px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+
+  .session-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 2px 0 6px;
+  }
+
+  .session-actions button {
+    margin-top: 0;
+  }
+
   ol {
     max-height: 18rem;
     overflow: auto;
     overflow-wrap: anywhere;
     padding-inline-start: 1.3rem;
+    font-size: 0.78rem;
   }
+
   li + li {
-    margin-top: 0.75rem;
+    margin-top: 0.5rem;
   }
+
+  li small {
+    color: var(--muted);
+    font-size: 0.66rem;
+  }
+
   li p {
     white-space: pre-wrap;
     margin: 0;
+    font-size: 0.78rem;
+  }
+
+  @media (pointer: coarse) {
+    button,
+    select {
+      min-height: 44px;
+    }
+  }
+  .passphrase-field {
+    display: grid;
+    gap: 4px;
+  }
+
+  .passphrase-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .passphrase-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .passphrase-reveal {
+    flex: 0 0 auto;
   }
 </style>

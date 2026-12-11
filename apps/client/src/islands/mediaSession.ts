@@ -1,12 +1,23 @@
 import { api } from "../lib/api.js";
 import { mediaErrorMessage as errorMessage } from "../lib/mediaFlow.js";
+import { MediaFrameQueue } from "../lib/mediaFrameQueue.js";
 import { parseMediaControl } from "../lib/mediaProtocol.js";
+import {
+  webrtcAvailable,
+  type MediaSignalMessage,
+} from "../lib/webrtcSignal.js";
+import {
+  MAX_PENDING_CANDIDATES,
+  WebRtcPublisher,
+  WebRtcViewer,
+} from "./webrtcStream.js";
 import {
   emptyRemoteShareView,
   remoteShareView,
   type QualityProfile,
 } from "../lib/mediaProfiles.js";
 import type { MediaTransportMetric } from "../lib/infrastructureMetrics.js";
+import type { PathAssessment } from "../lib/streamPath.js";
 import {
   hasRenderableVideoFrame,
   RemotePlaybackHandoff,
@@ -39,6 +50,12 @@ export interface MediaBlobQueueItem {
   sequence: number;
   capturedAtMs: number;
   standalone: boolean;
+  /**
+   * The item renders a complete picture on its own (a canvas-resetting frame
+   * or standalone clip). Sent ahead of refinements and marked standalone on
+   * the wire so viewers can jump straight to it.
+   */
+  fullFrame: boolean;
   /** Milliseconds since the previous frame of this epoch, for frame streams. */
   frameDeltaMs?: number;
 }
@@ -58,6 +75,8 @@ export interface MediaPipelineOptions {
   onState: (patch: Partial<MediaView>) => void;
   onMetric?: (metric: MediaTransportMetric) => void;
   getCompressionPressure?: () => number;
+  /** Current candidate-path ranking for transport shift decisions. */
+  getPathRanking?: () => PathAssessment[];
 }
 
 export interface ActiveShare extends Omit<ShareOptions, "quality"> {
@@ -78,6 +97,7 @@ export interface StandaloneSegment {
 type RemoteEventName = keyof HTMLMediaElementEventMap;
 
 export abstract class MediaSessionPipeline {
+  private readonly earlyViewerCandidates: MediaSignalMessage[] = [];
   private viewRevision = 0;
   protected readonly attentionFrames: AttentionFrameTransport;
   protected readonly elements: MediaElements;
@@ -85,9 +105,11 @@ export abstract class MediaSessionPipeline {
   protected readonly getPlatform: () => PlatformInfo | null | undefined;
   protected readonly getProtocol: () => ProtocolConfig | null | undefined;
   protected readonly getCompressionPressure: () => number;
+  protected readonly getPathRanking: () => PathAssessment[];
   protected readonly onMetric: (metric: MediaTransportMetric) => void;
   protected readonly onState: (patch: Partial<MediaView>) => void;
   protected acceptedSessionId: string;
+  protected outgoingInviteId: string;
   protected activeShare: ActiveShare | null;
   protected appendQueue: Uint8Array[];
   protected appendingRemoteData: boolean;
@@ -100,7 +122,7 @@ export abstract class MediaSessionPipeline {
   protected epoch: number;
   protected forceStandaloneSegments: boolean;
   protected latestRemoteSequence: number;
-  protected mediaBlobQueue: MediaBlobQueueItem[];
+  protected mediaFrameQueue: MediaFrameQueue<MediaBlobQueueItem>;
   protected mediaResyncPending: boolean;
   protected mediaSendPromise: Promise<void> | null;
   protected mediaSource: MediaSource | null;
@@ -111,6 +133,8 @@ export abstract class MediaSessionPipeline {
   protected readonly progressiveFrames: ProgressiveFrameRenderer;
   protected readonly packetAssembler: MediaPacketAssembler;
   protected pendingIncomingSessionId: string;
+  /** Every unanswered presentation request still ringing, one per caller. */
+  protected ringingInvites: { sessionId: string; pairingId?: string }[] = [];
   protected recorder: MediaRecorder | null;
   protected recorderRestartPromise: Promise<void> | null;
   protected recorderTimer: number;
@@ -137,6 +161,8 @@ export abstract class MediaSessionPipeline {
   protected sessionId: string;
   protected sourceBuffer: SourceBuffer | null;
   protected userStream: MediaStream | null;
+  protected webrtcPublisher: WebRtcPublisher | null = null;
+  protected webrtcViewer: WebRtcViewer | null = null;
 
   protected abstract completeStandaloneSegment(): void;
   protected abstract endLocalPublishing(lastError: string): Promise<void>;
@@ -146,6 +172,7 @@ export abstract class MediaSessionPipeline {
   protected abstract handleRemotePlaybackError(): void;
   protected abstract hasLocalPublishing(): boolean;
   protected abstract markRemoteReady(): void;
+  protected abstract applyRemoteWebRtcStream(stream: MediaStream): void;
   protected abstract playRemoteVideo(options?: {
     userInitiated?: boolean;
   }): void;
@@ -159,6 +186,7 @@ export abstract class MediaSessionPipeline {
 
   constructor({
     getCompressionPressure,
+    getPathRanking,
     getPlatform,
     getProtocol,
     getPeerReady,
@@ -167,6 +195,7 @@ export abstract class MediaSessionPipeline {
     elements,
   }: MediaPipelineOptions) {
     this.getCompressionPressure = getCompressionPressure ?? (() => 0);
+    this.getPathRanking = getPathRanking ?? (() => []);
     this.getPlatform = getPlatform;
     this.getProtocol = getProtocol;
     this.getPeerReady = getPeerReady;
@@ -176,6 +205,8 @@ export abstract class MediaSessionPipeline {
     const restored = loadMediaCallSession();
     this.sessionId = restored?.sessionId || "";
     this.acceptedSessionId = restored?.acceptedSessionId || "";
+    this.outgoingInviteId =
+      restored?.callState === "inviting" ? this.sessionId : "";
     this.pendingIncomingSessionId = restored?.pendingIncomingSessionId || "";
     this.epoch = restored?.epoch || 0;
     this.sequence = 0;
@@ -243,7 +274,7 @@ export abstract class MediaSessionPipeline {
     this.latestRemoteSequence = -1;
     this.packetAssembler = new MediaPacketAssembler();
     this.remoteListeners = [];
-    this.mediaBlobQueue = [];
+    this.mediaFrameQueue = new MediaFrameQueue<MediaBlobQueueItem>(2);
     this.mediaSendPromise = null;
     this.listenRemote("playing", () => {
       if (hasRenderableVideoFrame(this.elements.remoteVideo)) {
@@ -272,83 +303,37 @@ export abstract class MediaSessionPipeline {
         if (revision !== this.viewRevision) return;
         this.setState({
           callState: "reconnecting",
-          incoming: null,
+          incoming: [],
           lastError: "",
         });
       });
     }
   }
 
-  async invite() {
-    this.ensurePeer();
-    await this.ensureMediaSession();
-    this.remotePublishing = false;
-    await this.sendControl("invite");
-    this.acceptedSessionId = "";
-    this.persistCallSession("inviting");
-    this.setState({ callState: "inviting" });
-  }
-
-  async accept(sessionId?: string) {
-    const acceptedSessionId = sessionId || this.sessionId;
-    this.sessionId = acceptedSessionId;
-    this.acceptedSessionId = acceptedSessionId;
-    this.pendingIncomingSessionId = "";
-    this.resetRemoteForSession();
-    this.persistCallSession("connected");
-    await this.ensureMediaSession();
-    try {
-      await this.sendControl("accept", null, acceptedSessionId);
-    } catch (error) {
-      this.acceptedSessionId = "";
-      this.pendingIncomingSessionId = acceptedSessionId;
-      this.persistCallSession("incoming");
-      throw error;
+  /** Remove one ringing request; true when it actually was a ring. */
+  protected dropRingingInvite(sessionId: string): boolean {
+    const before = this.ringingInvites.length;
+    this.ringingInvites = this.ringingInvites.filter(
+      (invite) => invite.sessionId !== sessionId,
+    );
+    if (this.ringingInvites.length === before) return false;
+    if (this.pendingIncomingSessionId === sessionId) {
+      this.pendingIncomingSessionId = this.ringingInvites[0]?.sessionId ?? "";
     }
-    this.setState({ callState: "connected", incoming: null, lastError: "" });
+    return true;
   }
 
-  async decline(sessionId?: string) {
-    const declinedSessionId = sessionId || this.sessionId;
-    if (declinedSessionId)
-      await this.sendControl("decline", null, declinedSessionId);
-    this.sessionId = "";
-    this.acceptedSessionId = "";
-    this.pendingIncomingSessionId = "";
-    this.remotePublishing = false;
-    this.clearCallSession();
-    this.setState({
-      callState: "idle",
-      incoming: null,
-      ...emptyRemoteShareView(),
-      lastError: "",
+  protected addRingingInvite(sessionId: string, pairingId?: string) {
+    if (!sessionId || sessionId === this.acceptedSessionId) return;
+    if (this.ringingInvites.some((invite) => invite.sessionId === sessionId))
+      return;
+    this.ringingInvites.push({
+      sessionId,
+      ...(pairingId ? { pairingId } : {}),
     });
-  }
-
-  async hangup() {
-    const endedSessionId = this.sessionId;
-    this.remotePublishing = false;
-    this.stopCapture();
-    this.packetAssembler.clear();
-    this.resetRemoteSource();
-    this.sessionId = "";
-    this.acceptedSessionId = "";
-    this.pendingIncomingSessionId = "";
-    this.clearCallSession();
-    this.setState({
-      callState: "idle",
-      incoming: null,
-      screenEnabled: false,
-      cameraEnabled: false,
-      micEnabled: false,
-      systemAudioEnabled: false,
-      localStream: null,
-      ...emptyRemoteShareView(),
-      lastError: "",
-    });
-    // Close locally before waiting for notification. A late response owns no
-    // state in a replacement session, and late packets are no longer admitted.
-    if (endedSessionId) await this.sendControl("hangup", null, endedSessionId);
+    if (!this.pendingIncomingSessionId) {
+      this.pendingIncomingSessionId = sessionId;
+    }
   }
 
   destroy() {
@@ -372,7 +357,24 @@ export abstract class MediaSessionPipeline {
       snapshot.sessionId.length <= 160
         ? snapshot.sessionId
         : "";
-    if (!active || !serverSessionId || !this.getPeerReady()) {
+    // The server is authoritative about who is ringing.
+    this.ringingInvites = (
+      Array.isArray(snapshot.incoming) ? snapshot.incoming : []
+    )
+      .filter(
+        (entry): entry is { sessionId: string; pairingId?: string } =>
+          Boolean(entry) &&
+          typeof entry.sessionId === "string" &&
+          entry.sessionId.length > 0 &&
+          entry.sessionId.length <= 160,
+      )
+      .map((entry) => ({
+        sessionId: entry.sessionId,
+        ...(typeof entry.pairingId === "string" && entry.pairingId.length > 0
+          ? { pairingId: entry.pairingId }
+          : {}),
+      }));
+    if (!active || !serverSessionId) {
       if (this.sessionId || this.hasLocalPublishing() || this.remoteMode) {
         this.stopCapture();
         this.packetAssembler.clear();
@@ -380,12 +382,24 @@ export abstract class MediaSessionPipeline {
       }
       this.sessionId = "";
       this.acceptedSessionId = "";
-      this.pendingIncomingSessionId = "";
+      this.outgoingInviteId = "";
       this.remotePublishing = false;
+      this.pendingIncomingSessionId = this.ringingInvites[0]?.sessionId ?? "";
+      if (this.pendingIncomingSessionId) {
+        // Requests may still ring behind a closed session.
+        this.sessionId = this.pendingIncomingSessionId;
+        this.persistCallSession("incoming");
+        this.setState({
+          callState: "incoming",
+          incoming: [...this.ringingInvites],
+          lastError: "",
+        });
+        return;
+      }
       this.clearCallSession();
       this.setState({
         callState: "idle",
-        incoming: null,
+        incoming: [],
         screenEnabled: false,
         cameraEnabled: false,
         micEnabled: false,
@@ -415,25 +429,26 @@ export abstract class MediaSessionPipeline {
     const accepted = snapshot.accepted === true;
     this.remotePublishing = accepted && snapshot.remotePublishing === true;
     this.acceptedSessionId = accepted ? serverSessionId : "";
-    this.pendingIncomingSessionId =
-      snapshot.callState === "incoming" ? serverSessionId : "";
+    this.outgoingInviteId =
+      !accepted &&
+      (snapshot.callState === "inviting" ||
+        (snapshot.callState === undefined &&
+          this.outgoingInviteId === serverSessionId))
+        ? serverSessionId
+        : "";
+    this.pendingIncomingSessionId = this.ringingInvites[0]?.sessionId ?? "";
 
-    const incoming = this.pendingIncomingSessionId
-      ? {
-          version: VERSION,
-          sessionId: serverSessionId,
-          stream: "control",
-          event: "invite",
-        }
-      : null;
-    let callState: "connected" | "incoming" | "inviting" | "streaming" = this
-      .pendingIncomingSessionId
-      ? "incoming"
-      : accepted
+    const incoming = [...this.ringingInvites];
+    let callState: "connected" | "incoming" | "inviting" | "streaming" =
+      accepted
         ? snapshot.localPublishing || snapshot.remotePublishing
           ? "streaming"
           : "connected"
-        : "inviting";
+        : this.outgoingInviteId ||
+            (!this.pendingIncomingSessionId &&
+              snapshot.callState !== "incoming")
+          ? "inviting"
+          : "incoming";
     this.persistCallSession(
       callState === "streaming" ? "connected" : callState,
     );
@@ -478,10 +493,10 @@ export abstract class MediaSessionPipeline {
     this.remoteListeners.push([event, listener]);
   }
 
-  handlePayload(payload: unknown) {
+  handlePayload(payload: unknown, pairingId?: string) {
     if (!isRecord(payload)) return;
     if (payload.kind === "iroh_media_control") {
-      this.handleControl(payload.control);
+      this.handleControl(payload.control, pairingId);
     }
     if (payload.kind === "iroh_media_packet") {
       this.handlePacket(payload.packet);
@@ -496,7 +511,7 @@ export abstract class MediaSessionPipeline {
     }
   }
 
-  protected handleControl(value: unknown) {
+  protected handleControl(value: unknown, pairingId?: string) {
     const control = parseMediaControl(value);
     if (!control) return;
     if (control.event === "caption") {
@@ -504,28 +519,30 @@ export abstract class MediaSessionPipeline {
       // manual-caption feature in the current app.
       return;
     } else if (control.event === "invite") {
-      if (this.acceptedSessionId) return;
+      // Several callers ring at once; a live call never swallows a new ring.
+      this.addRingingInvite(control.sessionId, pairingId);
+      if (this.acceptedSessionId || this.outgoingInviteId) {
+        this.setState({ incoming: [...this.ringingInvites] });
+        return;
+      }
       this.remotePublishing = false;
-      this.sessionId = control.sessionId;
-      this.pendingIncomingSessionId = control.sessionId;
+      this.sessionId = this.pendingIncomingSessionId || control.sessionId;
       this.persistCallSession("incoming");
       this.setState({
         callState: "incoming",
-        incoming: {
-          event: control.event,
-          sessionId: control.sessionId,
-          stream: "control",
-          version: VERSION,
-        },
+        incoming: [...this.ringingInvites],
       });
     } else if (control.event === "accept") {
-      if (control.sessionId !== this.sessionId || this.pendingIncomingSessionId)
-        return;
+      if (control.sessionId !== this.outgoingInviteId) return;
+      this.outgoingInviteId = "";
       this.sessionId = control.sessionId;
       this.acceptedSessionId = control.sessionId;
       this.resetRemoteForSession();
       this.persistCallSession("connected");
-      this.setState({ callState: "connected", incoming: null });
+      this.setState({
+        callState: "connected",
+        incoming: [...this.ringingInvites],
+      });
     } else if (control.event === "start") {
       if (control.sessionId !== this.acceptedSessionId) return;
       this.sessionId = control.sessionId;
@@ -545,13 +562,14 @@ export abstract class MediaSessionPipeline {
       this.persistCallSession("connected");
       this.setState({
         callState: "streaming",
-        incoming: null,
+        incoming: [...this.ringingInvites],
         ...remoteShareView(control.state),
         lastError: "",
         ...(reset && !preserveFrame ? { remoteReady: false } : {}),
       });
     } else if (control.event === "stop") {
       if (control.sessionId !== this.acceptedSessionId) return;
+      this.closeWebRtcViewer();
       this.remotePublishing = false;
       this.remoteEpoch += 1;
       this.packetAssembler.clear();
@@ -565,6 +583,13 @@ export abstract class MediaSessionPipeline {
         ...emptyRemoteShareView(),
         lastError: "",
       });
+    } else if (control.event === "signal") {
+      if (control.sessionId !== this.acceptedSessionId) return;
+      this.handleSignal(control.signal);
+    } else if (control.event === "state" && control.error === "webrtc_closed") {
+      if (control.sessionId !== this.acceptedSessionId) return;
+      this.closeWebRtcViewer();
+      this.resetRemoteSource();
     } else if (
       control.event === "state" &&
       control.error === "standalone_required"
@@ -581,6 +606,35 @@ export abstract class MediaSessionPipeline {
         return;
       this.restartPublishingForPeer("media recorder could not restart");
     } else if (["decline", "hangup"].includes(control.event)) {
+      // A caller cancelling their own ring must not tear down other rings
+      // or a live call with someone else.
+      const removedRing = this.dropRingingInvite(control.sessionId);
+      if (removedRing && control.sessionId !== this.acceptedSessionId) {
+        if (this.acceptedSessionId || this.outgoingInviteId) {
+          this.setState({ incoming: [...this.ringingInvites] });
+          return;
+        }
+        this.pendingIncomingSessionId = this.ringingInvites[0]?.sessionId ?? "";
+        if (this.pendingIncomingSessionId) {
+          this.sessionId = this.pendingIncomingSessionId;
+          this.persistCallSession("incoming");
+          this.setState({
+            callState: "incoming",
+            incoming: [...this.ringingInvites],
+            lastError: "",
+          });
+          return;
+        }
+        this.sessionId = "";
+        this.clearCallSession();
+        this.setState({
+          callState: "idle",
+          incoming: [],
+          ...emptyRemoteShareView(),
+          lastError: "",
+        });
+        return;
+      }
       if (
         control.sessionId !== this.sessionId &&
         control.sessionId !== this.pendingIncomingSessionId
@@ -594,8 +648,8 @@ export abstract class MediaSessionPipeline {
       this.nextRemoteSequence = 0;
       this.resetRemoteSource();
       this.setState({
-        callState: "idle",
-        incoming: null,
+        callState: this.ringingInvites.length ? "incoming" : "idle",
+        incoming: [...this.ringingInvites],
         screenEnabled: false,
         cameraEnabled: false,
         micEnabled: false,
@@ -604,10 +658,12 @@ export abstract class MediaSessionPipeline {
         ...emptyRemoteShareView(),
         lastError: "",
       });
-      this.sessionId = "";
       this.acceptedSessionId = "";
-      this.pendingIncomingSessionId = "";
-      this.clearCallSession();
+      this.outgoingInviteId = "";
+      this.pendingIncomingSessionId = this.ringingInvites[0]?.sessionId ?? "";
+      this.sessionId = this.pendingIncomingSessionId;
+      if (this.pendingIncomingSessionId) this.persistCallSession("incoming");
+      else this.clearCallSession();
     }
   }
 
@@ -624,6 +680,7 @@ export abstract class MediaSessionPipeline {
     state: Record<string, unknown> | null = null,
     sessionId = this.sessionId,
     error: string | null = null,
+    signal: MediaSignalMessage | null = null,
   ) {
     await api.mediaControl({
       version: VERSION,
@@ -632,7 +689,69 @@ export abstract class MediaSessionPipeline {
       event,
       state,
       error,
+      signal,
     });
+  }
+
+  /** Relay one WebRTC negotiation message to the peer over the control channel. */
+  protected sendWebRtcSignal(
+    signal: MediaSignalMessage,
+    role: "publisher" | "viewer",
+  ) {
+    const connection =
+      role === "publisher" ? this.webrtcPublisher : this.webrtcViewer;
+    void this.sendControl("signal", null, this.sessionId, null, signal).catch(
+      () => connection?.fail(),
+    );
+  }
+
+  protected handleSignal(signal: MediaSignalMessage | null) {
+    if (!signal || !webrtcAvailable()) return;
+    const publisher = this.webrtcPublisher;
+    if (publisher) {
+      void publisher.handleSignal(signal).catch(() => publisher.fail());
+      return;
+    }
+    if (!this.remotePublishing) return;
+    if (signal.kind === "candidate" && !this.webrtcViewer) {
+      if (this.earlyViewerCandidates.length < MAX_PENDING_CANDIDATES) {
+        this.earlyViewerCandidates.push(signal);
+      }
+      return;
+    }
+    if (signal.kind === "offer") {
+      const candidates = this.earlyViewerCandidates.splice(0);
+      this.closeWebRtcViewer();
+      const viewer = new WebRtcViewer({
+        send: (out) => this.sendWebRtcSignal(out, "viewer"),
+        onStream: (stream) => this.applyRemoteWebRtcStream(stream),
+        onFailed: () => this.closeWebRtcViewer(),
+        onStats: (observation) => this.onMetric({ kind: "path", observation }),
+      });
+      this.webrtcViewer = viewer;
+      viewer.start();
+      for (const candidate of candidates) void viewer.handleSignal(candidate);
+      void viewer.handleSignal(signal).catch(() => viewer.fail());
+    } else {
+      const viewer = this.webrtcViewer;
+      void viewer?.handleSignal(signal).catch(() => viewer.fail());
+    }
+  }
+
+  protected closeWebRtcViewer() {
+    this.earlyViewerCandidates.length = 0;
+    this.webrtcViewer?.stop();
+    this.webrtcViewer = null;
+  }
+
+  protected closeWebRtcPublisher() {
+    this.webrtcPublisher?.stop();
+    this.webrtcPublisher = null;
+  }
+
+  protected closeWebRtc() {
+    this.closeWebRtcPublisher();
+    this.closeWebRtcViewer();
   }
 
   ensurePeer() {

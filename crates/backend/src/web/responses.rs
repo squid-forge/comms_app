@@ -168,6 +168,7 @@ mod tests {
     fn delivery() -> PeerDeliveryResponse {
         PeerDeliveryResponse {
             file_consent: None,
+            pq_confirm: None,
             accepted: true,
             pairing_id: "pairing-1".to_string(),
             envelope_id: Some("envelope-1".to_string()),
@@ -253,6 +254,7 @@ mod tests {
         let response = DeliveredFileResponse {
             delivery: PeerDeliveryResponse {
                 file_consent: None,
+                pq_confirm: None,
                 accepted: true,
                 pairing_id: "pairing-1".to_string(),
                 envelope_id: Some("envelope-1".to_string()),

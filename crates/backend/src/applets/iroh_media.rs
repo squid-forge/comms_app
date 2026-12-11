@@ -20,6 +20,9 @@ const MAX_MIME_TYPE_CHARS: usize = 80;
 const MAX_TEXT_CHARS: usize = 256;
 const MAX_CAPTION_CHARS: usize = 500;
 const MAX_LANGUAGE_TAG_CHARS: usize = 35;
+const MAX_SIGNAL_SDP_CHARS: usize = 12 * 1024;
+const MAX_SIGNAL_CANDIDATE_CHARS: usize = 1024;
+const MAX_SIGNAL_MID_CHARS: usize = 64;
 const MIN_FPS: u32 = 2;
 const MAX_FPS: u32 = 24;
 const MAX_BITRATE_KBPS: u32 = 4_000;
@@ -49,6 +52,8 @@ pub(crate) struct MediaControl {
     pub error: Option<String>,
     #[serde(default)]
     pub caption: Option<MediaCaption>,
+    #[serde(default)]
+    pub signal: Option<MediaSignal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,6 +63,31 @@ pub(crate) struct MediaCaption {
     pub text: String,
     #[serde(default)]
     pub language: String,
+}
+
+/// One WebRTC negotiation message relayed between peers. The transport stays
+/// account-free: offers, answers, and candidates ride the media control
+/// channel while the audio/video itself travels peer to peer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct MediaSignal {
+    pub kind: MediaSignalKind,
+    #[serde(default)]
+    pub sdp: String,
+    #[serde(default)]
+    pub candidate: String,
+    #[serde(default)]
+    pub sdp_mid: String,
+    #[serde(default)]
+    pub sdp_m_line_index: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum MediaSignalKind {
+    Offer,
+    Answer,
+    Candidate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -81,6 +111,7 @@ pub(crate) enum MediaControlEvent {
     Hangup,
     Error,
     Caption,
+    Signal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -226,8 +257,12 @@ pub(crate) fn validate_control(control: &MediaControl) -> Result<(), String> {
     if let Some(state) = control.state.as_ref() {
         validate_state(state)?;
     }
-    match (&control.event, control.caption.as_ref()) {
-        (MediaControlEvent::Caption, Some(caption)) => {
+    match (
+        &control.event,
+        control.caption.as_ref(),
+        control.signal.as_ref(),
+    ) {
+        (MediaControlEvent::Caption, Some(caption), None) => {
             if caption.sequence == 0 {
                 return Err("media caption sequence must be positive".to_string());
             }
@@ -239,11 +274,23 @@ pub(crate) fn validate_control(control: &MediaControl) -> Result<(), String> {
                 return Err("media captions cannot include state or error fields".to_string());
             }
         }
-        (MediaControlEvent::Caption, None) => {
+        (MediaControlEvent::Caption, None, _) => {
             return Err("media caption text is required".to_string());
         }
-        (_, Some(_)) => {
+        (MediaControlEvent::Signal, None, Some(signal)) => {
+            validate_signal(signal)?;
+            if control.state.is_some() || control.error.is_some() {
+                return Err("media signals cannot include state or error fields".to_string());
+            }
+        }
+        (MediaControlEvent::Signal, _, None) => {
+            return Err("media signal data is required".to_string());
+        }
+        (_, Some(_), _) => {
             return Err("caption data is only allowed on media caption events".to_string());
+        }
+        (_, _, Some(_)) => {
+            return Err("signal data is only allowed on media signal events".to_string());
         }
         _ => {}
     }
@@ -267,6 +314,31 @@ fn validate_language_tag(value: &str) -> Result<(), String> {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
     {
         return Err("caption language tag is invalid".to_string());
+    }
+    Ok(())
+}
+
+fn validate_signal(signal: &MediaSignal) -> Result<(), String> {
+    match signal.kind {
+        MediaSignalKind::Offer | MediaSignalKind::Answer => {
+            if signal.sdp.trim().is_empty() {
+                return Err("media signal sdp is required".to_string());
+            }
+            if signal.sdp.len() > MAX_SIGNAL_SDP_CHARS {
+                return Err("media signal sdp is too large".to_string());
+            }
+        }
+        MediaSignalKind::Candidate => {
+            if signal.candidate.trim().is_empty() {
+                return Err("media signal candidate is required".to_string());
+            }
+            if signal.candidate.len() > MAX_SIGNAL_CANDIDATE_CHARS {
+                return Err("media signal candidate is too large".to_string());
+            }
+        }
+    }
+    if signal.sdp_mid.len() > MAX_SIGNAL_MID_CHARS {
+        return Err("media signal stream id is too large".to_string());
     }
     Ok(())
 }
@@ -470,6 +542,7 @@ mod tests {
             state: None,
             error: None,
             caption,
+            signal: None,
         }
     }
 

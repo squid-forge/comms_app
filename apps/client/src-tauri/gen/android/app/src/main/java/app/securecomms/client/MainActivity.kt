@@ -527,7 +527,7 @@ class MainActivity : TauriActivity() {
       return
     }
     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = ClipData.newPlainText("Secure Comms data", text)
+    val clip = ClipData.newPlainText("Copied text", text)
     val extras = PersistableBundle()
     val sensitiveKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       ClipDescription.EXTRA_IS_SENSITIVE

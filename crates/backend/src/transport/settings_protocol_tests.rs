@@ -34,6 +34,7 @@ fn peer_settings(label: &str, invite_key: &str) -> PeerSettings {
         pairing_id: String::new(),
         verified: false,
         peer_capabilities: None,
+        ..Default::default()
     }
 }
 

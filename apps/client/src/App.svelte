@@ -7,6 +7,7 @@
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import Icon from "./components/Icon.svelte";
   import MediaViewer from "./components/MediaViewer.svelte";
+  import MinorNotice from "./components/MinorNotice.svelte";
   import SaveFileDialog from "./components/SaveFileDialog.svelte";
   import type { ShareOptions, Transfer } from "./lib/types";
   import * as transferSync from "./lib/transferSync";
@@ -56,6 +57,25 @@
     {app.liveAnnouncement}
   </p>
   <div class="app-feedback">
+    {#if app.majorNotice}
+      <section
+        class={`recovery-banner major-notice ${app.majorNotice.level}`}
+        role={app.majorNotice.level === "error" ? "alert" : "status"}
+        aria-label="App notification"
+      >
+        <div>
+          <strong>{app.majorNotice.message}</strong>
+        </div>
+        <button
+          class="icon-button"
+          aria-label="Dismiss notification"
+          title="Dismiss"
+          onclick={app.dismissMajorNotice}
+        >
+          <Icon name="close" />
+        </button>
+      </section>
+    {/if}
     {#if app.context && (app.localServiceState === "disconnected" || app.localServiceState === "degraded" || app.localServiceState === "unauthorized" || app.socketState !== "connected")}
       <section
         class="recovery-banner"
@@ -69,13 +89,13 @@
           </span>
         </div>
         <button
-          class="icon-label"
+          class="icon-button"
+          aria-label={app.syncBusy ? "Retrying connection" : "Retry connection"}
+          title={app.syncBusy ? "Retrying connection" : "Retry connection"}
           disabled={app.syncBusy}
           onclick={() => app.run(app.sync.retryConnection)}
         >
-          <Icon name="refresh" />{app.syncBusy
-            ? "Retrying…"
-            : "Retry connection"}
+          <Icon name="refresh" />
         </button>
       </section>
     {/if}
@@ -105,10 +125,12 @@
       </section>
     {/if}
   </div>
+  <MinorNotice notice={app.minorNotice} />
 
   <ConversationPage
     bind:identityName={app.identityName}
     bind:themeMode={app.themeMode}
+    systemPrefersDark={app.systemPrefersDark}
     bind:accent={app.accent}
     bind:customBase={app.customBase}
     bind:customAccent={app.customAccent}
@@ -120,7 +142,6 @@
     pairingId={app.pairingId}
     peerVerified={app.peerVerified}
     peerActionsReady={app.peerActionsReady}
-    notice={app.notice}
     localServiceState={app.localServiceState}
     contextAvailable={Boolean(app.context)}
     callLive={app.callLive}
@@ -158,12 +179,12 @@
     ontogglecontacts={app.presentation.toggleContacts}
     ontogglesettings={app.presentation.toggleSettings}
     onclosepanels={app.presentation.closeSidebars}
-    ondismissnotice={() => (app.notice = null)}
     onaddcontact={() => app.contactActions.openAddContact()}
     onresumepairing={() =>
       app.contactActions.openAddContact(app.pairingSetup.step)}
     onselectcontact={app.contactActions.selectContact}
     onremovecontact={app.contactActions.removeContact}
+    onupdatecontactlabel={app.contactActions.updateContactLabel}
     onclearlogs={() => (app.uiLogs = [])}
     oncopylogs={app.platformActions.copyFeedbackReport}
     onsaveidentity={app.contactActions.saveIdentity}
@@ -183,18 +204,14 @@
     onsaveconversation={app.messageActions.saveConversation}
     onstartcall={app.mediaActions.startCall}
     onready={app.mediaActions.ready}
-    onaccept={() =>
-      app.run(async () =>
-        app.mediaActions
-          .ensureMedia()
-          ?.accept(app.mediaState.incoming?.sessionId),
-      )}
-    onreject={() =>
-      app.run(async () =>
-        app.mediaActions
-          .ensureMedia()
-          ?.decline(app.mediaState.incoming?.sessionId),
-      )}
+    onaccept={(sessionId: string) =>
+      app.run(async () => {
+        await app.mediaActions.ensureMedia()?.accept(sessionId);
+      })}
+    onreject={(sessionId: string) =>
+      app.run(async () => {
+        await app.mediaActions.ensureMedia()?.decline(sessionId);
+      })}
     onhangup={() =>
       app.run(async () => app.mediaActions.ensureMedia()?.hangup())}
     onshare={(options: ShareOptions) =>

@@ -1,5 +1,5 @@
 param(
-  [ValidateSet("two", "setup", "doctor", "android-apk", "cache", "help")]
+  [ValidateSet("two", "restore", "setup", "doctor", "android-apk", "cache", "help")]
   [string]$Command
 )
 
@@ -10,6 +10,7 @@ $RepoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.P
 $ClientRoot = Join-Path $RepoRoot "apps/client"
 . (Join-Path $RepoRoot "scripts/run/windows-desktop.ps1")
 . (Join-Path $RepoRoot "scripts/run/windows-android.ps1")
+. (Join-Path $RepoRoot "scripts/run/windows-node-dependencies.ps1")
 
 function Read-NodeVersionRequirement {
   $path = Join-Path $RepoRoot ".node-version"
@@ -182,150 +183,6 @@ function Assert-WindowsDesktopPrerequisites {
   Write-Host "      Visual Studio C++ tools: $visualStudioPath"
 }
 
-function Get-NodeDependencyFingerprint {
-  $fingerprintInputs = @(
-    (Get-FileHash -LiteralPath (Join-Path $ClientRoot "package.json") -Algorithm SHA256).Hash.ToLowerInvariant(),
-    (Get-FileHash -LiteralPath (Join-Path $ClientRoot "package-lock.json") -Algorithm SHA256).Hash.ToLowerInvariant(),
-    (& node --version).Trim(),
-    (& npm --version).Trim(),
-    [Environment]::OSVersion.Platform.ToString(),
-    [Environment]::GetEnvironmentVariable("PROCESSOR_ARCHITECTURE", "Process")
-  )
-  if ($LASTEXITCODE -ne 0) {
-    throw "Could not inspect the npm toolchain version."
-  }
-  $sha256 = [Security.Cryptography.SHA256]::Create()
-  try {
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($fingerprintInputs -join "`n"))
-    return (($sha256.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") }) -join "")
-  }
-  finally {
-    $sha256.Dispose()
-  }
-}
-
-function Test-NodeDependenciesMatch {
-  param([string]$Expected)
-
-  $current = Join-Path $ClientRoot "node_modules"
-  $stamp = Join-Path $current ".comms-lock-fingerprint"
-  $hiddenLock = Join-Path $current ".package-lock.json"
-  if (-not (Test-Path -LiteralPath $current -PathType Container) -or
-      -not (Test-Path -LiteralPath $stamp -PathType Leaf) -or
-      -not (Test-Path -LiteralPath $hiddenLock -PathType Leaf)) {
-    return $false
-  }
-  $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
-  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw "Refusing linked npm dependency path: $current"
-  }
-  foreach ($metadataPath in @($stamp, $hiddenLock)) {
-    $metadataItem = Get-Item -LiteralPath $metadataPath -Force -ErrorAction Stop
-    if (($metadataItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-      throw "Refusing linked npm dependency metadata: $metadataPath"
-    }
-  }
-  return ([IO.File]::ReadAllText($stamp).Trim() -eq $Expected)
-}
-
-function Remove-DependencyTransactionPath {
-  param([string]$Path)
-
-  if (-not (Test-Path -LiteralPath $Path)) { return }
-  $clientPrefix = $ClientRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-  $resolved = [IO.Path]::GetFullPath($Path)
-  if (-not $resolved.StartsWith($clientPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing npm transaction path outside the client directory: $resolved"
-  }
-  $item = Get-Item -LiteralPath $resolved -Force -ErrorAction Stop
-  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw "Refusing linked npm transaction path: $resolved"
-  }
-  $linkedChild = Get-ChildItem -LiteralPath $resolved -Force -Recurse -ErrorAction Stop |
-    Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 } |
-    Select-Object -First 1
-  if ($null -ne $linkedChild) {
-    throw "Refusing npm transaction tree containing a link: $($linkedChild.FullName)"
-  }
-  Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
-}
-
-function Recover-NodeDependencyInstall {
-  param([string]$Expected)
-
-  $stage = Join-Path $ClientRoot ".comms-node-install"
-  $backup = Join-Path $ClientRoot ".comms-node-modules-backup"
-  $current = Join-Path $ClientRoot "node_modules"
-  if (Test-Path -LiteralPath $backup -PathType Container) {
-    if (Test-NodeDependenciesMatch $Expected) {
-      Remove-DependencyTransactionPath $backup
-    }
-    else {
-      Remove-DependencyTransactionPath $current
-      Move-Item -LiteralPath $backup -Destination $current -ErrorAction Stop
-      Write-Host "Recovered the previous npm dependency tree after an interrupted install."
-    }
-  }
-  if (Test-Path -LiteralPath $stage -PathType Container) {
-    $ownerPath = Join-Path $stage "owner.pid"
-    $installProcessId = 0
-    if (Test-Path -LiteralPath $ownerPath -PathType Leaf) {
-      [void][int]::TryParse(([IO.File]::ReadAllText($ownerPath).Trim()), [ref]$installProcessId)
-    }
-    if ($installProcessId -gt 0 -and $installProcessId -ne $PID -and
-        $null -ne (Get-Process -Id $installProcessId -ErrorAction SilentlyContinue)) {
-      throw "Another npm dependency install is still running as process $installProcessId."
-    }
-    Remove-DependencyTransactionPath $stage
-    Write-Host "Removed an incomplete npm dependency staging tree."
-  }
-}
-
-function Install-NodeDependencies {
-  $expected = Get-NodeDependencyFingerprint
-  $stage = Join-Path $ClientRoot ".comms-node-install"
-  $backup = Join-Path $ClientRoot ".comms-node-modules-backup"
-  $current = Join-Path $ClientRoot "node_modules"
-  Recover-NodeDependencyInstall $expected
-  if (Test-NodeDependenciesMatch $expected) {
-    Write-Host "Exact npm dependencies already match package-lock.json; install skipped."
-    return
-  }
-
-  New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
-  [IO.File]::WriteAllText((Join-Path $stage "owner.pid"), "$PID`n")
-  Copy-Item -LiteralPath (Join-Path $ClientRoot "package.json") -Destination $stage -ErrorAction Stop
-  Copy-Item -LiteralPath (Join-Path $ClientRoot "package-lock.json") -Destination $stage -ErrorAction Stop
-  try {
-    Invoke-Checked "npm" @("ci", "--no-audit", "--no-fund") $stage
-    $stagedModules = Join-Path $stage "node_modules"
-    if (-not (Test-Path -LiteralPath (Join-Path $stagedModules ".package-lock.json") -PathType Leaf)) {
-      throw "npm ci did not produce a complete dependency tree."
-    }
-    [IO.File]::WriteAllText((Join-Path $stagedModules ".comms-lock-fingerprint"), "$expected`n")
-    if (Test-Path -LiteralPath $current) {
-      Move-Item -LiteralPath $current -Destination $backup -ErrorAction Stop
-    }
-    try {
-      Move-Item -LiteralPath $stagedModules -Destination $current -ErrorAction Stop
-    }
-    catch {
-      if ((Test-Path -LiteralPath $backup -PathType Container) -and
-          -not (Test-Path -LiteralPath $current)) {
-        Move-Item -LiteralPath $backup -Destination $current -ErrorAction Stop
-      }
-      throw
-    }
-    Remove-DependencyTransactionPath $stage
-    Remove-DependencyTransactionPath $backup
-  }
-  catch {
-    Remove-DependencyTransactionPath $stage
-    throw "npm ci failed; the previous dependency tree was preserved. $($_.Exception.Message)"
-  }
-  Write-Host "Installed exact npm dependencies from apps/client/package-lock.json."
-}
-
 function Install-ProjectTools {
   param([switch]$ForLaunch)
 
@@ -372,12 +229,13 @@ function Install-ProjectTools {
 function Start-CommsApp {
   param(
     [ValidateSet(1, 2)]
-    [int]$InstanceCount = 1
+    [int]$InstanceCount = 1,
+    [switch]$RestoreSession
   )
   Write-Host "Preparing Secure Comms..."
   Install-ProjectTools -ForLaunch
   Write-Host "Starting Secure Comms..."
-  Start-CommsDesktop $InstanceCount
+  Start-CommsDesktop $InstanceCount -RestoreSession:$RestoreSession
 }
 
 function Invoke-RunnerDoctor {
@@ -441,6 +299,20 @@ function Get-PrunableBuildCachePaths {
   return $paths.ToArray()
 }
 
+function Get-DirectoryBytes {
+  param([string]$Path)
+
+  # Measure-Object omits the Sum property when a tree holds no files, and
+  # StrictMode rejects the missing property, so an empty cache directory
+  # must not take down read-only diagnostics.
+  $measured = Get-ChildItem -LiteralPath $Path -Force -Recurse -File -ErrorAction Stop |
+    Measure-Object -Property Length -Sum
+  if ($measured.PSObject.Properties["Sum"] -and $null -ne $measured.Sum) {
+    return $measured.Sum
+  }
+  return 0
+}
+
 function Show-CacheStatus {
   Initialize-RunnerEnvironment
   Write-Host "Rebuildable output:"
@@ -448,9 +320,7 @@ function Show-CacheStatus {
     if (-not (Test-Path -LiteralPath $path)) {
       continue
     }
-    $bytes = (Get-ChildItem -LiteralPath $path -Force -Recurse -File -ErrorAction Stop |
-      Measure-Object -Property Length -Sum).Sum
-    if ($null -eq $bytes) { $bytes = 0 }
+    $bytes = Get-DirectoryBytes $path
     Write-Host ("  {0:N1} MiB  {1}" -f ($bytes / 1MB), $path)
   }
   Write-Host "App data is stored separately and is never removed by 'cache clean'."
@@ -636,6 +506,7 @@ Start the app:
 Other commands:
   .\run.ps1 android-apk      Build an Android APK
   .\run.ps1 doctor           Check desktop requirements if the app will not start
+  .\run.ps1 restore          Restore a saved session
   .\run.ps1 two              Open two separate local profiles for testing
   .\run.ps1 help --advanced  Show setup and maintenance commands
 
@@ -670,9 +541,9 @@ Examples:
   .\run.ps1 two
 
 Every run checks setup and explains each step. Rust, Cargo, npm, and build data
-stay under .cache by default. The normal app keeps state in Windows application
-data; the two-peer command uses isolated profiles under the configured state
-root. Cache cleanup never removes either. Runner environment changes are
+stay under .cache by default. Desktop sessions are temporary unless
+COMMS_APP_STATE_ROOT is set to opt into legacy autosaving. Cache cleanup
+preserves existing profiles. Runner environment changes are
 restored when the command exits.
 "@
 }
@@ -691,6 +562,12 @@ try {
   }
   else {
     switch ($Command) {
+      "restore" {
+        if ($remainingArguments.Count -ne 0) {
+          throw "restore does not accept additional arguments."
+        }
+        Start-CommsApp -RestoreSession
+      }
       "two" {
         if ($remainingArguments.Count -ne 0) {
           throw "two does not accept command-line arguments."

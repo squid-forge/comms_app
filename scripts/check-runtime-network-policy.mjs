@@ -305,14 +305,14 @@ const assertions = [
     desktopRunner.includes("desktop-peer-a") &&
       desktopRunner.includes("desktop-peer-b") &&
       desktopRunner.includes('[[ -L "$path"'),
-    "two desktop browser processes must keep separate encrypted backend profiles",
+    "two desktop browser processes must keep separate backend sessions and reject linked legacy profiles",
   ],
   [
     desktopWorkflow.includes("run_native_desktop_project()") &&
       unixRunner.includes('run_native_desktop_project 1 "$@"') &&
       unixRunner.includes('run_native_desktop_project 2 "$@"') &&
       desktopRunner.includes(
-        "cargo_args=(build --locked -p secure-comms-backend)",
+        "cargo_args=(build --locked -p secure-comms-backend --features desktop-release)",
       ) &&
       desktopRunner.includes("--launch-browser") &&
       !desktopRunner.includes("secure-comms-client"),
@@ -323,10 +323,10 @@ const assertions = [
       runtime.includes("browser::open_browser") &&
       backendConfig.includes("path.is_absolute() && path.is_file()") &&
       backendConfig.includes('extension.eq_ignore_ascii_case("exe")') &&
-      /Command::new\(system_launcher\(program\)\?\)\s*\.args\(&arguments\)\s*\.status\(\)/u.test(
+      /Command::new\(system_launcher\(program\)\?\)\s*\.env_remove\("COMMS_APP_RESTORE_PASSPHRASE"\)\s*\.args\(&arguments\)\s*\.status\(\)/u.test(
         browserLauncher,
       ) &&
-      /Command::new\(executable\)\s*\.arg\(url\)\s*\.status\(\)/u.test(
+      /Command::new\(executable\)\s*\.env_remove\("COMMS_APP_RESTORE_PASSPHRASE"\)\s*\.arg\(url\)\s*\.status\(\)/u.test(
         browserLauncher,
       ) &&
       browserLauncher.includes('root.join("System32").join(program)') &&

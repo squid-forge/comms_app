@@ -95,6 +95,7 @@ pub async fn start_session<R: tauri::Runtime>(
     webview: tauri::webview::Webview<R>,
     backend: tauri::State<'_, Arc<Mutex<BackendState>>>,
     mode: String,
+    passphrase: Option<secure_comms_backend::Passphrase>,
 ) -> Result<(), String> {
     if webview.label() != "main"
         || !webview
@@ -109,6 +110,7 @@ pub async fn start_session<R: tauri::Runtime>(
         "legacy" => EmbeddedProfile::Legacy,
         _ => return Err("Unknown session choice.".into()),
     };
+    let passphrase = passphrase.filter(|value| !value.is_empty());
     let controller = backend
         .lock()
         .map_err(|_| "The app session is unavailable.")?
@@ -125,7 +127,25 @@ pub async fn start_session<R: tauri::Runtime>(
     if !profile.is_available(&root) {
         return Err("The selected saved session is unavailable.".into());
     }
-    super::start_embedded_backend_supervisor(&app, controller, profile);
+    // Verify the passphrase before starting so a wrong one reports precisely
+    // instead of failing the whole backend start.
+    if profile == EmbeddedProfile::SavedSession {
+        let preflight_passphrase = passphrase.clone();
+        let error = tauri::async_runtime::spawn_blocking(move || {
+            secure_comms_backend::saved_session_unlock_error(
+                &root,
+                preflight_passphrase
+                    .as_ref()
+                    .map(|passphrase| passphrase.as_str()),
+            )
+        })
+        .await
+        .map_err(|_| "The saved session check stopped.")?;
+        if let Some(error) = error {
+            return Err(error);
+        }
+    }
+    super::start_embedded_backend_supervisor(&app, controller, profile, passphrase);
     Ok(())
 }
 
@@ -148,7 +168,7 @@ fn issue_bootstrap_for_runtime(
         .lock()
         .map_err(|_| "embedded backend state is unavailable".to_string())?;
     if state.bootstrap_issues >= MAX_BOOTSTRAP_ISSUES_PER_LAUNCH {
-        return Err("embedded bootstrap retry limit reached; restart Secure Comms".to_string());
+        return Err("Embedded bootstrap retry limit reached. Restart the app.".to_string());
     }
     let url = state
         .controller

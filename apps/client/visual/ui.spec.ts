@@ -138,10 +138,15 @@ test("workspace reflows from large desktop to the 320 CSS-pixel zoom equivalent"
   await expect(
     page.getByRole("img", { name: "Waiting for traffic" }),
   ).toBeVisible();
+  // The connection-speed readout is hideable and restorable.
+  await page.getByRole("button", { name: "Hide connection speed" }).click();
+  await expect(page.locator(".connection-indicator")).toBeHidden();
+  await page.getByRole("button", { name: "Show connection speed" }).click();
+  await expect(page.locator(".connection-indicator")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 320, height: 720 });
-  await expect(page.locator(".connection-indicator")).toBeHidden();
+  await expect(page.locator(".connection-indicator")).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expect(page.getByLabel("Conversation messages")).toBeVisible();
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
@@ -180,15 +185,15 @@ test("mobile drawers trap focus, close with Escape, and restore their trigger", 
   expect(contactsCloseBox?.width).toBeGreaterThanOrEqual(44);
   expect(contactsCloseBox?.height).toBeGreaterThanOrEqual(44);
   await expect(
-    drawer.getByRole("button", { name: "Add trusted contact" }),
+    drawer.getByRole("button", { name: "Add contact" }),
   ).toBeVisible();
-  await expect(drawer.getByText("Selected conversation")).toBeVisible();
+  await expect(drawer.getByText("Verified · Open")).toBeVisible();
   await expect(
     drawer.getByRole("button", {
-      name: /Previous device Saved contact · unverified Last opened/,
+      name: /Previous device Unverified Last activity/,
     }),
   ).toBeVisible();
-  await expect(drawer.getByText(/Last opened/).first()).toBeVisible();
+  await expect(drawer.getByText(/Last activity/).first()).toBeVisible();
   await expect(drawer.getByText(/Connected/)).toHaveCount(0);
   expect(
     await drawer.evaluate((element) => {
@@ -294,6 +299,15 @@ test("mobile settings remain above the backdrop and every group expands", async 
   const drawer = page.getByRole("dialog", { name: "Settings" });
   await expect(drawer).toBeVisible();
 
+  for (const selector of [".settings-group-icon", "summary strong"]) {
+    const colors = await drawer
+      .locator(selector)
+      .evaluateAll((elements) =>
+        elements.map((element) => getComputedStyle(element).color),
+      );
+    expect(new Set(colors).size).toBeGreaterThanOrEqual(6);
+  }
+
   expect(
     await drawer.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
@@ -306,7 +320,7 @@ test("mobile settings remain above the backdrop and every group expands", async 
   ).toBe(true);
 
   const appearance = drawer.locator("summary").filter({
-    hasText: "Color and scale",
+    hasText: "Appearance",
   });
   await appearance.click();
   await expect(
@@ -320,15 +334,12 @@ test("appearance slider supports keyboard sizing and the expanded palette", asyn
 }) => {
   await page.goto("/visual/ui-preview.html?panel=settings");
   const drawer = page.locator("#settings-sidebar");
-  await drawer
-    .locator("summary")
-    .filter({ hasText: "Color and scale" })
-    .click();
+  await drawer.locator("summary").filter({ hasText: "Appearance" }).click();
   const slider = drawer.getByRole("slider", { name: "Interface size" });
   const shell = page.locator(".app-shell");
   await slider.focus();
   await slider.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuetext", "Large, 125%");
+  await expect(slider).toHaveAttribute("aria-valuetext", "125%");
   await expect(shell).toHaveAttribute("data-ui-scale", "large");
   await slider.press("Home");
   await expect(shell).toHaveAttribute("data-ui-scale", "smallest");
@@ -431,7 +442,7 @@ test("all UI sizes reflow at 320 CSS pixels and preserve touch targets", async (
     for (const name of [
       "Open contacts",
       "Open settings",
-      "Send presentation request",
+      "Invite to present",
     ]) {
       const box = await page.getByRole("button", { name }).boundingBox();
       expect(box?.height, `${scale}: ${name}`).toBeGreaterThanOrEqual(44);
@@ -443,6 +454,12 @@ test("image previews stay uncovered and stream controls remain compact", async (
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "sc-media-viewer-size",
+      JSON.stringify({ width: 920, height: 560 }),
+    );
+  });
   await page.goto("/visual/ui-preview.html?stream=1");
 
   const preview = page.getByRole("button", {
@@ -456,6 +473,15 @@ test("image previews stay uncovered and stream controls remain compact", async (
     })),
   ).toEqual({ background: "rgba(0, 0, 0, 0)", overlay: "none" });
   await expect(page.locator(".file-preview img")).toBeVisible();
+  await preview.click();
+  const viewer = page.locator(".viewer-panel");
+  await expect(viewer).toHaveCSS("width", "920px");
+  await page.setViewportSize({ width: 320, height: 360 });
+  await expect
+    .poll(async () => (await viewer.boundingBox())?.width)
+    .toBeLessThanOrEqual(320);
+  await viewer.getByRole("button", { name: "Close preview" }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.getByRole("button", { name: "Show stream panel" }).click();
   const panel = page.getByLabel("Presentation controls");
@@ -511,12 +537,18 @@ test("presentation previews stay inside the stage without hidden layers", async 
   for (let index = 0; index < (await inactiveFrames.count()); index += 1) {
     await expect(inactiveFrames.nth(index)).toBeHidden();
   }
-  const [sharedStageBox, incomingBox, thumbnailBox] = await Promise.all([
-    sharedStage.boundingBox(),
-    sharedIncoming.boundingBox(),
-    thumbnail.boundingBox(),
-  ]);
-  if (!sharedStageBox || !incomingBox || !thumbnailBox) {
+  const resizeGrip = sharedStage.getByRole("separator", {
+    name: /resize video window/i,
+  });
+  await expect(resizeGrip).toBeVisible();
+  const [sharedStageBox, incomingBox, thumbnailBox, gripBox] =
+    await Promise.all([
+      sharedStage.boundingBox(),
+      sharedIncoming.boundingBox(),
+      thumbnail.boundingBox(),
+      resizeGrip.boundingBox(),
+    ]);
+  if (!sharedStageBox || !incomingBox || !thumbnailBox || !gripBox) {
     throw new Error("Shared presentation previews have no rendered bounds");
   }
   expect(Math.abs(incomingBox.x - sharedStageBox.x)).toBeLessThanOrEqual(2);
@@ -539,8 +571,10 @@ test("presentation previews stay inside the stage without hidden layers", async 
     sharedStageBox.height -
     thumbnailBox.y -
     thumbnailBox.height;
-  expect(rightInset).toBeGreaterThanOrEqual(8);
-  expect(rightInset).toBeLessThanOrEqual(14);
+  expect(thumbnailBox.x + thumbnailBox.width + 8).toBeLessThanOrEqual(
+    gripBox.x,
+  );
+  expect(rightInset).toBeLessThanOrEqual(50);
   expect(bottomInset).toBeGreaterThanOrEqual(8);
   expect(bottomInset).toBeLessThanOrEqual(14);
 });
@@ -617,9 +651,19 @@ test("desktop widths from laptop to ultrawide keep panels docked without overflo
     await page.setViewportSize(viewport);
     await page.goto("/visual/ui-preview.html");
     const header = page.locator(".conversation-head");
-    const mark = header.getByRole("img", { name: "Secure Comms" });
-    await expect(mark).toBeInViewport({ ratio: 1 });
-    await expect(mark).toHaveJSProperty("naturalWidth", 64);
+    await expect(header.locator("img")).toHaveCount(0);
+    const composer = page.getByRole("region", { name: "Compose message" });
+    await expect(composer).toHaveCSS("padding-top", "6px");
+    await expect(composer).toHaveCSS("padding-bottom", "6px");
+    await expect
+      .poll(() =>
+        composer
+          .locator("form")
+          .evaluate(
+            (form) => window.innerHeight - form.getBoundingClientRect().bottom,
+          ),
+      )
+      .toBeCloseTo(6, 0);
     await expect(
       page.getByRole("button", { name: "Open contacts" }),
     ).toBeVisible();
@@ -644,13 +688,9 @@ test("desktop widths from laptop to ultrawide keep panels docked without overflo
       .catch(() => {});
     await header.getByRole("button", { name: "Open settings" }).click();
     await expect(page.locator("#settings-sidebar")).toBeVisible();
-    const settings = await header
-      .getByRole("button", { name: "Close settings" })
-      .boundingBox();
-    const icon = await mark.boundingBox();
-    expect(icon?.x).toBeGreaterThanOrEqual(
-      (settings?.x ?? 0) + (settings?.width ?? 0),
-    );
+    await expect(
+      header.getByRole("button", { name: "Close settings" }),
+    ).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalOverflow(page);
   }
 });
@@ -693,10 +733,7 @@ test("custom colors apply immediately and preset controls restore Rose", async (
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/visual/ui-preview.html?panel=settings&theme=rose");
   const drawer = page.locator("#settings-sidebar");
-  await drawer
-    .locator("summary")
-    .filter({ hasText: "Color and scale" })
-    .click();
+  await drawer.locator("summary").filter({ hasText: "Appearance" }).click();
   const shell = page.locator(".app-shell");
   await drawer.getByLabel("Base color", { exact: true }).fill("#183039");
   await drawer.getByLabel("Accent color", { exact: true }).fill("#ff00ff");
@@ -710,7 +747,7 @@ test("custom colors apply immediately and preset controls restore Rose", async (
   await drawer.getByRole("button", { name: "Use theme" }).click();
   await drawer.getByRole("button", { name: "Use preset" }).click();
   await expect(shell).toHaveAttribute("data-theme", "rose");
-  await expect(shell).toHaveCSS("--panel", "#fff5f8");
+  await expect(shell).toHaveCSS("--panel", "#fffbf9");
   await expect(shell).toHaveAttribute("data-custom-accent", "false");
 });
 
@@ -721,10 +758,7 @@ test("button text and icon groups remain centered at small and large UI sizes", 
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`/visual/ui-preview.html?panel=settings&scale=${scale}`);
     const drawer = page.locator("#settings-sidebar");
-    await drawer
-      .locator("summary")
-      .filter({ hasText: "Color and scale" })
-      .click();
+    await drawer.locator("summary").filter({ hasText: "Appearance" }).click();
     for (const option of await drawer.locator(".theme-option").all()) {
       const button = await option.boundingBox();
       const copy = await option.locator(".option-copy").boundingBox();

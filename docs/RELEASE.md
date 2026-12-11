@@ -1,6 +1,6 @@
 # Release procedure
 
-Secure Comms `0.1.0-alpha` is experimental. Use test identities and
+Secure Comms `0.2.5-alpha` is experimental. Use test identities and
 non-sensitive data while the [release requirements](../ISSUES.md) are open.
 Source publication and download publication are separate decisions.
 
@@ -59,7 +59,7 @@ Windows, run the example in Git Bash. On macOS, use `shasum -a 256 -c` in place
 of `sha256sum -c`. Set `package` to the exact filename you downloaded.
 
 ```sh
-package=secure-comms-0.1.0-alpha-windows-x64.zip
+package=secure-comms-0.2.5-alpha-windows-x64.zip
 entry=$(awk -v name="$package" '$2 == name {print; count++} END {if (count != 1) exit 1}' SHA256SUMS) &&
   printf '%s\n' "$entry" | sha256sum -c
 ```
@@ -110,7 +110,7 @@ compare the signing certificate digest against `ANDROID-SIGNER-SHA256`. Use the
 [download check](#verify-a-download) with the APK filename.
 
 ```sh
-apksigner verify --print-certs secure-comms-0.1.0-alpha-android-arm64.apk
+apksigner verify --print-certs secure-comms-0.2.5-alpha-android-arm64.apk
 ```
 
 ## Build a desktop archive locally

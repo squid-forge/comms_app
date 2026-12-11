@@ -25,6 +25,7 @@ impl InnerState {
                 peer: PeerSettings::default(),
                 contacts: Vec::new(),
             },
+            groups: Vec::new(),
             pairing: None,
             relationships: HashMap::new(),
             pairings: HashMap::new(),
@@ -38,6 +39,7 @@ impl InnerState {
             history_trimmed: HashSet::new(),
             outbound_file_transfers: HashMap::new(),
             active_media_session: None,
+            incoming_media_invites: Vec::new(),
             session_hash_key: Zeroizing::new(random_key_32()),
             auth_epoch: 0,
         }
@@ -123,6 +125,7 @@ impl InnerState {
                 peer: PeerSettings::default(),
                 contacts,
             },
+            groups: state.groups,
             instance_id,
             booted_at: now,
             client_invite_key: state.client_invite_key,
@@ -142,6 +145,7 @@ impl InnerState {
             history_trimmed: HashSet::new(),
             outbound_file_transfers: HashMap::new(),
             active_media_session: None,
+            incoming_media_invites: Vec::new(),
             session_hash_key,
             auth_epoch,
         };

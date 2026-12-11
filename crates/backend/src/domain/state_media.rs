@@ -2,7 +2,103 @@
 
 use super::*;
 
+/// How many presentation requests may ring behind the active slot. Beyond
+/// this the newest caller is refused with a busy answer.
+pub(crate) const MAX_QUEUED_MEDIA_INVITES: usize = 8;
+
 impl InnerState {
+    pub(crate) fn clear_media_for_pairing(&mut self, pairing_id: &str) {
+        if self
+            .active_media_session
+            .as_ref()
+            .is_some_and(|session| session.pairing_id == pairing_id)
+        {
+            self.active_media_session = None;
+        }
+        self.incoming_media_invites
+            .retain(|invite| invite.pairing_id != pairing_id);
+    }
+
+    fn media_slot_is_busy(&self) -> bool {
+        self.active_media_session.as_ref().is_some_and(|session| {
+            matches!(
+                session.phase,
+                MediaSessionPhase::Connected | MediaSessionPhase::Inviting
+            )
+        })
+    }
+
+    /// Pairings allowed to drive media: the active conversation plus every
+    /// paired contact, so several users can call at once.
+    fn known_media_pairing(&self, pairing_id: &str) -> bool {
+        pairing_id == self.settings.peer.pairing_id
+            || self
+                .settings
+                .contacts
+                .iter()
+                .any(|contact| contact.pairing_id == pairing_id)
+    }
+
+    fn incoming_invite_session(session_id: &str, pairing_id: &str) -> ActiveMediaSession {
+        ActiveMediaSession {
+            session_id: session_id.to_string(),
+            pairing_id: pairing_id.to_string(),
+            phase: MediaSessionPhase::Incoming,
+            owner_client_instance_id: None,
+            local_publishing: false,
+            remote_publishing: false,
+            local_media_epoch: 0,
+            remote_media_epoch: 0,
+            local_caption_sequence: 0,
+            remote_caption_sequence: 0,
+            revision: 1,
+        }
+    }
+
+    /// Several contacts may ring at once. The first unanswered invite owns the
+    /// active slot; later ones queue behind it and keep ringing even while a
+    /// presentation is live. Replayed invites are ignored.
+    fn queue_incoming_invite(&mut self, session_id: &str, pairing_id: &str) -> Result<(), String> {
+        let already_ringing = self
+            .active_media_session
+            .as_ref()
+            .is_some_and(|session| session.session_id == session_id)
+            || self
+                .incoming_media_invites
+                .iter()
+                .any(|session| session.session_id == session_id);
+        if already_ringing {
+            return Ok(());
+        }
+        if self.active_media_session.is_none() {
+            self.active_media_session = Some(Self::incoming_invite_session(session_id, pairing_id));
+            return Ok(());
+        }
+        if self.incoming_media_invites.len() >= MAX_QUEUED_MEDIA_INVITES {
+            return Err("too many unanswered presentation requests".to_string());
+        }
+        self.incoming_media_invites
+            .push(Self::incoming_invite_session(session_id, pairing_id));
+        Ok(())
+    }
+
+    /// The pairing a media control belongs to — its session's pairing whether
+    /// that session is live or still ringing — so answers reach the right
+    /// caller even when another contact owns the active conversation.
+    pub(crate) fn media_control_pairing(&self, session_id: &str) -> Option<String> {
+        if let Some(session) = self
+            .active_media_session
+            .as_ref()
+            .filter(|session| session.session_id == session_id)
+        {
+            return Some(session.pairing_id.clone());
+        }
+        self.incoming_media_invites
+            .iter()
+            .find(|session| session.session_id == session_id)
+            .map(|session| session.pairing_id.clone())
+    }
+
     pub(crate) fn register_media_session(
         &mut self,
         session_id: String,
@@ -46,28 +142,61 @@ impl InnerState {
     ) -> Result<(), String> {
         use applets::iroh_media::MediaControlEvent;
 
-        if pairing_id.is_empty() || pairing_id != self.settings.peer.pairing_id {
+        if pairing_id.is_empty() || !self.known_media_pairing(pairing_id) {
             return Err("media control does not match the active pairing".to_string());
         }
         if control.event == MediaControlEvent::Invite && direction == MediaControlDirection::Remote
         {
-            if self.active_media_session.is_some() {
-                return Err("a media session is already active".to_string());
-            }
-            self.active_media_session = Some(ActiveMediaSession {
-                session_id: control.session_id.clone(),
-                pairing_id: pairing_id.to_string(),
-                phase: MediaSessionPhase::Incoming,
-                owner_client_instance_id: None,
-                local_publishing: false,
-                remote_publishing: false,
-                local_media_epoch: 0,
-                remote_media_epoch: 0,
-                local_caption_sequence: 0,
-                remote_caption_sequence: 0,
-                revision: 1,
+            return self.queue_incoming_invite(&control.session_id, pairing_id);
+        }
+
+        // A caller may cancel their own ringing request at any time, including
+        // while another presentation owns the active slot.
+        if direction == MediaControlDirection::Remote
+            && matches!(
+                control.event,
+                MediaControlEvent::Decline | MediaControlEvent::Hangup
+            )
+        {
+            let before = self.incoming_media_invites.len();
+            self.incoming_media_invites.retain(|session| {
+                session.session_id != control.session_id || session.pairing_id != pairing_id
             });
-            return Ok(());
+            if self.incoming_media_invites.len() != before {
+                return Ok(());
+            }
+        }
+
+        // Answering a queued ringing invite either promotes it into the active
+        // slot (Accept) or silences just that caller (Decline).
+        if direction == MediaControlDirection::Local
+            && matches!(
+                control.event,
+                MediaControlEvent::Accept | MediaControlEvent::Decline
+            )
+            && let Some(index) = self.incoming_media_invites.iter().position(|session| {
+                session.session_id == control.session_id && session.pairing_id == pairing_id
+            })
+        {
+            if control.event == MediaControlEvent::Decline {
+                self.incoming_media_invites.remove(index);
+                return Ok(());
+            }
+            if self.media_slot_is_busy() {
+                return Err(
+                    "a media session is already active; finish it before accepting another"
+                        .to_string(),
+                );
+            }
+            // A different unanswered ring steps back into the queue and keeps
+            // ringing; the chosen caller owns the active slot.
+            if let Some(previous) = self.active_media_session.take()
+                && previous.phase == MediaSessionPhase::Incoming
+            {
+                self.incoming_media_invites.push(previous);
+            }
+            let invite = self.incoming_media_invites.remove(index);
+            self.active_media_session = Some(invite);
         }
 
         let session = self
@@ -127,7 +256,10 @@ impl InnerState {
                 session.phase == MediaSessionPhase::Connected && session.remote_publishing
             }
             (
-                MediaControlEvent::State | MediaControlEvent::Error | MediaControlEvent::Caption,
+                MediaControlEvent::State
+                | MediaControlEvent::Error
+                | MediaControlEvent::Caption
+                | MediaControlEvent::Signal,
                 _,
             ) => session.phase == MediaSessionPhase::Connected,
             (MediaControlEvent::Hangup, _) => session.phase != MediaSessionPhase::Draft,
@@ -188,7 +320,7 @@ impl InnerState {
                 }
                 *latest = sequence;
             }
-            MediaControlEvent::State | MediaControlEvent::Error => {}
+            MediaControlEvent::State | MediaControlEvent::Error | MediaControlEvent::Signal => {}
             MediaControlEvent::Decline | MediaControlEvent::Hangup => return Ok(()),
         }
         session.revision = session.revision.wrapping_add(1);
@@ -202,14 +334,22 @@ impl InnerState {
     ) -> Result<bool, String> {
         use applets::iroh_media::MediaControlEvent;
 
-        let pairing_id = self.settings.peer.pairing_id.as_str();
-        let session = self
+        if control.event == MediaControlEvent::Accept && self.media_slot_is_busy() {
+            return Err("finish the current presentation before answering another".to_string());
+        }
+        let session = if let Some(session) = self
             .active_media_session
             .as_mut()
-            .filter(|session| {
-                session.session_id == control.session_id && session.pairing_id == pairing_id
-            })
-            .ok_or_else(|| "media control does not match the active session".to_string())?;
+            .filter(|session| session.session_id == control.session_id)
+        {
+            session
+        } else {
+            // Ringing invites answer Accept/Decline before they own the slot.
+            self.incoming_media_invites
+                .iter_mut()
+                .find(|session| session.session_id == control.session_id)
+                .ok_or_else(|| "media control does not match the active session".to_string())?
+        };
         let may_claim_incoming = session.phase == MediaSessionPhase::Incoming
             && matches!(
                 control.event,
@@ -246,7 +386,10 @@ impl InnerState {
             {
                 Err("local media publishing is not active".to_string())
             }
-            MediaControlEvent::State | MediaControlEvent::Error | MediaControlEvent::Caption
+            MediaControlEvent::State
+            | MediaControlEvent::Error
+            | MediaControlEvent::Caption
+            | MediaControlEvent::Signal
                 if session.phase != MediaSessionPhase::Connected =>
             {
                 Err("media session is not connected".to_string())
@@ -267,10 +410,7 @@ impl InnerState {
         let session = self
             .active_media_session
             .as_ref()
-            .filter(|session| {
-                session.session_id == session_id
-                    && session.pairing_id == self.settings.peer.pairing_id
-            })
+            .filter(|session| session.session_id == session_id)
             .ok_or_else(|| "media packet does not match the active session".to_string())?;
         if session.owner_client_instance_id.as_deref() != Some(client_instance_id) {
             return Err("media session belongs to another client window".to_string());
@@ -293,11 +433,7 @@ impl InnerState {
         let session = self
             .active_media_session
             .as_ref()
-            .filter(|session| {
-                session.session_id == session_id
-                    && session.pairing_id == pairing_id
-                    && pairing_id == self.settings.peer.pairing_id
-            })
+            .filter(|session| session.session_id == session_id && session.pairing_id == pairing_id)
             .ok_or_else(|| "remote media packet does not match the active session".to_string())?;
         if session.phase != MediaSessionPhase::Connected || !session.remote_publishing {
             return Err("remote media publishing is not active".to_string());
@@ -312,8 +448,31 @@ impl InnerState {
         &self,
         client_instance_id: &str,
     ) -> MediaSessionStateResponse {
+        // Everything that is ringing right now: the active slot when it still
+        // awaits an answer, plus every queued caller.
+        let mut incoming = Vec::new();
+        if let Some(session) = self
+            .active_media_session
+            .as_ref()
+            .filter(|session| session.phase == MediaSessionPhase::Incoming)
+        {
+            incoming.push(MediaIncomingInvite {
+                session_id: session.session_id.clone(),
+                pairing_id: session.pairing_id.clone(),
+            });
+        }
+        incoming.extend(
+            self.incoming_media_invites
+                .iter()
+                .map(|session| MediaIncomingInvite {
+                    session_id: session.session_id.clone(),
+                    pairing_id: session.pairing_id.clone(),
+                }),
+        );
         let Some(session) = self.active_media_session.as_ref() else {
-            return MediaSessionStateResponse::idle();
+            let mut idle = MediaSessionStateResponse::idle();
+            idle.incoming = incoming;
+            return idle;
         };
         let call_state = match session.phase {
             MediaSessionPhase::Draft => "idle",
@@ -339,6 +498,7 @@ impl InnerState {
                 .owner_client_instance_id
                 .as_deref()
                 .is_some_and(|owner| owner == client_instance_id),
+            incoming,
         }
     }
 }

@@ -188,6 +188,10 @@ pub(crate) fn parse_handshake_link(link: &str) -> Result<PeerSettings, String> {
         pairing_id: String::new(),
         verified: false,
         peer_capabilities,
+        pairing_hybrid_secret: String::new(),
+        pairing_hybrid_pairing_id: String::new(),
+        pairing_hybrid_ready: false,
+        pairing_hybrid_confirm: None,
     })
 }
 

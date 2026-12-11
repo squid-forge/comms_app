@@ -38,6 +38,7 @@ fn media_control() -> iroh_media::MediaControl {
             text: "Contract caption".to_string(),
             language: "en".to_string(),
         }),
+        signal: None,
     }
 }
 
@@ -107,6 +108,7 @@ fn rust_peer_serializers_match_the_authoritative_schema() {
             packets: vec![packet],
         }),
         iroh_media::packet_payload(native_frame_packet()),
+        super::pq::contract_offer_payload(),
     ];
     let validator = protocol_validator();
     for fixture in fixtures {

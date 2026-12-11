@@ -12,6 +12,7 @@ export function presentationMediaState(
   share: PresentationShare,
   mediaEpoch: number,
   changeDrivenFrames: boolean,
+  connection: "direct" | "relay" | "disconnected" | "unknown" = "unknown",
 ): Record<string, unknown> {
   const { screen, camera, microphone, systemAudio, profile } = share;
   return {
@@ -40,6 +41,6 @@ export function presentationMediaState(
       systemAudioEnabled: Boolean(screen && systemAudio),
       muxed: true,
     },
-    connection: "unknown",
+    connection,
   };
 }

@@ -1,6 +1,6 @@
 const BASE64_STRING_CHUNK_BYTES = 0x8000;
 
-export function bytesToBase64Url(bytes: Uint8Array): string {
+function bytesToBinaryString(bytes: Uint8Array): string {
   const chunks: string[] = [];
   for (
     let index = 0;
@@ -13,7 +13,15 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
       ),
     );
   }
-  return btoa(chunks.join(""))
+  return chunks.join("");
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  return btoa(bytesToBinaryString(bytes));
+}
+
+export function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");

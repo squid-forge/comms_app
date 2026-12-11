@@ -20,8 +20,39 @@ test("media controls accept explicit ordered captions and reject unknown events"
       event: "caption",
       caption: { sequence: 2, text: "Ready", language: "en" },
       error: null,
+      signal: null,
       state: null,
     },
+  );
+  assert.deepEqual(
+    parseMediaControl({
+      sessionId: "call-1",
+      event: "signal",
+      signal: {
+        kind: "candidate",
+        candidate: "candidate:1 1 udp 1 1.2.3.4 5 typ host",
+        sdpMid: "0",
+        sdpMLineIndex: 0,
+      },
+    }),
+    {
+      sessionId: "call-1",
+      event: "signal",
+      caption: null,
+      error: null,
+      signal: {
+        kind: "candidate",
+        sdp: "",
+        candidate: "candidate:1 1 udp 1 1.2.3.4 5 typ host",
+        sdpMid: "0",
+        sdpMLineIndex: 0,
+      },
+      state: null,
+    },
+  );
+  assert.equal(
+    parseMediaControl({ sessionId: "call-1", event: "signal" }),
+    null,
   );
   assert.equal(
     parseMediaControl({ sessionId: "call-1", event: "future" }),

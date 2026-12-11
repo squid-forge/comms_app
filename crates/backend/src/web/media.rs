@@ -6,7 +6,7 @@ use crate::applets::iroh_media::{IrohMediaControlInput, IrohMediaPacketBatchInpu
 use crate::domain::state::*;
 use crate::server::boot::*;
 use crate::support::util::token;
-use crate::transport::peer::{PeerDeliveryResponse, send_payload_to_peer};
+use crate::transport::peer::{PeerDeliveryResponse, send_media_payload_to_pairing};
 use crate::web::responses::*;
 
 pub(crate) async fn client_media_control(
@@ -28,14 +28,24 @@ pub(crate) async fn client_media_control(
             | applets::iroh_media::MediaControlEvent::Stop
             | applets::iroh_media::MediaControlEvent::Hangup
     );
-    let (previous_session, applied_marker) = {
+    let (previous_session, previous_invite, applied_marker, pairing_id) = {
         let _media_guard = state.media_control_lock.lock().await;
         let mut inner = state.write_inner();
         let previous_session = inner.active_media_session.clone();
+        let previous_invite = inner
+            .incoming_media_invites
+            .iter()
+            .enumerate()
+            .find(|(_, invite)| invite.session_id == input.control.session_id)
+            .map(|(index, invite)| (index, invite.clone()));
         inner
             .authorize_local_media_control(&input.control, &client_instance_id)
             .map_err(AppError::forbidden)?;
-        let pairing_id = inner.settings.peer.pairing_id.clone();
+        // Answering a ringing invite targets that caller's pairing, not the
+        // active conversation, so several users can call at once.
+        let pairing_id = inner
+            .media_control_pairing(&input.control.session_id)
+            .unwrap_or_else(|| inner.settings.peer.pairing_id.clone());
         inner
             .apply_media_control(
                 &pairing_id,
@@ -48,10 +58,21 @@ pub(crate) async fn client_media_control(
             .active_media_session
             .as_ref()
             .map(|session| (session.session_id.clone(), session.revision));
-        (previous_session, applied_marker)
+        (
+            previous_session,
+            previous_invite,
+            applied_marker,
+            pairing_id,
+        )
     };
 
-    match send_payload_to_peer(&state, applets::iroh_media::payload(input.control.clone())).await {
+    match send_media_payload_to_pairing(
+        &state,
+        applets::iroh_media::payload(input.control.clone()),
+        &pairing_id,
+    )
+    .await
+    {
         Ok(response) => Ok(Json(MediaControlResponse::Peer(Box::new(response)))),
         Err(error) if local_first => {
             warn!(
@@ -76,6 +97,27 @@ pub(crate) async fn client_media_control(
                     session.session_id == session_id && session.revision == revision
                 });
                 if may_rollback {
+                    let mut previous_session = previous_session;
+                    if let Some((index, previous_invite)) = previous_invite {
+                        if let Some(previous) = &previous_session
+                            && previous.phase == MediaSessionPhase::Incoming
+                        {
+                            let resumed = inner
+                                .incoming_media_invites
+                                .iter()
+                                .position(|invite| invite.session_id == previous.session_id);
+                            previous_session =
+                                resumed.map(|index| inner.incoming_media_invites.remove(index));
+                        }
+                        if previous_session.is_none()
+                            || inner.incoming_media_invites.len() >= MAX_QUEUED_MEDIA_INVITES
+                        {
+                            previous_session = Some(previous_invite);
+                        } else {
+                            let index = index.min(inner.incoming_media_invites.len());
+                            inner.incoming_media_invites.insert(index, previous_invite);
+                        }
+                    }
                     inner.active_media_session = previous_session;
                 }
             }
@@ -117,21 +159,30 @@ pub(crate) async fn client_media_packet_batch(
 ) -> Result<Json<PeerDeliveryResponse>, AppError> {
     applets::iroh_media::validate_packet_batch(&input).map_err(AppError::bad_request)?;
     let first = &input.packets[0];
-    state
-        .read_inner()
-        .authorize_local_media_packet(
-            &first.session_id,
-            first.media_epoch,
-            &client_instance_id(&headers),
-        )
-        .map_err(AppError::forbidden)?;
+    let pairing_id = {
+        let inner = state.read_inner();
+        inner
+            .authorize_local_media_packet(
+                &first.session_id,
+                first.media_epoch,
+                &client_instance_id(&headers),
+            )
+            .map_err(AppError::forbidden)?;
+        inner
+            .media_control_pairing(&first.session_id)
+            .unwrap_or_else(|| inner.settings.peer.pairing_id.clone())
+    };
     debug!(
         count = input.packets.len(),
         "client Iroh media packet batch send requested"
     );
-    send_payload_to_peer(&state, applets::iroh_media::packet_batch_payload(input))
-        .await
-        .map(Json)
+    send_media_payload_to_pairing(
+        &state,
+        applets::iroh_media::packet_batch_payload(input),
+        &pairing_id,
+    )
+    .await
+    .map(Json)
 }
 
 const CLIENT_INSTANCE_HEADER: &str = "x-secure-comms-client-instance";

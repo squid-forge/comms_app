@@ -75,6 +75,50 @@
   gap: 7px;
 }
 
+/* Descriptive action labels keep compact sizing on pointer devices. */
+.conversation-notification__actions button {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .conversation-notification__actions button {
+    min-height: 44px;
+  }
+}
+
+/* On phones every in-app notification uses the top-banner presentation and
+   pushes its action buttons onto their own row below the copy. */
+@media (pointer: coarse) and (max-width: 1100px) {
+  .conversation-notifications {
+    gap: 5px;
+    padding: 8px 8px 0;
+  }
+
+  .conversation-notification {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 9px 10px 10px;
+    border-radius: 12px;
+  }
+
+  .conversation-notification__copy span {
+    margin-top: 2px;
+    font-size: 0.68rem;
+  }
+
+  .conversation-notification__actions {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-top: 3px;
+  }
+
+  .conversation-notification__actions button {
+    flex: 1 1 0;
+  }
+}
+
 @media (max-width: 620px) {
   .conversation-notification {
     grid-template-columns: auto minmax(0, 1fr);
@@ -83,6 +127,7 @@
   .conversation-notification__actions {
     grid-column: 1 / -1;
     justify-content: stretch;
+    margin-top: 3px;
   }
 
   .conversation-notification__actions button {

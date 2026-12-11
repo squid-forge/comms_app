@@ -218,7 +218,10 @@ describe("MediaViewer", () => {
     });
     const panel = handle.parentElement as HTMLElement;
     panel.getBoundingClientRect = () =>
-      ({ width: 800, height: 600 }) as DOMRect;
+      ({
+        width: Number.parseFloat(panel.style.width) || 800,
+        height: Number.parseFloat(panel.style.height) || 600,
+      }) as DOMRect;
 
     await fireEvent.keyDown(handle, { key: "ArrowRight" });
     expect(panel.style.width).toBe("824px");

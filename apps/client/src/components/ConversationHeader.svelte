@@ -3,10 +3,14 @@
     emptyInfrastructureMetrics,
     type InfrastructureMetricsView,
   } from "../lib/infrastructureMetrics";
+  import {
+    CONNECTION_INDICATOR_KEY,
+    persistConnectionIndicatorHidden,
+    readConnectionIndicatorHidden,
+  } from "../lib/uiLayout";
   import ConnectionIndicator from "./ConnectionIndicator.svelte";
-  import type { Notice } from "../lib/types";
+  import { avatarHue } from "../lib/contacts";
   import Icon from "./Icon.svelte";
-  import appIcon from "../../src-tauri/icons/64x64.png";
 
   export let infrastructureMetrics: InfrastructureMetricsView =
     emptyInfrastructureMetrics();
@@ -15,7 +19,6 @@
   export let peerVerified = false;
   export let peerStatus = "";
   export let peerActionsReady = false;
-  export let notice: Notice = null;
   export let contactsOpen = false;
   export let settingsOpen = false;
   export let conversationBusy = false;
@@ -23,18 +26,51 @@
   export let hasMessages = false;
   export let callLive = false;
   export let callBusy = false;
-  export let ondismissnotice: () => void = () => {};
   export let ontogglecontacts: () => void = () => {};
   export let ontogglesettings: () => void = () => {};
   export let onsaveconversation: () => void | Promise<unknown> = () => {};
   export let onstartcall: () => void | Promise<unknown> = () => {};
+  export let onpeerdetails: (() => void) | null = null;
+
+  // The connection-speed readout suits some workflows and not others, so it
+  // stays hideable and remembers the choice on this device.
+  let connectionIndicatorHidden = readConnectionIndicatorHidden(
+    typeof localStorage === "undefined"
+      ? null
+      : localStorage.getItem(CONNECTION_INDICATOR_KEY),
+  );
+
+  function setConnectionIndicatorHidden(hidden: boolean) {
+    connectionIndicatorHidden = hidden;
+    if (typeof localStorage !== "undefined")
+      persistConnectionIndicatorHidden(hidden, localStorage);
+  }
 
   $: peerInitial = [...peerLabel.trim()][0]?.toLocaleUpperCase() || "?";
+  $: inviteLabel = callBusy ? "Sending request…" : "Invite to present";
 </script>
 
 <header class="conversation-head">
   <div class="titlebar-identity">
-    <span class="peer-avatar" aria-hidden="true">{peerInitial}</span>
+    {#if onpeerdetails}
+      <button
+        class="peer-avatar peer-details"
+        style:--avatar-hue={avatarHue(peerLabel)}
+        aria-label={`View status and details for ${peerLabel}`}
+        title={`View status and details for ${peerLabel}`}
+        onclick={onpeerdetails}
+      >
+        {peerInitial}
+      </button>
+    {:else}
+      <span
+        class="peer-avatar"
+        style:--avatar-hue={avatarHue(peerLabel)}
+        aria-hidden="true"
+      >
+        {peerInitial}
+      </span>
+    {/if}
     <div class="conversation-title">
       <h1><bdi>{peerLabel}</bdi></h1>
       <p class="muted">
@@ -50,10 +86,17 @@
           <span
             class:verified={peerVerified}
             class="trust-pill"
-            title={peerVerified ? "Identity verified" : "Identity not verified"}
+            role="img"
+            aria-label={peerVerified
+              ? "Verified contact"
+              : "Unverified contact"}
+            title={peerVerified ? "Verified contact" : "Unverified contact"}
           >
-            <Icon name="shield" size={12} /><span class="trust-copy">
-              {peerVerified ? "Verified" : "Verify contact"}
+            <Icon
+              name={peerVerified ? "shield" : "shield-alert"}
+              size={12}
+            /><span class="trust-copy" aria-hidden="true">
+              {peerVerified ? "Verified" : "Unverified"}
             </span>
           </span>
         {/if}
@@ -61,27 +104,25 @@
     </div>
   </div>
 
-  {#if notice}
-    <output
-      class={`notice titlebar-notice ${notice.level}`}
-      role={notice.level === "error" ? "alert" : "status"}
+  {#if connectionIndicatorHidden}
+    <button
+      class="connection-show"
+      aria-label="Show connection speed"
+      title="Show connection speed"
+      onclick={() => setConnectionIndicatorHidden(false)}
     >
-      <span>{notice.message}</span><button
-        class="notice-dismiss"
-        aria-label="Dismiss notification"
-        title="Dismiss"
-        onclick={ondismissnotice}
-      >
-        <Icon name="close" size={14} />
-      </button>
-    </output>
+      <Icon name="activity" size={15} />
+    </button>
+  {:else}
+    <ConnectionIndicator
+      metrics={infrastructureMetrics}
+      onhide={() => setConnectionIndicatorHidden(true)}
+    />
   {/if}
-
-  <ConnectionIndicator metrics={infrastructureMetrics} />
 
   <div class="conversation-actions">
     <button
-      class="toolbar-button icon-label"
+      class="toolbar-button icon-button"
       disabled={!peerActionsReady ||
         conversationBusy ||
         !storageConfigured ||
@@ -92,22 +133,18 @@
         : "Save history with encryption"}
       onclick={onsaveconversation}
     >
-      <Icon name="save" /><span class="control-label">Save history</span>
+      <Icon name="save" />
     </button>
     {#if !callLive}
       <button
         class="call-button presentation-launch icon-label"
         disabled={!peerActionsReady || callBusy}
-        aria-label={callBusy
-          ? "Sending presentation request"
-          : "Send presentation request"}
-        title={callBusy
-          ? "Sending presentation request"
-          : "Invite your contact to a presentation"}
+        aria-label={inviteLabel}
+        title={inviteLabel}
         onclick={onstartcall}
       >
         <Icon name="monitor" /><span class="control-label">
-          {callBusy ? "Inviting…" : "Invite to present"}
+          {inviteLabel}
         </span>
       </button>
     {/if}
@@ -137,8 +174,5 @@
         <Icon name="settings" /><span class="control-label">Settings</span>
       </button>
     </nav>
-    <span class="titlebar-app-mark">
-      <img src={appIcon} alt="Secure Comms" width="36" height="36" />
-    </span>
   </div>
 </header>

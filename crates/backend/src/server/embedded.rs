@@ -351,6 +351,24 @@ pub enum EmbeddedProfile {
     Legacy,
 }
 
+/// Check a saved session's passphrase before the backend starts, so the
+/// startup screen can show a precise error instead of a failed start. Returns
+/// `None` when the saved session unlocks with the given passphrase (or none).
+pub fn saved_session_unlock_error(
+    base_dir: &std::path::Path,
+    passphrase: Option<&str>,
+) -> Option<String> {
+    let directory = base_dir.join("exports");
+    match crate::domain::state_store::checkpoint::load_blocking(&directory) {
+        Ok(Some(checkpoint)) => checkpoint
+            .unlocked(passphrase)
+            .err()
+            .map(|error| error.to_string()),
+        Ok(None) => Some("the saved session could not be opened".to_string()),
+        Err(_) => Some("the saved session could not be opened".to_string()),
+    }
+}
+
 impl EmbeddedProfile {
     pub fn is_available(self, base_dir: &std::path::Path) -> bool {
         match self {
@@ -374,6 +392,7 @@ pub fn spawn_embedded_backend(
     public_dir: PathBuf,
     public_asset_hashes: HashMap<String, [u8; 32]>,
     profile: EmbeddedProfile,
+    restore_passphrase: Option<crate::support::passphrase::Passphrase>,
 ) -> Result<EmbeddedBackend> {
     anyhow::ensure!(
         profile.is_available(&base_dir),
@@ -384,6 +403,7 @@ pub fn spawn_embedded_backend(
         public_dir,
         public_asset_hashes,
         profile,
+        restore_passphrase,
     ))
 }
 
@@ -392,6 +412,7 @@ fn embedded_options(
     public_dir: PathBuf,
     public_asset_hashes: HashMap<String, [u8; 32]>,
     profile: EmbeddedProfile,
+    restore_passphrase: Option<crate::support::passphrase::Passphrase>,
 ) -> CliOptions {
     let legacy = profile == EmbeddedProfile::Legacy;
     CliOptions {
@@ -404,6 +425,7 @@ fn embedded_options(
         temporary_file_root: (!legacy).then(|| base_dir.clone()),
         history_export_dir: (!legacy).then(|| base_dir.join("exports")),
         restore_checkpoint: profile == EmbeddedProfile::SavedSession,
+        restore_passphrase: restore_passphrase.filter(|value| !value.is_empty()),
         storage: StorageSettings::default(),
         diagnostics_dir: None,
         instance_label: "tauri-embedded".to_string(),
@@ -488,6 +510,7 @@ mod tests {
                 public_dir.clone(),
                 HashMap::new(),
                 profile,
+                None,
             )
         };
         let legacy = options(EmbeddedProfile::Legacy);

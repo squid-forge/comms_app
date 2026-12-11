@@ -134,6 +134,7 @@ function restoredSession() {
 export function createPipeline(
   patches: Partial<MediaView>[],
   platformInfo: PlatformInfo = platform,
+  extraOptions: Partial<ConstructorParameters<typeof MediaPipeline>[0]> = {},
 ) {
   const remoteVideo = document.createElement("video");
   const localPreview = document.createElement("video");
@@ -157,6 +158,7 @@ export function createPipeline(
       getPlatform: () => platformInfo,
       getProtocol: () => undefined,
       onState: (patch) => patches.push(patch),
+      ...extraOptions,
     }),
     remoteVideo,
     remoteFrame,

@@ -44,7 +44,10 @@ mod ingress;
 mod init;
 #[path = "state_sessions.rs"]
 mod sessions;
+#[path = "temporary_cache.rs"]
+mod temporary_cache;
 use ingress::PeerIngressLimiter;
+use temporary_cache::TemporaryCache;
 #[path = "state_files.rs"]
 mod files;
 pub(crate) use files::*;
@@ -54,6 +57,7 @@ pub(crate) use local_auth::WsConnectionLease;
 use local_auth::{BootstrapGrantStore, WsTicketStore, valid_bootstrap_runtime};
 #[path = "state_media.rs"]
 mod media;
+pub(crate) use media::MAX_QUEUED_MEDIA_INVITES;
 #[path = "state_replay.rs"]
 mod replay;
 #[path = "state_types.rs"]
@@ -104,8 +108,11 @@ pub(crate) struct AppState {
     pub(crate) file_dir: Option<Arc<PathBuf>>,
     pub(crate) history_export_dir: Option<Arc<PathBuf>>,
     pub(crate) checkpoint_lock: Arc<AsyncMutex<()>>,
+    /// Reuse the authenticated archive while it remains the current file.
+    pub(crate) checkpoint_cache:
+        Arc<StdMutex<Option<Arc<super::state_store::checkpoint::LoadedCheckpoint>>>>,
     pub(crate) work_budget: super::work_budget::WorkBudget,
-    _temporary_files: Option<Arc<tempfile::TempDir>>,
+    _temporary_files: Option<Arc<TemporaryCache>>,
     pub(crate) capsule: CapsuleTransport,
     bootstrap_grants: Arc<StdMutex<BootstrapGrantStore>>,
     ws_tickets: Arc<StdMutex<WsTicketStore>>,
@@ -113,6 +120,8 @@ pub(crate) struct AppState {
     pub(crate) inbound_file_lock: Arc<AsyncMutex<ReceiveCacheUsage>>,
     pub(crate) file_receive_consents: Arc<crate::transport::file_consent::FileReceiveConsents>,
     pub(crate) memory_receives: Arc<StdMutex<applets::file_transfer::MemoryReceives>>,
+    pub(crate) contact_status: Arc<crate::web::status::StatusSlot>,
+    pub(crate) pq_exchanges: Arc<StdMutex<crate::transport::pq_upgrade::PqExchanges>>,
     pub(crate) outbound_file_lock: Arc<AsyncMutex<()>>,
     pub(crate) persistent_mutation_lock: Arc<AsyncMutex<()>>,
     pub(crate) media_control_lock: Arc<AsyncMutex<()>>,
@@ -185,10 +194,16 @@ impl AppState {
                 .history_export_dir
                 .as_deref()
                 .context("checkpoint directory is not configured")?;
+            let loaded = crate::domain::state_store::checkpoint::load(directory)
+                .await?
+                .context("no saved session was found")?;
             Some(
-                crate::domain::state_store::checkpoint::load(directory)
-                    .await?
-                    .context("no saved session was found")?,
+                loaded.unlocked(
+                    options
+                        .restore_passphrase
+                        .as_ref()
+                        .map(|passphrase| passphrase.as_str()),
+                )?,
             )
         } else {
             None
@@ -197,10 +212,7 @@ impl AppState {
             .temporary_file_root
             .as_ref()
             .map(|root| {
-                tempfile::Builder::new()
-                    .prefix("secure-comms-session-")
-                    .tempdir_in(root)
-                    .context("failed to create temporary session cache")
+                TemporaryCache::create(root).context("failed to create temporary session cache")
             })
             .transpose()?;
 
@@ -232,9 +244,12 @@ impl AppState {
             Some(state) => InnerState::from_persisted(state)?,
             None => InnerState::new(options.storage.clone()),
         };
-        if let Some(checkpoint) = checkpoint {
-            checkpoint.restore_identity(&mut inner)?;
-        }
+        let restored_checkpoint = if let Some(checkpoint) = checkpoint {
+            checkpoint.checkpoint.restore_identity(&mut inner)?;
+            Some(Arc::new(checkpoint))
+        } else {
+            None
+        };
         for spool in applets::file_transfer::list_outbound_spools(
             options.file_dir.as_deref(),
             &inner.receive_cache_context(),
@@ -253,6 +268,7 @@ impl AppState {
             media_events,
             session_ending: watch::Sender::new(SessionLifecycle::Running),
             checkpoint_lock: Arc::new(AsyncMutex::new(())),
+            checkpoint_cache: Arc::new(StdMutex::new(restored_checkpoint)),
             work_budget: Default::default(),
             public_dir: Arc::new(options.public_dir),
             public_assets,
@@ -272,6 +288,8 @@ impl AppState {
             inbound_file_lock: Arc::new(AsyncMutex::new(receive_cache_usage)),
             file_receive_consents: Arc::default(),
             memory_receives: Arc::default(),
+            contact_status: Arc::default(),
+            pq_exchanges: Arc::default(),
             outbound_file_lock: Arc::new(AsyncMutex::new(())),
             persistent_mutation_lock: Arc::new(AsyncMutex::new(())),
             media_control_lock: Arc::new(AsyncMutex::new(())),
@@ -517,6 +535,7 @@ pub(crate) struct InnerState {
     pub(crate) ephemeral_storage_key: Zeroizing<[u8; 32]>,
     pub(crate) receive_cache_generation: String,
     pub(crate) settings: Settings,
+    pub(crate) groups: Vec<super::groups::Group>,
     pub(crate) pairing: Option<PairingMaterial>,
     /// Every retained relationship remains admissible while `pairing` is the
     /// conversation currently selected by the local UI.
@@ -532,6 +551,9 @@ pub(crate) struct InnerState {
     pub(crate) history_trimmed: HashSet<String>,
     pub(crate) outbound_file_transfers: HashMap<String, OutboundFileTransfer>,
     pub(crate) active_media_session: Option<ActiveMediaSession>,
+    /// Presentation requests that are still ringing behind the active slot so
+    /// several contacts can call at once and each keeps its own session id.
+    pub(crate) incoming_media_invites: Vec<ActiveMediaSession>,
     session_hash_key: Zeroizing<[u8; 32]>,
     pub(crate) auth_epoch: u64,
 }
@@ -557,7 +579,7 @@ impl InnerState {
         self.history_trimmed.remove(pairing_id);
         self.outbound_file_transfers
             .retain(|_, transfer| transfer.pairing_id != pairing_id);
-        self.active_media_session = None;
+        self.clear_media_for_pairing(pairing_id);
         self.seen_file_envelope_transfers.clear();
         self.rotate_receive_cache_scope();
         true

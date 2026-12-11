@@ -282,6 +282,7 @@ Other commands:
   ./run.sh android           Build, install, and open on a connected Android device
   ./run.sh android-apk       Build an Android APK without installing it
   ./run.sh doctor            Check desktop requirements if the app will not start
+  ./run.sh restore           Restore a saved session
   ./run.sh two               Open two separate local profiles for testing
   ./run.sh help --advanced   Show setup, maintenance, and developer commands
 
@@ -445,6 +446,14 @@ case "$cmd" in
 
   __desktop)
     run_native_desktop_project 1 "$@"
+    ;;
+
+  restore)
+    if [[ $# -ne 0 ]]; then
+      echo "restore does not accept additional arguments." >&2
+      exit 2
+    fi
+    run_native_desktop_project 1 --restore-session
     ;;
 
   two)

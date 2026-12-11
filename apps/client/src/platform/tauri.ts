@@ -62,10 +62,16 @@ export async function tauriIssueBootstrap() {
   return invoke<string>("issue_bootstrap");
 }
 
-export async function tauriStartSession(mode: AndroidSessionChoice) {
+export async function tauriStartSession(
+  mode: AndroidSessionChoice,
+  passphrase?: string,
+) {
   const command = tauriInvoke();
   if (!command) throw new Error("The Android session control is unavailable.");
-  await command<void>("start_session", { mode });
+  await command<void>("start_session", {
+    mode,
+    passphrase: passphrase || undefined,
+  });
 }
 
 export async function bindAndroidBackendOrigin(backendClientUrl: string) {

@@ -10,7 +10,7 @@ use std::collections::{HashMap, VecDeque};
 use zeroize::Zeroizing;
 
 use super::{InnerState, PERSISTED_STATE_SCHEMA, PeerMessageEntry, SessionRecord};
-use crate::domain::config::{ContactSettings, PeerSettings, StorageSettings};
+use crate::domain::config::{ContactSettings, HybridConfirm, PeerSettings, StorageSettings};
 use crate::domain::storage::is_conversation_message;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,6 +35,8 @@ pub(super) struct PersistedAppState {
     relationships: Vec<PersistedPeerSettings>,
     #[serde(default)]
     pub(super) contacts: Vec<ContactSettings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) groups: Vec<crate::domain::groups::Group>,
     #[serde(default)]
     pub(super) peer_messages: HashMap<String, Vec<PeerMessageEntry>>,
     // Sessions, their hash key, and the auth epoch are persisted so a host-scoped
@@ -108,6 +110,7 @@ impl PersistedAppState {
                 })
                 .collect(),
             contacts: inner.settings.contacts.clone(),
+            groups: inner.groups.clone(),
             peer_messages,
             sessions: inner.sessions.clone(),
             session_hash_key: URL_SAFE_NO_PAD.encode(inner.session_hash_key.as_ref()),
@@ -211,6 +214,14 @@ struct PersistedPeerSettings {
     verified: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     peer_capabilities: Option<Vec<String>>,
+    #[serde(default)]
+    pairing_hybrid_secret: String,
+    #[serde(default)]
+    pairing_hybrid_pairing_id: String,
+    #[serde(default)]
+    pairing_hybrid_ready: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pairing_hybrid_confirm: Option<HybridConfirm>,
 }
 
 impl From<&PeerSettings> for PersistedPeerSettings {
@@ -224,6 +235,10 @@ impl From<&PeerSettings> for PersistedPeerSettings {
             local_invite_key: peer.local_invite_key.clone(),
             verified: peer.verified,
             peer_capabilities: peer.peer_capabilities.clone(),
+            pairing_hybrid_secret: peer.pairing_hybrid_secret.clone(),
+            pairing_hybrid_pairing_id: peer.pairing_hybrid_pairing_id.clone(),
+            pairing_hybrid_ready: peer.pairing_hybrid_ready,
+            pairing_hybrid_confirm: peer.pairing_hybrid_confirm.clone(),
         }
     }
 }
@@ -241,6 +256,10 @@ impl PersistedPeerSettings {
             pairing_id: String::new(),
             verified: self.verified,
             peer_capabilities: self.peer_capabilities,
+            pairing_hybrid_secret: self.pairing_hybrid_secret,
+            pairing_hybrid_pairing_id: self.pairing_hybrid_pairing_id,
+            pairing_hybrid_ready: self.pairing_hybrid_ready,
+            pairing_hybrid_confirm: self.pairing_hybrid_confirm,
         }
     }
 }

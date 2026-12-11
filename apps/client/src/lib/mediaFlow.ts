@@ -36,6 +36,9 @@ interface CallMediaSummaryState extends ShareSourceState {
   remoteMicEnabled?: boolean;
   remoteSystemAudioEnabled?: boolean;
   remoteQuality?: string;
+  remoteConnection?: string;
+  pathLabel?: string;
+  pathQuality?: "good" | "fair" | "poor" | "unknown";
 }
 
 export function shareSourcesChanged(
@@ -72,12 +75,13 @@ export function callMediaSummary(state: CallMediaSummaryState): string {
     microphone: state.remoteMicEnabled,
     systemAudio: state.remoteSystemAudioEnabled,
   });
+  const remoteRoute = remoteRouteSuffix(state.remoteConnection);
   if (remoteSources !== "media") {
     summaries.push(
-      `Receiving ${remoteSources}${qualitySuffix(state.remoteQuality)}`,
+      `Receiving ${remoteSources}${qualitySuffix(state.remoteQuality)}${remoteRoute}`,
     );
   } else if (state.remoteReady) {
-    summaries.push("Receiving live stream");
+    summaries.push(`Receiving live stream${remoteRoute}`);
   }
   if (summaries.length) return summaries.join(" · ");
   if (state.callState === "streaming") return "Live media is connecting";
@@ -107,6 +111,80 @@ function sourceSummary({
 function qualitySuffix(quality?: string): string {
   if (!quality) return "";
   return ` at ${quality[0]?.toUpperCase()}${quality.slice(1)}`;
+}
+
+/** Note when the peer's share reaches us over a relayed route. */
+function remoteRouteSuffix(connection?: string): string {
+  if (connection === "relay") return " over a relayed route";
+  if (connection === "direct") return " over a direct route";
+  return "";
+}
+
+interface StageStatusBadges {
+  live: string;
+  sources: string[];
+  quality: string;
+  path: string;
+}
+
+/**
+ * Compact status chips for the presentation stage overlay. They describe the
+ * feed that currently owns the stage: by default the incoming share whenever
+ * it is live (its sources take precedence over the local share thumbnail),
+ * or the viewer's own share when they have swapped the stage feed.
+ */
+export function stageStatusBadges(
+  state: CallMediaSummaryState,
+  featured: "remote" | "local" = "remote",
+): StageStatusBadges {
+  // An explicit "remote" still falls back to the local chips when no incoming
+  // share is live, so the stage never describes a feed that is not there.
+  const receiving = featured !== "local" && Boolean(state.remoteReady);
+  return {
+    live: receiving ? "Live" : state.localStream ? "Sharing" : "",
+    sources: sourceBadges({
+      screen: receiving ? state.remoteScreenEnabled : state.screenEnabled,
+      camera: receiving ? state.remoteCameraEnabled : state.cameraEnabled,
+      microphone: receiving ? state.remoteMicEnabled : state.micEnabled,
+      systemAudio: receiving
+        ? state.remoteSystemAudioEnabled
+        : state.systemAudioEnabled,
+    }),
+    quality: qualityBadge(receiving ? state.remoteQuality : state.quality),
+    path: receiving ? "" : pathBadge(state),
+  };
+}
+
+function pathBadge(state: CallMediaSummaryState): string {
+  if (!state.pathLabel) return "";
+  if (state.pathQuality === "poor") return `${state.pathLabel} · weak`;
+  return state.pathLabel;
+}
+
+function sourceBadges({
+  screen,
+  camera,
+  microphone,
+  systemAudio,
+}: {
+  screen: boolean | undefined;
+  camera: boolean | undefined;
+  microphone: boolean | undefined;
+  systemAudio: boolean | undefined;
+}): string[] {
+  return [
+    screen ? "Screen" : "",
+    camera ? "Camera" : "",
+    microphone ? "Mic" : "",
+    systemAudio ? "System audio" : "",
+  ].filter(Boolean);
+}
+
+function qualityBadge(quality?: string): string {
+  if (quality === "high") return "High · 720p";
+  if (quality === "balanced") return "Balanced · 480p";
+  if (quality === "low") return "Low · 480p";
+  return "";
 }
 
 /** Detach MSE resources promptly when a remote stream or epoch is reset. */
@@ -173,14 +251,6 @@ export function livePlaybackAdjustment({
     playbackRate:
       behind > LIVE_EDGE_CATCH_UP_SECONDS ? LIVE_EDGE_CATCH_UP_RATE : 1,
   };
-}
-
-export function mediaQueueExceeded(queueLength: number, maxPending: number) {
-  return queueLength > Math.max(1, maxPending);
-}
-
-export function takeOldestMediaItem<T>(queue: T[]) {
-  return queue.shift();
 }
 
 export function keepNewestMediaItems<T>(queue: T[], maxItems: number) {

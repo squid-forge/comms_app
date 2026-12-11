@@ -164,6 +164,19 @@ export class MessagesController {
       await this.host.run(async () => {
         if (this.host.historyWindow?.canSaveCheckpoint) {
           const status = await api.checkpointStatus();
+          if (this.host.stopped || this.host.pairingId !== pairingId) return;
+          if (
+            status.replacementPassphraseProtected ||
+            status.checkpoint?.passphraseProtected
+          ) {
+            this.host.tell(
+              "Use Settings → Saved session to replace a passphrase-protected checkpoint.",
+              "info",
+              undefined,
+              "major",
+            );
+            return;
+          }
           if (
             status.replacementRevision &&
             !(await this.host.askConfirmation(
@@ -193,7 +206,6 @@ export class MessagesController {
     const pairingId = this.host.pairingId;
     const scopeChanged = () =>
       this.host.stopped || this.host.pairingId !== pairingId;
-    this.host.notice = null;
     if (body && !file) {
       const clientMessageId = `client-message-${crypto.randomUUID()}`;
       const pending = messageDelivery.createPendingChatMessage(

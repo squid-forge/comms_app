@@ -277,6 +277,19 @@ export class StateSyncController {
       void this.resyncClientState();
     }
     const eventPairingId = "pairingId" in data ? data.pairingId : "";
+    if (data.type === "peer_message") {
+      const payload = data.message?.payload;
+      if (
+        payload?.kind === "iroh_media_control" ||
+        payload?.kind === "iroh_media_packet" ||
+        payload?.kind === "iroh_media_packet_batch"
+      ) {
+        this.host.mediaActions
+          .ensureMedia()
+          ?.handlePayload(payload, eventPairingId || undefined);
+        return;
+      }
+    }
     if (
       eventPairingId &&
       eventPairingId !== (this.host.context?.settings.peer.pairingId || "")
@@ -307,8 +320,10 @@ export class StateSyncController {
       void this.host.clearPairingScopedClientState().then(() => {
         if (notifyPeerClear)
           this.host.tell(
-            "Your contact cleared this chat; pairing retained",
+            "Your contact cleared this chat. The pairing is still active.",
             "info",
+            undefined,
+            "major",
           );
       });
     }
@@ -345,11 +360,7 @@ export class StateSyncController {
         typeof data.message.payload?.kind === "string"
           ? data.message.payload.kind
           : "";
-      if (kind.startsWith("iroh_media_")) {
-        this.host.mediaActions
-          .ensureMedia()
-          ?.handlePayload(data.message.payload);
-      } else if (kind === "file_chunk" || kind === "file_chunk_batch") {
+      if (kind === "file_chunk" || kind === "file_chunk_batch") {
         // Refresh disk state so skipped/coalesced events cannot leave stale progress.
         void this.host.transferActions
           .refreshFiles()
@@ -554,7 +565,7 @@ export class StateSyncController {
     this.host.metricsCleanup();
     this.host.infrastructureMetrics.stop();
     clearTimeout(this.host.fileTimer);
-    clearTimeout(this.host.noticeTimer);
+    this.host.clearNotices();
     window.removeEventListener("pageshow", this.resyncVisibleState);
     document.removeEventListener("visibilitychange", this.resyncVisibleState);
     document.removeEventListener(

@@ -212,6 +212,17 @@ pub(crate) async fn client_peer_verification(
         }
     }
     state.broadcast(event);
+    if input.verified {
+        // Kick the post-quantum key upgrade now that peer data may flow. It is
+        // idempotent and retrying, so a failure here never blocks verification.
+        let upgrade_state = state.clone();
+        let pairing_id = state.read_inner().settings.peer.pairing_id.clone();
+        if !pairing_id.is_empty() {
+            tokio::spawn(async move {
+                crate::transport::pq_upgrade::run_upgrade(&upgrade_state, &pairing_id).await;
+            });
+        }
+    }
     Ok(Json(bootstrap_response(&state, settings, &cache)))
 }
 

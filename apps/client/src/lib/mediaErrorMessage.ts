@@ -55,7 +55,7 @@ export function mediaErrorMessage(value: string, os = ""): string {
   if (normalized.includes("congested")) {
     return "The connection is busy. Restarting sharing…";
   }
-  return "The presentation could not continue. Try again or check Software events in Settings.";
+  return "The presentation could not continue. Try again or check Diagnostics in Settings.";
 }
 
 function screenCapturePermissionMessage(os: string): string {

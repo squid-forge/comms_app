@@ -219,14 +219,20 @@
       {/if}
       <p><bdi>{message.payload.body}</bdi></p>
     </div>
-    <footer class="message-actions" role="group" aria-label="Message actions">
+    <footer
+      class="message-actions compact-actions"
+      role="group"
+      aria-label="Message actions"
+    >
       {#if onreply}
         <button
           class="message-action icon-label"
+          aria-label="Reply"
+          title="Reply"
           disabled={!canPeerActions || messageDeliveryPending}
           onclick={beginReply}
         >
-          <Icon name="reply" />Reply
+          <Icon name="reply" size={16} />
         </button>
       {/if}
       <MessageOptionsMenu bind:this={optionsMenu} label="Message options">
@@ -391,7 +397,7 @@
           {@const size = pendingConsentOffer.commitment.size}
           <span>{size.toLocaleString()} {size === 1 ? "byte" : "bytes"}</span>
           {#if canChooseDestination}
-            <small>A saved file can be opened outside Secure Comms.</small>
+            <small>A saved file can be opened in other apps.</small>
           {/if}
           {#if !canOpenInSession}
             <small>Opening in memory is available for files up to 8 MiB.</small>
@@ -475,24 +481,26 @@
       {#if message && onreply}
         <button
           class="message-action icon-label"
+          aria-label="Reply"
+          title="Reply"
           disabled={!canPeerActions}
           onclick={beginReply}
         >
-          <Icon name="reply" />Reply
+          <Icon name="reply" size={16} />
         </button>
       {/if}
       {#if transfer.complete && transfer.downloadUrl && !transfer.outgoing && !transfer.removed}
         <button
           class="message-action icon-label"
+          aria-label="Save file…"
+          title="Save file…"
           disabled={Boolean(busyAction)}
           onclick={() => {
             optionsMenu?.close();
             return act("save", () => onsave(transfer));
           }}
         >
-          <Icon name="download" />{busyAction === "save"
-            ? "Saving…"
-            : "Save file…"}
+          <Icon name="download" />{busyAction === "save" ? "Saving…" : "Save"}
         </button>
       {/if}
       <MessageOptionsMenu bind:this={optionsMenu} label="File options">

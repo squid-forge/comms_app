@@ -11,6 +11,7 @@ pub(crate) async fn open_browser(url: &str, executable: Option<&Path>) -> Result
 
     if let Some(executable) = executable {
         let status = Command::new(executable)
+            .env_remove("COMMS_APP_RESTORE_PASSPHRASE")
             .arg(url)
             .status()
             .await
@@ -24,6 +25,7 @@ pub(crate) async fn open_browser(url: &str, executable: Option<&Path>) -> Result
 
     for (program, arguments) in browser_commands(url) {
         match Command::new(system_launcher(program)?)
+            .env_remove("COMMS_APP_RESTORE_PASSPHRASE")
             .args(&arguments)
             .status()
             .await

@@ -8,6 +8,8 @@ pub(crate) mod chat;
 pub(crate) mod crypto;
 pub(crate) mod file_transfer;
 pub(crate) mod iroh_media;
+pub(crate) mod pq;
+pub(crate) mod qr;
 
 #[cfg(test)]
 mod contract_tests;

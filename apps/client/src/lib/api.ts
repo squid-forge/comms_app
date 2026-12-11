@@ -501,6 +501,12 @@ export interface SessionRotationResponse {
   rotateAfterSeconds: number;
 }
 
+export interface GroupSummary {
+  groupId: string;
+  name: string;
+  channels: string[];
+}
+
 interface ConversationClearResponse extends PersistenceAwareResponse {
   cleared: boolean;
   peerCleared?: boolean;
@@ -509,6 +515,21 @@ interface ConversationClearResponse extends PersistenceAwareResponse {
 }
 
 export const api = {
+  groups: () => request<GroupSummary[]>("/api/client/groups"),
+  createGroup: (name: string) =>
+    request<GroupSummary>("/api/client/groups", "POST", { name }),
+  ownStatus: () => request<{ expiresAt: number | null }>("/api/client/status"),
+  publishStatus: (mimeType: string, data: string, audience: string[] | null) =>
+    request<{ expiresAt: number }>("/api/client/status", "POST", {
+      mimeType,
+      data,
+      audience,
+    }),
+  removeStatus: () => request("/api/client/status", "DELETE"),
+  contactStatus: (relationshipId: string) =>
+    request<{
+      status: { mimeType: string; data: string; expiresAt: number } | null;
+    }>(`/api/client/contacts/${encodeURIComponent(relationshipId)}/status`),
   settings: async () =>
     sanitizeContext(await request<Context>("/api/client/settings")),
   messages: async () => {
@@ -524,6 +545,12 @@ export const api = {
       displayName: sanitizeDisplayName(displayName),
     }).then(sanitizeContext),
   handshake: () => request<HandshakeResponse>("/api/client/handshake-link"),
+  qrCode: (data: string) =>
+    request<{ span: number; path: string }>("/api/client/qr-code", "POST", {
+      data,
+    }),
+  qrScan: (frame: { width: number; height: number; pixels: string }) =>
+    request<{ text: string | null }>("/api/client/qr-scan", "POST", frame),
   peer: (link: string) =>
     request<Context>("/api/client/peer-link", "POST", { link }).then(
       sanitizeContext,
@@ -694,7 +721,13 @@ export const api = {
     request<CheckpointStatus>("/api/client/session/checkpoint"),
   saveCheckpoint: (
     history: HistorySelection,
-    options: { pairingId?: string; expectedRevision: string },
+    options: {
+      pairingId?: string;
+      expectedRevision: string;
+      /** Optional passphrase sealing the saved identity and history. */
+      passphrase?: string;
+      allowProtectionRemoval?: boolean;
+    },
   ) =>
     request<CheckpointStatus>("/api/client/session/checkpoint", "POST", {
       history,

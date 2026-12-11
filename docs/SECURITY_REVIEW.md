@@ -11,6 +11,18 @@ case-sensitive identity code over a separate trusted channel before verifying
 the contact. Relays can observe connection metadata such as IP addresses and
 timing.
 
+Compatible verified peers can add an ML-KEM-768 shared secret to the X25519
+pairing secret for app envelopes. Legacy peers and traffic sent before the
+upgrade use the classical envelope key. WebRTC media uses browser encryption.
+
+## Direct presentation
+
+The app stream is the default. Selecting WebRTC allows the other participant to
+learn network addresses from connection setup and direct traffic. The app
+configures no external STUN or TURN servers and falls back to the app stream
+when the direct connection is unavailable. Keep the app stream selected to
+follow the app's relay policy.
+
 ## Temporary sessions
 
 The app starts a temporary session with a fresh identity by default. In
@@ -20,7 +32,9 @@ restores that profile's automatic-save behavior.
 
 Temporary mode covers storage controlled by the app. OS swap, crash dumps,
 browser storage, backups, and exported files have their own retention rules. A
-forced shutdown can leave encrypted cache files. Anyone with access to an
+forced shutdown can leave encrypted cache files. The next launch reclaims
+temporary caches marked with a released process lock. Older unmarked caches and
+caches on filesystems without locking can remain. Anyone with access to an
 unlocked device can see content available to that device.
 
 ## Receiving a file

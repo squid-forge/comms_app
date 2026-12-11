@@ -1,11 +1,32 @@
 # Release status
 
-Secure Comms `0.1.0-alpha` is an experimental build for test identities and
+Secure Comms `0.2.5-alpha` is an experimental build for test identities and
 non-sensitive data. See the
 [security and privacy guide](docs/SECURITY_REVIEW.md) for storage behavior,
 pairing links, and file offers.
 
-## Verified behavior
+## Changes since 0.2.0-alpha
+
+Contact management now has explicit create and cancel actions for local labels.
+The release queues presentation invitations, updates resizing and touch
+controls, adds optional saved-session passphrases, and expands connection
+diagnostics. The Contacts sidebar can create groups with a General channel. Peer
+synchronization, invitations, and group messaging are still open.
+
+## Comparison with 0.1.0-alpha
+
+The
+[0.1.0-alpha source tag](https://github.com/squid-forge/comms_app/tree/v0.1.0-alpha)
+at `740a88e` is the baseline for this comparison.
+
+| Area                | 0.1.0-alpha                          | 0.2.0-alpha                                                                                            |
+| ------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Live presentation   | App media carried over Iroh capsules | Dedicated Iroh media channel with capsule fallback and optional direct WebRTC with app-stream fallback |
+| Conversation UI     | Conversation and presentation panes  | Full-screen conversation view and redesigned presentation controls                                     |
+| Envelope encryption | Classical X25519 pairing             | Hybrid X25519 and ML-KEM-768 upgrade for compatible, verified pairings                                 |
+| Contact setup       | Pairing links                        | Pairing links, QR exchange, and local contact labels                                                   |
+
+## Prior release verification
 
 - Hosted CI passed the Rust backend suite on Windows, Ubuntu, and macOS, along
   with repository and browser checks. The draft tag passed desktop packaging for
@@ -19,6 +40,10 @@ pairing links, and file offers.
   transfer recovery.
 
 ## Open release requirements
+
+- Exercise direct WebRTC, fallback, QR pairing, and mixed-version interop with
+  `0.1.0-alpha` on real browsers and Android devices. Verify the hybrid upgrade
+  across reconnects.
 
 - Commission an independent review of the encryption protocol and local state
   handling.

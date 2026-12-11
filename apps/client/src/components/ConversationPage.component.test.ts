@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../lib/types";
 import ConversationPage from "./ConversationPage.svelte";
 
@@ -44,6 +44,24 @@ function setScrollableMetrics(element: HTMLElement, height: () => number) {
   });
 }
 
+function swipe(
+  target: EventTarget,
+  start: { clientX: number; clientY: number },
+  end: { clientX: number; clientY: number },
+) {
+  const dispatch = (
+    type: string,
+    touches: Array<{ clientX: number; clientY: number }>,
+    changedTouches: Array<{ clientX: number; clientY: number }>,
+  ) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, { touches, changedTouches });
+    target.dispatchEvent(event);
+  };
+  dispatch("touchstart", [start], []);
+  dispatch("touchend", [], [end]);
+}
+
 describe("ConversationPage timeline", () => {
   it("offers contact actions in the body without a disabled message input", async () => {
     const add = vi.fn();
@@ -73,6 +91,11 @@ describe("ConversationPage timeline", () => {
         removeEventListener: vi.fn(),
       })),
     });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, "requestFullscreen");
+    Reflect.deleteProperty(document, "exitFullscreen");
   });
 
   it("keeps reading position in memory while switching contacts", async () => {
@@ -166,8 +189,7 @@ describe("ConversationPage timeline", () => {
     });
 
     expect(
-      view.getByRole("button", { name: "Send presentation request" })
-        .textContent,
+      view.getByRole("button", { name: "Invite to present" }).textContent,
     ).toContain("Invite to present");
   });
 
@@ -181,9 +203,9 @@ describe("ConversationPage timeline", () => {
     expect(
       header?.querySelector('[aria-label="Open contacts"]'),
     ).toBeInstanceOf(HTMLButtonElement);
-    expect(
-      view.getByRole("button", { name: "Save history" }).textContent,
-    ).toContain("Save history");
+    const saveHistory = view.getByRole("button", { name: "Save history" });
+    expect(saveHistory.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(saveHistory.textContent?.trim()).toBe("");
     expect(
       header?.querySelector('[aria-label="Open settings"]'),
     ).toBeInstanceOf(HTMLButtonElement);
@@ -196,7 +218,7 @@ describe("ConversationPage timeline", () => {
     ).toBeTruthy();
 
     await view.rerender({ ...pageProps([]), peerVerified: false });
-    expect(view.getByText("Verify contact")).toBeTruthy();
+    expect(view.getByText("Unverified")).toBeTruthy();
     expect(
       view.container.querySelector(".trust-state-dot")?.classList,
     ).not.toContain("verified");
@@ -229,7 +251,7 @@ describe("ConversationPage timeline", () => {
         callLive: true,
         mediaState: {
           callState: "incoming",
-          incoming: { sessionId: "media-session" },
+          incoming: [{ sessionId: "media-session" }],
         },
       },
     });
@@ -242,6 +264,42 @@ describe("ConversationPage timeline", () => {
 
     expect(view.getByLabelText("Presentation controls").hidden).toBe(false);
     expect(view.getByRole("button", { name: "Start sharing" })).toBeTruthy();
+  });
+
+  it("rings several callers at once and answers each request by id", async () => {
+    const onaccept = vi.fn();
+    const onreject = vi.fn();
+    const view = render(ConversationPage, {
+      props: {
+        ...pageProps([]),
+        callLive: true,
+        onaccept,
+        onreject,
+        mediaState: {
+          callState: "incoming",
+          incoming: [
+            {
+              sessionId: "ring-alice",
+              pairingId: "pair-alice",
+              callerName: "Alice",
+            },
+            { sessionId: "ring-bob", pairingId: "pair-bob", callerName: "Bob" },
+          ],
+        },
+      },
+    });
+
+    expect(view.getByLabelText("Presentation request from Alice")).toBeTruthy();
+    expect(view.getByLabelText("Presentation request from Bob")).toBeTruthy();
+
+    await fireEvent.click(
+      view.getByRole("button", { name: "Accept call from Alice" }),
+    );
+    expect(onaccept).toHaveBeenCalledWith("ring-alice");
+    await fireEvent.click(
+      view.getByRole("button", { name: "Decline call from Bob" }),
+    );
+    expect(onreject).toHaveBeenCalledWith("ring-bob");
   });
 
   it("provides visible controls for closing either sidebar", async () => {
@@ -322,5 +380,220 @@ describe("ConversationPage timeline", () => {
       "Pairing complete · verify Casey",
     );
     expect(view.getByRole("button", { name: "Verify identity" })).toBeTruthy();
+  });
+
+  it("escape closes presentation tools before leaving presentation mode", async () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes("pointer: coarse"),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+    const view = render(ConversationPage, {
+      props: {
+        ...pageProps([]),
+        callLive: true,
+        mediaState: {
+          callState: "streaming",
+          localStream: {} as MediaStream,
+          remoteReady: true,
+          screenEnabled: true,
+          quality: "balanced",
+        },
+      },
+    });
+
+    await fireEvent.click(
+      view.getByRole("button", { name: "Enter full screen" }),
+    );
+    const page = view.container.querySelector(".communications-page");
+    expect(page?.classList.contains("presentation-mode")).toBe(true);
+
+    const toolsToggle = view.getByRole("button", { name: "Sharing controls" });
+    await fireEvent.click(toolsToggle);
+    expect(toolsToggle.getAttribute("aria-expanded")).toBe("true");
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(
+      view
+        .getByRole("button", { name: "Sharing controls" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Sharing controls",
+    );
+    expect(page?.classList.contains("presentation-mode")).toBe(true);
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(page?.classList.contains("presentation-mode")).toBe(false);
+  });
+
+  it("expands chat as a sidebar in the app's own full screen", async () => {
+    // The stage must use the app's own overlay, never the browser's API.
+    const requestFullscreen = vi.fn();
+    const exitFullscreen = vi.fn();
+    Object.defineProperty(Element.prototype, "requestFullscreen", {
+      configurable: true,
+      value: requestFullscreen,
+    });
+    Object.defineProperty(document, "exitFullscreen", {
+      configurable: true,
+      value: exitFullscreen,
+    });
+    const view = render(ConversationPage, {
+      props: {
+        ...pageProps([]),
+        callLive: true,
+        mediaState: {
+          callState: "streaming",
+          localStream: {} as MediaStream,
+          remoteReady: true,
+          screenEnabled: true,
+          quality: "balanced",
+        },
+      },
+    });
+
+    const core = view.container.querySelector(
+      ".conversation-core",
+    ) as HTMLElement;
+
+    await fireEvent.click(
+      view.getByRole("button", { name: "Enter full screen" }),
+    );
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector(".communications-page")
+          ?.classList.contains("presentation-mode"),
+      ).toBe(true),
+    );
+    expect(requestFullscreen).not.toHaveBeenCalled();
+    expect(exitFullscreen).not.toHaveBeenCalled();
+
+    // Chat and its composer stay mounted inside the expanded core as a
+    // collapsible sidebar instead of dropping out of the stage.
+    const chat = view.container.querySelector("#stream-chat") as HTMLElement;
+    expect(core.contains(chat)).toBe(true);
+    expect(chat.hidden).toBe(true);
+    expect(core.classList.contains("presentation-chat-open")).toBe(false);
+
+    await fireEvent.click(view.getByRole("button", { name: "Open messages" }));
+    expect(chat.hidden).toBe(false);
+    expect(core.classList.contains("presentation-chat-open")).toBe(true);
+    expect(view.getByRole("button", { name: "Close messages" })).toBeTruthy();
+    expect(chat.contains(view.getByRole("textbox", { name: "Message" }))).toBe(
+      true,
+    );
+
+    // Escape collapses the sidebar before leaving the app's full screen.
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(chat.hidden).toBe(true);
+    expect(
+      view.container
+        .querySelector(".communications-page")
+        ?.classList.contains("presentation-mode"),
+    ).toBe(true);
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector(".communications-page")
+          ?.classList.contains("presentation-mode"),
+      ).toBe(false),
+    );
+    expect(requestFullscreen).not.toHaveBeenCalled();
+    expect(exitFullscreen).not.toHaveBeenCalled();
+  });
+
+  it("leaves full screen automatically when the stream closes", async () => {
+    const view = render(ConversationPage, {
+      props: {
+        ...pageProps([]),
+        callLive: true,
+        mediaState: {
+          callState: "streaming",
+          localStream: {} as MediaStream,
+          remoteReady: true,
+          screenEnabled: true,
+          quality: "balanced",
+        },
+      },
+    });
+
+    await fireEvent.click(
+      view.getByRole("button", { name: "Enter full screen" }),
+    );
+    const page = view.container.querySelector(".communications-page");
+    await waitFor(() =>
+      expect(page?.classList.contains("presentation-mode")).toBe(true),
+    );
+
+    // The stream closes while the call is still live: the app's full screen
+    // ends by itself instead of trapping the user on an empty stage.
+    await view.rerender({
+      ...pageProps([]),
+      callLive: true,
+      mediaState: { callState: "connected" },
+    });
+    await waitFor(() =>
+      expect(page?.classList.contains("presentation-mode")).toBe(false),
+    );
+  });
+
+  it("opens and closes side panels with touch swipes on drawer viewports", async () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes("max-width: 1100px"),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    });
+    const togglecontacts = vi.fn();
+    const togglesettings = vi.fn();
+    const closepanels = vi.fn();
+    const props = {
+      ...pageProps([]),
+      ontogglecontacts: togglecontacts,
+      ontogglesettings: togglesettings,
+      onclosepanels: closepanels,
+    };
+    const view = render(ConversationPage, { props });
+    const surface = view.container.querySelector(
+      ".communications-page",
+    ) as HTMLElement;
+
+    // A swipe from the left edge opens Contacts.
+    swipe(
+      surface,
+      { clientX: 8, clientY: 300 },
+      { clientX: 220, clientY: 308 },
+    );
+    expect(togglecontacts).toHaveBeenCalledOnce();
+
+    // A swipe from the right edge opens Settings.
+    swipe(
+      surface,
+      { clientX: 382, clientY: 300 },
+      { clientX: 180, clientY: 295 },
+    );
+    expect(togglesettings).toHaveBeenCalledOnce();
+
+    // With a drawer open, swiping it toward its edge closes the panels.
+    await view.rerender({ ...props, contactsOpen: true });
+    swipe(
+      surface,
+      { clientX: 220, clientY: 300 },
+      { clientX: 60, clientY: 304 },
+    );
+    expect(closepanels).toHaveBeenCalledOnce();
   });
 });

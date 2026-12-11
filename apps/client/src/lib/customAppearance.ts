@@ -14,7 +14,7 @@ const panels = {
   sand: "#f9f5e9",
   sunrise: "#faf5f0",
   ocean: "#183039",
-  rose: "#fff5f8",
+  rose: "#fffbf9",
 };
 const controlSurfaces = {
   dark: ["#2b2d2a", "#262925"],
@@ -25,7 +25,7 @@ const controlSurfaces = {
   sand: ["#e8e1d0", "#eee7d6"],
   sunrise: ["#e8dcd1", "#f0e5dc"],
   ocean: ["#24434c", "#1d3942"],
-  rose: ["#efdee4", "#f5e5ec"],
+  rose: ["#f1e4e6", "#fcf6f4"],
 };
 const accents: Record<Accent, [string, string]> = {
   blue: ["#a2c0dc", "#315e81"],
@@ -38,6 +38,17 @@ const accents: Record<Accent, [string, string]> = {
   orange: ["#edbc98", "#96451c"],
   green: ["#b2d59a", "#416b28"],
 };
+
+export function themeBaseColor(
+  theme: ThemeMode,
+  systemPrefersDark: boolean,
+): string {
+  return panels[resolveTheme(theme, systemPrefersDark)];
+}
+
+export function presetAccentColor(accent: Accent, base: string): string {
+  return accents[accent][luminance(base) <= 0.179 ? 0 : 1];
+}
 
 function channels(color: string): number[] {
   return [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16));
@@ -108,7 +119,7 @@ export function customAppearance(
     variables["viewer-stage"] = variables["soft"];
     variables["media-stage"] = variables["soft"];
   }
-  const selected = highlight || accents[accent][dark ? 0 : 1];
+  const selected = highlight || presetAccentColor(accent, panel);
   let readable = selected;
   // Keep accent text readable across the panel, controls, and message surfaces.
   const surfaces = base

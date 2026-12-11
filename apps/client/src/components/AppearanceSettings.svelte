@@ -9,9 +9,11 @@
     type ThemeMode,
     type UiScale,
   } from "../lib/appearance";
+  import { presetAccentColor, themeBaseColor } from "../lib/customAppearance";
   import SettingsGroup from "./SettingsGroup.svelte";
 
   export let themeMode: ThemeMode = DEFAULT_APPEARANCE.theme;
+  export let systemPrefersDark = true;
   export let accent: Accent = DEFAULT_APPEARANCE.accent;
   export let customBase = "";
   export let customAccent = "";
@@ -32,20 +34,33 @@
   $: themeOption =
     THEME_OPTIONS.find((option) => option.value === themeMode) ??
     THEME_OPTIONS[0];
+  $: baseColor = customBase || themeBaseColor(themeMode, systemPrefersDark);
+  $: accentColor = customAccent || presetAccentColor(accent, baseColor);
+
+  function themePreview(theme: ThemeMode): string {
+    if (theme !== "system") return themeBaseColor(theme, false);
+    return `linear-gradient(90deg, ${themeBaseColor("dark", false)} 50%, ${themeBaseColor("light", false)} 50%)`;
+  }
 
   function selectTheme(theme: ThemeMode) {
+    if (themeMode === theme && !customBase) return;
+    if (themeMode === theme && !customBase) return;
     themeMode = theme;
     customBase = "";
     onappearancechange();
   }
 
   function selectAccent(nextAccent: Accent) {
+    if (accent === nextAccent && !customAccent) return;
+    if (accent === nextAccent && !customAccent) return;
     accent = nextAccent;
     customAccent = "";
     onappearancechange();
   }
 
   function selectContrast(contrast: ContrastMode) {
+    if (contrastMode === contrast) return;
+    if (contrastMode === contrast) return;
     contrastMode = contrast;
     onappearancechange();
   }
@@ -53,7 +68,6 @@
   function selectScale(event: Event) {
     const index = Number((event.currentTarget as HTMLInputElement).value);
     uiScale = UI_SCALE_OPTIONS[index]?.value ?? DEFAULT_APPEARANCE.scale;
-    onappearancechange();
   }
 
   function resetAppearance() {
@@ -70,80 +84,15 @@
 </script>
 
 <SettingsGroup
-  eyebrow="Appearance"
-  title="Color and scale"
+  title="Appearance"
   description={`${customBase ? "Custom" : themeOption.label} theme · ${scaleOption.description}`}
   icon="palette"
   tone="appearance"
 >
   <div class="appearance-content">
-    <div class="appearance-heading">
-      <h3>Theme, size, and color</h3>
-      <button
-        type="button"
-        class="ghost reset-appearance"
-        disabled={isDefault}
-        onclick={resetAppearance}
-      >
-        Reset
-      </button>
-    </div>
-    <p class="settings-help">These choices stay on this device.</p>
-
-    <fieldset>
-      <legend>Theme</legend>
-      <div class="theme-options">
-        {#each THEME_OPTIONS as option (option.value)}
-          <button
-            type="button"
-            class="theme-option"
-            class:active={!customBase && themeMode === option.value}
-            aria-pressed={!customBase && themeMode === option.value}
-            onclick={() => selectTheme(option.value)}
-          >
-            <span
-              class={`theme-preview theme-preview-${option.value}`}
-              aria-hidden="true"
-            ></span>
-            <span class="option-copy">
-              <strong>{option.label}</strong>
-              <small>{option.description}</small>
-            </span>
-          </button>
-        {/each}
-      </div>
-    </fieldset>
-
-    <div class="custom-color-row">
-      <label for="custom-base">Base color</label>
-      <input
-        id="custom-base"
-        type="color"
-        value={customBase || "#202220"}
-        oninput={(event) => {
-          customBase = event.currentTarget.value;
-          onappearancechange();
-        }}
-      />
-      <button
-        type="button"
-        class="ghost"
-        disabled={!customBase}
-        onclick={() => {
-          customBase = "";
-          onappearancechange();
-        }}
-      >
-        Use theme
-      </button>
-    </div>
-
     <fieldset>
       <legend>Interface size</legend>
       <div class="scale-control">
-        <label for="interface-scale">
-          {scaleOption.label} · {scaleOption.description}
-        </label>
         <input
           id="interface-scale"
           type="range"
@@ -154,12 +103,16 @@
             (option) => option.value === uiScale,
           )}
           aria-label="Interface size"
-          aria-valuetext={`${scaleOption.label}, ${scaleOption.description}`}
+          aria-valuetext={scaleOption.description}
           oninput={selectScale}
+          onchange={(event) => {
+            selectScale(event);
+            onappearancechange();
+          }}
         />
-        <div class="scale-endpoints" aria-hidden="true">
-          <span>75%</span><span>200%</span>
-        </div>
+        <label for="interface-scale" class="scale-value">
+          {scaleOption.description}
+        </label>
       </div>
     </fieldset>
 
@@ -186,13 +139,70 @@
     </fieldset>
 
     <fieldset>
+      <legend>Theme</legend>
+      <div class="theme-options">
+        {#each THEME_OPTIONS as option (option.value)}
+          <button
+            type="button"
+            class="theme-option"
+            class:active={!customBase && themeMode === option.value}
+            aria-pressed={!customBase && themeMode === option.value}
+            aria-label={option.label}
+            aria-describedby={`appearance-theme-${option.value}`}
+            title={option.description}
+            onclick={() => selectTheme(option.value)}
+          >
+            <span
+              class="theme-preview"
+              style:--theme-preview={themePreview(option.value)}
+              aria-hidden="true"
+            ></span>
+            <span class="option-copy">
+              <strong>{option.label}</strong>
+            </span>
+            <span
+              id={`appearance-theme-${option.value}`}
+              class="visually-hidden"
+            >
+              {option.description}
+            </span>
+          </button>
+        {/each}
+      </div>
+      <div class="custom-color">
+        <label for="custom-base">Base color</label>
+        <input
+          id="custom-base"
+          type="color"
+          value={baseColor}
+          oninput={(event) => (customBase = event.currentTarget.value)}
+          onchange={(event) => {
+            customBase = event.currentTarget.value;
+            onappearancechange();
+          }}
+        />
+        <button
+          type="button"
+          class="ghost"
+          disabled={!customBase}
+          onclick={() => {
+            customBase = "";
+            onappearancechange();
+          }}
+        >
+          Use theme
+        </button>
+      </div>
+    </fieldset>
+
+    <fieldset>
       <legend>Highlight color</legend>
       <div class="accent-options">
         {#each ACCENT_OPTIONS as option (option.value)}
           <button
             type="button"
             class:active={!customAccent && accent === option.value}
-            class={`accent-${option.value}`}
+            style:--swatch={presetAccentColor(option.value, baseColor)}
             aria-label={option.description}
             aria-pressed={!customAccent && accent === option.value}
             onclick={() => selectAccent(option.value)}
@@ -201,65 +211,70 @@
           </button>
         {/each}
       </div>
+      <div class="custom-color">
+        <label for="custom-accent">Accent color</label>
+        <input
+          id="custom-accent"
+          type="color"
+          value={accentColor}
+          oninput={(event) => (customAccent = event.currentTarget.value)}
+          onchange={(event) => {
+            customAccent = event.currentTarget.value;
+            onappearancechange();
+          }}
+        />
+        <button
+          type="button"
+          class="ghost"
+          disabled={!customAccent}
+          onclick={() => {
+            customAccent = "";
+            onappearancechange();
+          }}
+        >
+          Use preset
+        </button>
+      </div>
     </fieldset>
-    <div class="custom-color-row">
-      <label for="custom-accent">Accent color</label>
-      <input
-        id="custom-accent"
-        type="color"
-        value={customAccent || "#315e81"}
-        oninput={(event) => {
-          customAccent = event.currentTarget.value;
-          onappearancechange();
-        }}
-      />
+    <div class="appearance-footer">
       <button
         type="button"
-        class="ghost"
-        disabled={!customAccent}
-        onclick={() => {
-          customAccent = "";
-          onappearancechange();
-        }}
+        class="ghost reset-appearance"
+        disabled={isDefault}
+        onclick={resetAppearance}
       >
-        Use preset
+        Reset appearance
       </button>
     </div>
-    <p class="settings-help">Accent shades adjust for readable text.</p>
   </div>
 </SettingsGroup>
 
 <style>
-  .custom-color-row {
+  .custom-color {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 8px;
-    margin-top: 12px;
-    font-size: 0.72rem;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 0.68rem;
   }
 
-  .custom-color-row input {
-    width: 44px;
-    height: 44px;
-    padding: 4px;
+  .custom-color input {
+    width: 32px;
+    height: 32px;
+    padding: 3px;
     cursor: pointer;
   }
 
-  .custom-color-row button {
+  .custom-color button {
     padding-inline: 8px;
     font-size: 0.7rem;
   }
 
-  .appearance-heading {
+  .appearance-footer {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .appearance-heading h3 {
-    margin: 0;
+    justify-content: flex-end;
   }
 
   .reset-appearance {
@@ -271,127 +286,92 @@
 
   fieldset {
     min-width: 0;
-    margin: 15px 0 0;
+    margin: 8px 0 0;
     padding: 0;
     border: 0;
   }
 
   legend {
-    margin-bottom: 7px;
+    margin-bottom: 3px;
     color: var(--muted);
-    font-size: 0.72rem;
-    font-weight: 750;
+    font-size: 0.68rem;
+    font-weight: 720;
+    letter-spacing: 0.01em;
   }
 
   .theme-options {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
   }
 
   .theme-option {
-    min-height: 94px;
+    min-height: 46px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     align-content: center;
-    gap: 9px;
-    padding: 8px;
+    gap: 3px;
+    padding: 4px;
     text-align: center;
   }
 
   .theme-preview {
-    width: 34px;
-    height: 34px;
+    background: var(--theme-preview);
+    width: 24px;
+    height: 24px;
     border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
-    border-radius: 4px;
-    box-shadow: inset 0 -10px 0 rgba(127, 127, 127, 0.18);
-  }
-
-  .theme-preview-system {
-    background: linear-gradient(90deg, #202220 0 50%, #fafbf7 50%);
-  }
-
-  .theme-preview-dark {
-    background: #202220;
-  }
-
-  .theme-preview-light {
-    background: #fafbf7;
-  }
-
-  .theme-preview-midnight {
-    background: #1d242c;
-  }
-
-  .theme-preview-forest {
-    background: #222b23;
-  }
-
-  .theme-preview-aurora {
-    background: #2b2530;
-  }
-
-  .theme-preview-sand {
-    background: #f9f5e9;
-  }
-
-  .theme-preview-sunrise {
-    background: #faf5f0;
-  }
-
-  .theme-preview-ocean {
-    background: #183039;
-  }
-  .theme-preview-rose {
-    background: #fff5f8;
+    border-radius: 7px;
+    box-shadow: inset 0 -8px 0 rgba(127, 127, 127, 0.18);
   }
 
   .option-copy,
-  .option-copy strong,
-  .option-copy small {
+  .option-copy strong {
     min-width: 0;
     display: block;
   }
 
   .option-copy strong {
     overflow: hidden;
-    font-size: 0.74rem;
+    font-size: 0.72rem;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .option-copy small {
-    margin-top: 2px;
-    color: var(--muted);
-    font-size: 0.66rem;
   }
 
   .segmented-options {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
+    gap: 5px;
   }
 
-  .scale-control label {
+  .segmented-options button,
+  .accent-options button,
+  .custom-color button {
+    min-height: 32px;
+    padding-block: 4px;
+  }
+
+  .scale-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .scale-control .scale-value {
+    min-width: 0;
     display: block;
     color: var(--text);
-    font-size: 0.74rem;
+    font-size: 0.72rem;
+    white-space: nowrap;
   }
 
   .scale-control input {
     width: 100%;
-    min-height: 44px;
+    min-height: 32px;
     margin: 0;
     padding: 0;
     accent-color: var(--accent);
-  }
-
-  .scale-endpoints {
-    display: flex;
-    justify-content: space-between;
-    color: var(--muted);
-    font-size: 0.66rem;
   }
 
   .theme-option.active,
@@ -405,7 +385,7 @@
   .accent-options {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 7px;
+    gap: 6px;
   }
 
   .accent-options button {
@@ -414,7 +394,7 @@
     justify-content: center;
     gap: 6px;
     padding-inline: 6px;
-    font-size: 0.69rem;
+    font-size: 0.66rem;
   }
 
   .accent-options button span {
@@ -426,44 +406,30 @@
     background: var(--swatch);
   }
 
-  .accent-blue {
-    --swatch: #4da8ff;
-  }
-
-  .accent-purple {
-    --swatch: #9b7cff;
-  }
-
-  .accent-teal {
-    --swatch: #3bcaaa;
-  }
-
-  .accent-amber {
-    --swatch: #eab052;
-  }
-
-  .accent-red {
-    --swatch: #ef6672;
-  }
-
-  .accent-grey {
-    --swatch: #8996a8;
-  }
-
-  .accent-pink {
-    --swatch: #edb6d4;
-  }
-  .accent-orange {
-    --swatch: #edbc98;
-  }
-  .accent-green {
-    --swatch: #b2d59a;
-  }
-
   @media (max-width: 360px) {
     .theme-options,
     .accent-options {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* Touch devices keep full-size targets despite the compact layout. */
+  @media (pointer: coarse) {
+    .theme-option,
+    .segmented-options button,
+    .accent-options button,
+    .custom-color button,
+    .reset-appearance {
+      min-height: 44px;
+    }
+
+    .scale-control input {
+      min-height: 44px;
+    }
+
+    .custom-color input {
+      width: 44px;
+      height: 44px;
     }
   }
 </style>

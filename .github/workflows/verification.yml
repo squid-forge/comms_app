@@ -102,8 +102,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
+        include:
+          - os: macos-15-intel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -115,6 +117,10 @@ jobs:
 
       - name: Test native Rust backend
         run: cargo test --locked -p secure-comms-backend
+
+      - name: Build the desktop executable
+        if: github.ref_type != 'tag'
+        run: cargo build --locked --release -p secure-comms-backend --features desktop-release
 
       - name: Test Windows runner
         if: runner.os == 'Windows'

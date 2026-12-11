@@ -96,7 +96,8 @@ describe("application pairing presentation", () => {
     await sending;
     expect(app.pairingId).toBe("pairing-new-contact");
     expect(app.messages).toEqual([]);
-    expect(app.notice).toBeNull();
+    expect(app.majorNotice).toBeNull();
+    expect(app.minorNotice).toBeNull();
     app.sync.destroy();
   });
 
@@ -116,6 +117,27 @@ describe("application pairing presentation", () => {
     expect(app.context).toBeNull();
     expect(app.syncBusy).toBe(false);
     expect(messages).not.toHaveBeenCalled();
+  });
+  it("expires routine confirmations while keeping an important notice", async () => {
+    vi.useFakeTimers();
+    const app = new AppRuntime();
+    try {
+      app.tell("The operation could not finish.", "error");
+      await app.run(() => {
+        app.tell("Copied to clipboard.", "ok");
+        return Promise.resolve();
+      });
+      expect(app.majorNotice?.message).toBe("The operation could not finish.");
+      expect(app.minorNotice?.message).toBe("Copied to clipboard.");
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(app.minorNotice).toBeNull();
+      expect(app.majorNotice?.message).toBe("The operation could not finish.");
+      app.dismissMajorNotice();
+      expect(app.majorNotice).toBeNull();
+    } finally {
+      app.sync.destroy();
+      vi.useRealTimers();
+    }
   });
   it("does not unpair the new contact when confirmation resolves after switching", async () => {
     const app = new AppRuntime();

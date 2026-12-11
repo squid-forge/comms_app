@@ -286,7 +286,7 @@ function unsupportedMetadataWarning(
   mimeType: string,
 ): string {
   const label = commonFormatLabel(fileName, mimeType);
-  return `${label} can contain embedded metadata that Secure Comms cannot safely remove. File names, types, and modification times were normalized, but embedded metadata is unchanged. Clean a copy with MAT2 or another trusted local tool before attaching it, or send this copy unchanged?`;
+  return `${label} can contain embedded metadata that the app cannot safely remove. File names, types, and modification times were normalized, but embedded metadata is unchanged. Clean a copy with MAT2 or another trusted local tool before attaching it, or send this copy unchanged?`;
 }
 
 function commonFormatLabel(fileName: string, mimeType: string): string {

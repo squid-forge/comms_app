@@ -26,7 +26,7 @@ async function start() {
         const title = document.createElement("h1");
         title.textContent = "Session ended";
         const message = document.createElement("p");
-        message.textContent = "Reopen Secure Comms to start another session.";
+        message.textContent = "Reopen the app to start another session.";
         panel.append(title, message);
         target.replaceChildren(panel);
         document.title = title.textContent;
@@ -61,7 +61,7 @@ void start().catch((error) => {
     );
     if ("value" in recovery && recovery.value) return;
     message.textContent =
-      "Your session could not be renewed. Restart Secure Comms and try again.";
+      "Your session could not be renewed. Restart the app and try again.";
     retry.disabled = false;
     retry.textContent = "Retry connection";
   };

@@ -39,7 +39,7 @@ test("Android startup opens a profile only after a choice and can recover with a
     });
   });
   await page.goto("http://tauri.localhost/");
-  await expect(page.locator(".boot-mark")).toHaveJSProperty("naturalWidth", 64);
+  await expect(page.locator(".boot img")).toHaveCount(0);
   await expect(
     page.getByText("Choose how to start this session."),
   ).toBeVisible();
@@ -51,7 +51,7 @@ test("Android startup opens a profile only after a choice and can recover with a
     page.getByText("The saved session could not be opened."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Start temporary session" }).click();
-  await expect(page.getByText("Starting Secure Comms…")).toBeVisible();
+  await expect(page.getByText("Starting the app…")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Open previous profile" }),
   ).toBeHidden();
@@ -107,21 +107,36 @@ test("real app remains interactive when its local service is unavailable", async
   await page.goto("/app.html");
   const shell = page.locator(".app-shell");
   await expect(shell).toHaveAttribute("data-theme", "rose");
+  await expect
+    .poll(() =>
+      shell
+        .locator(".conversation-head")
+        .evaluate((header) => header.getBoundingClientRect().top),
+    )
+    .toBeCloseTo(0, 0);
   await expect(shell).toHaveAttribute("data-accent", "purple");
-  const favicon = await page
-    .locator('link[rel="icon"]')
-    .evaluate((link) => (link as HTMLLinkElement).href);
-  await expect(
-    page.getByRole("img", { name: "Secure Comms" }),
-  ).toHaveJSProperty("src", favicon);
+  await expect(page).toHaveTitle("Messages");
+  await expect(page.locator('link[rel="icon"]')).toHaveCount(0);
+  await expect(shell.locator(".conversation-head img")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Open settings" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Open settings" }).click();
   await expect(page.locator("#settings-sidebar")).toBeVisible();
+  const about = page.locator("#settings-sidebar summary").filter({
+    hasText: "About",
+  });
+  await expect(page.getByText("Secure Comms", { exact: true })).toBeHidden();
+  await about.click();
+  await expect(page.getByText("Secure Comms", { exact: true })).toBeVisible();
+  await expect(page.locator(".about-brand img")).toHaveJSProperty(
+    "naturalWidth",
+    64,
+  );
+  await about.click();
   await page
     .locator("#settings-sidebar summary")
-    .filter({ hasText: "Color and scale" })
+    .filter({ hasText: "Appearance" })
     .click();
   await expect(page.getByLabel("Base color", { exact: true })).toBeVisible();
   await expect(
@@ -134,13 +149,39 @@ test("real app loads settings and preserves reactive appearance changes after re
   page,
 }) => {
   const errors: string[] = [];
+  let displayName = "Local user";
+  const groups: { groupId: string; name: string; channels: string[] }[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async () => {} },
+    });
+  });
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/api/client/groups") {
+      if (route.request().method() === "POST") {
+        const { name } = route.request().postDataJSON() as { name: string };
+        const group = { groupId: "group-1", name, channels: ["General"] };
+        groups.push(group);
+        return route.fulfill({ json: group });
+      }
+      return route.fulfill({ json: groups });
+    }
+    if (path === "/api/client/identity") {
+      const request = route.request().postDataJSON() as { displayName: string };
+      if (request.displayName === "Unavailable name") {
+        return route.fulfill({
+          status: 422,
+          json: { error: "Could not save this name." },
+        });
+      }
+      displayName = request.displayName;
+    }
     const responses: Record<string, unknown> = {
       "/api/client/settings": {
         settings: {
-          displayName: "Local user",
+          displayName,
           identityConfigured: true,
           peer: {
             label: "Not paired",
@@ -170,7 +211,14 @@ test("real app loads settings and preserves reactive appearance changes after re
       "/api/client/handshake-link": {
         handshakeLink: "securecomms://connect?profile=test",
       },
+      "/api/client/qr-code": { span: 29, path: "M4 4h1v1h-1z" },
+      "/api/client/qr-scan": {
+        text: "securecomms://connect?profile=peer",
+      },
     };
+    if (path === "/api/client/identity") {
+      return route.fulfill({ json: responses["/api/client/settings"] });
+    }
     return route.fulfill({
       status: path in responses ? 200 : 503,
       contentType: "application/json",
@@ -183,10 +231,28 @@ test("real app loads settings and preserves reactive appearance changes after re
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Open settings" }).click();
   const drawer = page.locator("#settings-sidebar");
-  await drawer
-    .locator("summary")
-    .filter({ hasText: "Color and scale" })
-    .click();
+  await drawer.locator("summary").filter({ hasText: "Profile" }).click();
+  const name = drawer.getByRole("textbox", { name: "Display name" });
+  const profile = drawer.locator(".settings-tone-profile");
+  const saveName = drawer.getByRole("button", { name: "Save name" });
+  const important = page.getByRole("alert", { name: "App notification" });
+  await name.fill("Renamed test user");
+  await saveName.click();
+  await expect(profile.getByRole("status")).toHaveText("Saved");
+  await expect(important).toHaveCount(0);
+  await expect(page.locator(".minor-notice")).toBeEmpty();
+
+  await name.fill("Unavailable name");
+  await saveName.click();
+  await expect(important).toBeVisible();
+  await expect(profile.getByRole("status")).toBeEmpty();
+  await drawer.locator("summary").filter({ hasText: "Diagnostics" }).click();
+  await drawer.getByRole("button", { name: "Copy logs" }).click();
+  await expect(page.locator(".minor-notice")).toHaveText("Logs copied.");
+  await expect(important).toBeVisible();
+  await important.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(important).toHaveCount(0);
+  await drawer.locator("summary").filter({ hasText: "Appearance" }).click();
   await drawer.getByRole("button", { name: /^Rose/ }).click();
   await expect(page.locator(".app-shell")).toHaveAttribute(
     "data-theme",
@@ -209,10 +275,7 @@ test("real app loads settings and preserves reactive appearance changes after re
     "large",
   );
   await expect(drawer).toBeVisible();
-  await drawer
-    .locator("summary")
-    .filter({ hasText: "Color and scale" })
-    .click();
+  await drawer.locator("summary").filter({ hasText: "Appearance" }).click();
   await drawer.getByRole("button", { name: /^Rose/ }).click();
   await expect(page.locator(".app-shell")).toHaveAttribute(
     "data-theme",
@@ -232,11 +295,152 @@ test("real app loads settings and preserves reactive appearance changes after re
     expect(main!.width).toBe(width);
     expect(banner!.y + banner!.height).toBeLessThanOrEqual(header!.y + 1);
   }
-  await drawer
-    .locator("summary")
-    .filter({ hasText: "Color and scale" })
-    .click();
+  await drawer.locator("summary").filter({ hasText: "Appearance" }).click();
   await page.screenshot({ path: test.info().outputPath("settings.png") });
+  await drawer.getByRole("button", { name: "Close settings" }).click();
+  await page.setViewportSize({ width: 320, height: 360 });
+  await page.getByRole("button", { name: "Open settings" }).click();
+  const size = drawer.getByRole("slider", { name: "Interface size" });
+  if (!(await size.isVisible())) {
+    await drawer.locator("summary").filter({ hasText: "Appearance" }).click();
+  }
+  await size.press("End");
+  await expect(page.locator(".app-shell")).toHaveAttribute(
+    "data-ui-scale",
+    "maximum",
+  );
+  for (const control of [
+    size,
+    drawer.getByRole("button", { name: "High contrast" }),
+    drawer.getByLabel("Base color", { exact: true }),
+    drawer.getByLabel("Accent color", { exact: true }),
+  ]) {
+    await control.scrollIntoViewIfNeeded();
+    const box = await control.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(321);
+  }
+  await drawer.getByRole("button", { name: "Close settings" }).click();
+  await page.getByRole("button", { name: "Open contacts" }).click();
+  await page
+    .locator("#contacts-sidebar")
+    .getByRole("button", { name: "Add contact" })
+    .click();
+  const pairing = page.getByRole("dialog", { name: "Exchange secure links" });
+  const copyLink = pairing.getByRole("button", { name: "Copy link" });
+  const showQr = pairing.getByRole("button", { name: "Show QR" });
+  for (const action of [copyLink, showQr]) {
+    const box = await action.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    expect(box!.width).toBe(44);
+    expect(box!.height).toBe(44);
+  }
+  await showQr.click();
+  const preview = pairing.locator(".qr-share-panel");
+  const expandQr = preview.getByRole("button", { name: "Expand QR code" });
+  const inlineCode = await preview.getByRole("img").boundingBox();
+  const expandTarget = await expandQr.boundingBox();
+  expect(expandTarget!.y).toBeGreaterThanOrEqual(
+    inlineCode!.y + inlineCode!.height,
+  );
+  expect(expandTarget!.width).toBe(44);
+  expect(expandTarget!.height).toBe(44);
+  await expandQr.click();
+  const viewer = page.getByRole("dialog", { name: "Pairing QR code" });
+  const closeQr = viewer.getByRole("button", { name: "Close", exact: true });
+  await expect(closeQr).toBeFocused();
+  for (const viewport of [
+    { width: 320, height: 560 },
+    { width: 640, height: 240 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const qr = await viewer.locator("svg rect").boundingBox();
+    expect(qr!.width).toBeCloseTo(qr!.height);
+    expect(qr!.width).toBeGreaterThan(140);
+    expect(qr!.x).toBeGreaterThanOrEqual(0);
+    expect(qr!.x + qr!.width).toBeLessThanOrEqual(viewport.width);
+    expect(qr!.y + qr!.height).toBeLessThanOrEqual(viewport.height);
+  }
+  await page.keyboard.press("Tab");
+  await expect(closeQr).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+  await expect(expandQr).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 360 });
+  const qrImagePath = test.info().outputPath("pairing.png");
+  await pairing
+    .getByRole("img", { name: "Pairing QR code" })
+    .screenshot({ path: qrImagePath });
+  await pairing.getByRole("button", { name: "Hide QR" }).click();
+  const scanActions = pairing.getByRole("button", {
+    name: /^(Scan QR|Scan image|Paste)$/,
+  });
+  const boxes = await Promise.all(
+    (await scanActions.all()).map((action) => action.boundingBox()),
+  );
+  expect(boxes).toHaveLength(3);
+  for (const box of boxes) {
+    expect(box!.width).toBeCloseTo(boxes[0]!.width, 0);
+    expect(box!.height).toBe(boxes[0]!.height);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  }
+  const pairContact = pairing.getByRole("button", { name: "Pair contact" });
+  await expect(pairContact).toBeDisabled();
+  await pairing.getByLabel("Contact name").fill("Casey");
+  const scanResponse = page.waitForResponse("**/api/client/qr-scan");
+  await pairing.locator('input[type="file"]').setInputFiles(qrImagePath);
+  const frame = (await scanResponse).request().postDataJSON() as {
+    width: number;
+    height: number;
+    pixels: string;
+  };
+  expect(frame).toMatchObject({
+    width: expect.any(Number),
+    height: expect.any(Number),
+    pixels: expect.any(String),
+  });
+  expect(frame.width).toBeGreaterThan(100);
+  expect(Math.abs(frame.width - frame.height)).toBeLessThanOrEqual(1);
+  await expect(pairing.getByLabel("Contact’s pairing link")).toHaveValue(
+    "securecomms://connect?profile=peer",
+  );
+  await expect(pairing.getByRole("status")).toHaveText("Contact link scanned.");
+  await expect(pairContact).toBeEnabled();
+  await pairContact.scrollIntoViewIfNeeded();
+  await expect(pairContact).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(pairing).toBeHidden();
+
+  const contacts = page.locator("#contacts-sidebar");
+  if (!(await contacts.isVisible()))
+    await page.getByRole("button", { name: "Open contacts" }).click();
+  const groupSection = contacts
+    .locator("details")
+    .filter({ hasText: "Groups" });
+  await groupSection.locator("summary").click();
+  await groupSection.getByRole("button", { name: "Add group" }).click();
+  await expect(groupSection.getByLabel("Group name")).toBeFocused();
+  const createGroup = groupSection.getByRole("button", {
+    name: "Create group",
+  });
+  await expect(createGroup).toBeDisabled();
+  await groupSection.getByLabel("Group name").fill("  Weekend plans  ");
+  await createGroup.click();
+  const groupList = groupSection.getByRole("list", { name: "Shared groups" });
+  await expect(groupList).toContainText("Weekend plans");
+  await expect(groupList).toContainText("General");
+  expect(groups.map((group) => group.name)).toEqual(["Weekend plans"]);
+  await expect(
+    contacts.getByRole("button", { name: "Add contact" }),
+  ).toBeVisible();
+  await page.reload();
+  if (!(await contacts.isVisible()))
+    await page.getByRole("button", { name: "Open contacts" }).click();
+  await groupSection.locator("summary").click();
+  await expect(groupList).toContainText("Weekend plans");
   expect(errors).toEqual([]);
 });
 

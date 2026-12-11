@@ -1,9 +1,15 @@
+import { SvelteMap } from "svelte/reactivity";
 import type { ApiRequestMetric } from "../lib/api.js";
 import {
   emptyInfrastructureMetrics,
   type InfrastructureMetricsView,
   type MediaTransportMetric,
 } from "../lib/infrastructureMetrics.js";
+import {
+  rankStreamPaths,
+  type PathObservation,
+  type StreamPathKind,
+} from "../lib/streamPath.js";
 import type { SocketState } from "../lib/appPresentation.js";
 
 const SAMPLE_INTERVAL_MS = 1_000;
@@ -16,13 +22,30 @@ const RECENT_PROBLEM_MS = 10_000;
  */
 export class InfrastructureMetricsController {
   view: InfrastructureMetricsView = $state(emptyInfrastructureMetrics());
+  /**
+   * Emits warning-level UI log entries for throttling and congestion so they
+   * surface in the Diagnostics log alongside other events.
+   */
+  onWarning: ((message: string, detail?: string) => void) | null = null;
   private interval = 0;
   private lastSampleAt = 0;
-  private uploadBytes = 0;
-  private downloadBytes = 0;
+  private appUploadBytes = 0;
+  private appDownloadBytes = 0;
+  private lastWebrtcSent = 0;
+  private lastWebrtcReceived = 0;
+  private lastWebrtcAt = 0;
+  private smoothAppUpload = 0;
+  private smoothAppDownload = 0;
+  private smoothWebrtcUpload = 0;
+  private smoothWebrtcDownload = 0;
+  private readonly warnedAt = new SvelteMap<string, number>();
   private lastDropAt = 0;
   private lastPeerFailureAt = 0;
   private socketState: SocketState = "connecting";
+  private readonly pathObservations = new SvelteMap<
+    StreamPathKind,
+    PathObservation
+  >();
 
   start(): void {
     if (this.interval) return;
@@ -47,20 +70,28 @@ export class InfrastructureMetricsController {
       this.view.localRttMs = smooth(this.view.localRttMs, metric.durationMs);
     } else if (metric.ok && !mediaBatch) {
       this.view.peerRttMs = smooth(this.view.peerRttMs, metric.durationMs);
-      this.uploadBytes = saturatingAdd(this.uploadBytes, metric.uploadBytes);
+      this.appUploadBytes = saturatingAdd(
+        this.appUploadBytes,
+        metric.uploadBytes,
+      );
     } else if (!metric.ok) {
       this.view.failedPeerRequests = saturatingAdd(
         this.view.failedPeerRequests,
         1,
       );
       this.lastPeerFailureAt = recordedAt;
+      this.warnOnce(
+        "peer-failure",
+        "Encrypted delivery failing",
+        "Recent peer requests did not complete.",
+      );
     }
     this.view.updatedAt = recordedAt;
     this.refreshHealth();
   }
 
   recordSocketBytes(bytes: number): void {
-    this.downloadBytes = saturatingAdd(this.downloadBytes, bytes);
+    this.appDownloadBytes = saturatingAdd(this.appDownloadBytes, bytes);
     this.view.updatedAt = Date.now();
   }
 
@@ -72,8 +103,13 @@ export class InfrastructureMetricsController {
 
   recordMedia(metric: MediaTransportMetric): void {
     if (metric.kind === "sent") {
-      this.uploadBytes = saturatingAdd(this.uploadBytes, metric.bytes);
+      this.appUploadBytes = saturatingAdd(this.appUploadBytes, metric.bytes);
       this.view.peerRttMs = smooth(this.view.peerRttMs, metric.durationMs);
+      this.recordPathObservation({
+        kind: "app",
+        latencyMs: metric.durationMs,
+        observedAt: Date.now(),
+      });
     } else if (metric.kind === "encoded") {
       this.view.encoderMs = smooth(this.view.encoderMs, metric.durationMs);
       const rawBytes = boundedCount(metric.rawBytes);
@@ -83,6 +119,17 @@ export class InfrastructureMetricsController {
     } else if (metric.kind === "encoder-config") {
       this.view.targetVideoBps = boundedCount(metric.targetVideoBps);
       this.view.compressionPressure = boundedUnit(metric.compressionPressure);
+      if (this.view.compressionPressure >= 0.85) {
+        this.warnOnce(
+          "bitrate-throttle",
+          "Video bitrate throttled",
+          "Compression pressure stayed high; the encoder reduced video quality.",
+        );
+      }
+    } else if (metric.kind === "path") {
+      this.recordPathObservation(metric.observation);
+    } else if (metric.kind === "path-active") {
+      this.setActivePath(metric.path);
     } else {
       this.view.mediaQueueDepth = boundedCount(metric.depth);
       this.view.mediaQueueCapacity = boundedCount(metric.capacity);
@@ -91,10 +138,69 @@ export class InfrastructureMetricsController {
         this.view.droppedMediaItems,
         dropped,
       );
-      if (dropped) this.lastDropAt = Date.now();
+      if (dropped) {
+        this.lastDropAt = Date.now();
+        this.warnOnce(
+          "queue-throttle",
+          "Media send queue throttled",
+          `Replaced ${dropped} queued item${dropped === 1 ? "" : "s"} to keep the stream live.`,
+          15_000,
+        );
+      }
     }
     this.view.updatedAt = Date.now();
     this.refreshHealth();
+  }
+
+  /** Track one transport measurement and refresh the path ranking. */
+  recordPathObservation(observation: PathObservation): void {
+    this.recordWebrtcBytes(observation);
+    this.pathObservations.set(observation.kind, observation);
+    this.view.pathRanking = rankStreamPaths(
+      [...this.pathObservations.values()],
+      Date.now(),
+    );
+    this.view.updatedAt = Date.now();
+  }
+
+  /** Convert WebRTC's cumulative counters into smoothed per-second rates. */
+  private recordWebrtcBytes(observation: PathObservation): void {
+    if (observation.kind !== "webrtc") return;
+    const now = boundedTimestamp(observation.observedAt || Date.now());
+    const sent = boundedCount(observation.bytesSent ?? 0);
+    const received = boundedCount(observation.bytesReceived ?? 0);
+    // The first reading is a baseline; only later deltas are new traffic, and
+    // the rate spans the gap between stats polls so bars stay steady.
+    if (this.lastWebrtcAt > 0) {
+      const elapsedMs = Math.max(1_000, now - this.lastWebrtcAt);
+      if (this.lastWebrtcSent > 0) {
+        const delta =
+          sent >= this.lastWebrtcSent ? sent - this.lastWebrtcSent : 0;
+        this.smoothWebrtcUpload = rateSample(
+          this.smoothWebrtcUpload,
+          (delta * 8 * 1_000) / elapsedMs,
+        );
+      }
+      if (this.lastWebrtcReceived > 0) {
+        const delta =
+          received >= this.lastWebrtcReceived
+            ? received - this.lastWebrtcReceived
+            : 0;
+        this.smoothWebrtcDownload = rateSample(
+          this.smoothWebrtcDownload,
+          (delta * 8 * 1_000) / elapsedMs,
+        );
+      }
+    }
+    if (sent > 0) this.lastWebrtcSent = sent;
+    if (received > 0) this.lastWebrtcReceived = received;
+    this.lastWebrtcAt = now;
+  }
+
+  /** Record that the share now rides (or left) one transport. */
+  setActivePath(path: StreamPathKind | ""): void {
+    this.view.activePath = path;
+    this.view.updatedAt = Date.now();
   }
 
   sample(now = Date.now()): void {
@@ -106,12 +212,25 @@ export class InfrastructureMetricsController {
       this.view.eventLoopLagMs,
       Math.max(0, elapsedMs - SAMPLE_INTERVAL_MS),
     );
-    const activeUpload = (this.uploadBytes * 8 * 1_000) / elapsedMs;
-    const activeDownload = (this.downloadBytes * 8 * 1_000) / elapsedMs;
-    this.view.uploadBps = rateSample(this.view.uploadBps, activeUpload);
-    this.view.downloadBps = rateSample(this.view.downloadBps, activeDownload);
-    this.uploadBytes = 0;
-    this.downloadBytes = 0;
+    const rate = (bytes: number) => (bytes * 8 * 1_000) / elapsedMs;
+    this.smoothAppUpload = rateSample(
+      this.smoothAppUpload,
+      rate(this.appUploadBytes),
+    );
+    this.smoothAppDownload = rateSample(
+      this.smoothAppDownload,
+      rate(this.appDownloadBytes),
+    );
+    // WebRTC rates settle between stats polls; decay them only when the
+    // transport stops reporting altogether.
+    if (!this.lastWebrtcAt || sampledAt - this.lastWebrtcAt > 4_000) {
+      this.smoothWebrtcUpload = rateSample(this.smoothWebrtcUpload, 0);
+      this.smoothWebrtcDownload = rateSample(this.smoothWebrtcDownload, 0);
+    }
+    this.view.uploadBps = this.smoothAppUpload + this.smoothWebrtcUpload;
+    this.view.downloadBps = this.smoothAppDownload + this.smoothWebrtcDownload;
+    this.appUploadBytes = 0;
+    this.appDownloadBytes = 0;
     this.lastSampleAt = sampledAt;
     this.view.history = [
       ...this.view.history,
@@ -120,6 +239,10 @@ export class InfrastructureMetricsController {
         uploadBps: this.view.uploadBps,
         downloadBps: this.view.downloadBps,
         peerRttMs: this.view.peerRttMs,
+        appUploadBps: this.smoothAppUpload,
+        appDownloadBps: this.smoothAppDownload,
+        webrtcUploadBps: this.smoothWebrtcUpload,
+        webrtcDownloadBps: this.smoothWebrtcDownload,
       },
     ].slice(-MAX_HISTORY_SAMPLES);
     this.refreshHealth();
@@ -207,9 +330,34 @@ export class InfrastructureMetricsController {
     healthLabel: string,
     bottleneck: string,
   ): void {
+    const degraded =
+      (health === "poor" || health === "offline") &&
+      health !== this.view.health;
     this.view.health = health;
     this.view.healthLabel = healthLabel;
     this.view.bottleneck = bottleneck;
+    if (degraded) {
+      this.warnOnce(
+        `health:${healthLabel}`,
+        `Connection degraded: ${healthLabel}`,
+        bottleneck,
+      );
+    }
+  }
+
+  /** Record a warning at most once per cooldown window to avoid log spam. */
+  private warnOnce(
+    key: string,
+    message: string,
+    detail?: string,
+    cooldownMs = 30_000,
+  ): void {
+    if (!this.onWarning) return;
+    const now = Date.now();
+    const last = this.warnedAt.get(key) ?? 0;
+    if (now - last < cooldownMs) return;
+    this.warnedAt.set(key, now);
+    this.onWarning(message, detail);
   }
 }
 

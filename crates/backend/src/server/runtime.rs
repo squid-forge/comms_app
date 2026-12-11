@@ -27,6 +27,7 @@ use crate::web::handlers::*;
 use crate::web::media::*;
 use crate::web::messages::*;
 use crate::web::outbound_files::*;
+use crate::web::qr::*;
 use crate::web::settings::*;
 use crate::web::static_files;
 // Persisted host-scoped sessions use generous lifetimes to avoid re-bootstrap on every relaunch.
@@ -39,6 +40,11 @@ const MAX_TINY_JSON_BODY_BYTES: usize = 4 * 1024;
 const MAX_PEER_LINK_JSON_BODY_BYTES: usize = 20 * 1024;
 const MAX_MESSAGE_JSON_BODY_BYTES: usize = 32 * 1024;
 const MAX_CONTACTS_JSON_BODY_BYTES: usize = 256 * 1024;
+// A scan frame carries one base64 8-bit luminance image up to 480x480 pixels,
+// which the schema caps at 400,000 characters before the JSON envelope. The
+// earlier 32 KiB message budget rejected every real camera frame with 413,
+// so this route keeps its own budget matching its documented contract.
+const MAX_QR_SCAN_JSON_BODY_BYTES: usize = 512 * 1024;
 const SESSION_DRAIN_TIMEOUT: StdDuration = StdDuration::from_secs(2);
 pub async fn run_from_env() -> Result<()> {
     let checking_bundle = std::env::args().nth(1).as_deref() == Some("--check-bundle");
@@ -280,6 +286,23 @@ pub(crate) fn build_router(state: AppState) -> Router {
             patch(client_identity).layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
         )
         .route("/api/client/settings", get(client_settings))
+        .route(
+            "/api/client/groups",
+            get(crate::web::groups::list)
+                .post(crate::web::groups::create)
+                .layer(DefaultBodyLimit::max(MAX_TINY_JSON_BODY_BYTES)),
+        )
+        .route(
+            "/api/client/status",
+            get(crate::web::status::own)
+                .post(crate::web::status::publish)
+                .delete(crate::web::status::remove)
+                .layer(DefaultBodyLimit::max(crate::web::status::MAX_JSON)),
+        )
+        .route(
+            "/api/client/contacts/{relationship}/status",
+            get(crate::web::status::contact),
+        )
         .route("/api/client/rotate-invite-key", post(rotate_invite_key))
         .route(
             "/api/client/messages",
@@ -372,6 +395,14 @@ pub(crate) fn build_router(state: AppState) -> Router {
                 // headers; anything larger is rejected before parsing.
                 1_310_720,
             )),
+        )
+        .route(
+            "/api/client/qr-code",
+            post(client_qr_code).layer(DefaultBodyLimit::max(MAX_MESSAGE_JSON_BODY_BYTES)),
+        )
+        .route(
+            "/api/client/qr-scan",
+            post(client_qr_scan).layer(DefaultBodyLimit::max(MAX_QR_SCAN_JSON_BODY_BYTES)),
         )
         .route("/api/files/save", post(save_file_transfer))
         .route("/api/files/resume", get(file_resume))

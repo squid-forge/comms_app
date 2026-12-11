@@ -6,11 +6,14 @@
   import Composer from "./Composer.svelte";
   import ConversationHeader from "./ConversationHeader.svelte";
   import ContactsSidebar from "./ContactsSidebar.svelte";
+  import ConversationNotifications from "./ConversationNotifications.svelte";
   import FirstRunDialog from "./FirstRunDialog.svelte";
   import type { FileReceiveDecision } from "../lib/fileConsent";
+  import PresentationStageControls from "./PresentationStageControls.svelte";
   import Icon from "./Icon.svelte";
   import MessageBubble from "./MessageBubble.svelte";
   import SettingsSidebar from "./SettingsSidebar.svelte";
+  import StatusDialog from "./StatusDialog.svelte";
   import type { Contact } from "../lib/contacts";
   import {
     DEFAULT_APPEARANCE,
@@ -20,20 +23,19 @@
     type UiScale,
   } from "../lib/appearance";
   import { findReplyTarget } from "../lib/replyState";
-  import { callMediaSummary } from "../lib/mediaFlow";
   import ConversationTimeline from "./ConversationTimeline.svelte";
   import {
     emptyInfrastructureMetrics,
     type InfrastructureMetricsView,
   } from "../lib/infrastructureMetrics";
-  import { DRAWER_VIEWPORT_QUERY } from "../lib/uiLayout";
+  import { watchConversationViewport } from "../lib/uiLayout";
+  import { attachDrawerGestures } from "../lib/touchGestures";
   import type { FileTransferPresentation } from "../lib/transferSync";
   import type { UiLogEntry } from "../lib/uiDiagnostics";
   import type {
     CaptureCapabilities,
     MediaView,
     Message,
-    Notice,
     PlatformInfo,
     ShareOptions,
     Transfer,
@@ -43,7 +45,6 @@
   export let pairingId = "";
   export let peerVerified = false;
   export let peerActionsReady = false;
-  export let notice: Notice = null;
   export let localServiceState = "starting";
   export let contextAvailable = false;
   export let callLive = false;
@@ -77,6 +78,7 @@
   export let infrastructureMetrics: InfrastructureMetricsView =
     emptyInfrastructureMetrics();
   export let themeMode: ThemeMode = DEFAULT_APPEARANCE.theme;
+  export let systemPrefersDark = true;
   export let accent: Accent = DEFAULT_APPEARANCE.accent;
   export let customBase = "";
   export let customAccent = "";
@@ -93,13 +95,16 @@
   export let ontogglecontacts: () => void = () => {};
   export let ontogglesettings: () => void = () => {};
   export let onclosepanels: () => void = () => {};
-  export let ondismissnotice: () => void = () => {};
   export let onaddcontact: () => void = () => {};
   export let onresumepairing: () => void = () => {};
   export let onselectcontact: (contact: Contact) => void = () => {};
   export let onremovecontact: (contact: Contact) => void = () => {};
+  export let onupdatecontactlabel: (
+    contact: Contact,
+    label: string,
+  ) => void = () => {};
   export let onclearlogs: () => void = () => {};
-  export let oncopylogs: () => void = () => {};
+  export let oncopylogs: (entries: UiLogEntry[]) => void = () => {};
   export let onsaveidentity: () => boolean | Promise<boolean> = () => false;
   export let onchoosedirectory: () => void | Promise<unknown> = () => {};
   export let oncleardirectory: () => void | Promise<unknown> = () => {};
@@ -118,8 +123,12 @@
     remoteFrame: HTMLImageElement,
     remoteProgressiveFrame: HTMLCanvasElement,
   ) => void = () => {};
-  export let onaccept: () => void | Promise<unknown> = () => {};
-  export let onreject: () => void | Promise<unknown> = () => {};
+  export let onaccept: (
+    sessionId: string,
+  ) => void | Promise<unknown> = () => {};
+  export let onreject: (
+    sessionId: string,
+  ) => void | Promise<unknown> = () => {};
   export let onhangup: () => void | Promise<unknown> = () => {};
   export let onshare: (
     options: ShareOptions,
@@ -167,8 +176,68 @@
   let observedCallState = mediaState.callState;
   let incomingCallAction = "";
   let ongoingCallAction = "";
-  $: drawerOpen = drawerViewport && (contactsOpen || settingsOpen);
-  $: if (!callLive || mediaState.callState === "idle") callPanelOpen = false;
+  let statusDialog: Contact | "own" | null = null;
+  $: activeContact = contacts.find(
+    (contact) => contact.relationshipId === relationshipId,
+  );
+  function showActiveContact() {
+    if (activeContact) statusDialog = activeContact;
+  }
+  let portraitStage = false;
+  let phoneViewport = false;
+  let presentationExpanded = false;
+  let presentationChatOpen = false;
+  let presentationToolsOpen = false;
+  let appFullscreen = false;
+  let stageControlsVisible = false;
+  let stageControlsTimer: ReturnType<typeof setTimeout>;
+  let viewportHeight: number | undefined;
+  let viewportTop = 0;
+  let openChatButton: HTMLButtonElement;
+  let closeChatButton: HTMLButtonElement;
+  let toolsToggleButton: HTMLButtonElement;
+  $: floatingControls =
+    phoneViewport &&
+    !appFullscreen &&
+    callLive &&
+    callPanelOpen &&
+    Boolean(mediaState.remoteReady || mediaState.localStream);
+  $: presentationMode = floatingControls && presentationExpanded;
+  $: stageMode = presentationMode || appFullscreen;
+  $: chatVisible =
+    presentationChatOpen &&
+    !presentationToolsOpen &&
+    (!settingsOpen || portraitStage);
+  $: settingsDrawer = stageMode ? portraitStage : drawerViewport;
+  $: if (floatingControls) {
+    revealStageControls();
+  } else {
+    presentationExpanded = false;
+    clearTimeout(stageControlsTimer);
+  }
+  $: if (!stageMode) resetPresentationPanels();
+  $: drawerOpen =
+    (drawerViewport && contactsOpen && !stageMode) ||
+    (settingsDrawer && settingsOpen);
+  $: if (!callLive || mediaState.callState === "idle") {
+    callPanelOpen = false;
+    appFullscreen = false;
+  }
+  // Closing the stream — or hiding its panel — leaves the app's full screen
+  // automatically so the stage never traps the user in an empty view.
+  $: if (
+    appFullscreen &&
+    (!callPanelOpen || (!mediaState.remoteReady && !mediaState.localStream))
+  ) {
+    appFullscreen = false;
+  }
+  $: if (
+    presentationExpanded &&
+    !mediaState.remoteReady &&
+    !mediaState.localStream
+  ) {
+    presentationExpanded = false;
+  }
   $: if (
     mediaState.callState === "streaming" ||
     mediaState.remoteReady ||
@@ -178,7 +247,6 @@
   $: synchronizeCallPanelAfterStateChange(mediaState.callState);
   $: if (!mediaState.incoming) incomingCallAction = "";
   $: if (!callLive) ongoingCallAction = "";
-  $: ongoingCallDetail = callMediaSummary(mediaState);
   function synchronizeCallPanelAfterStateChange(callState: string) {
     if (callState === observedCallState) return;
     if (
@@ -196,12 +264,13 @@
   }
   async function actOnIncomingCall(
     name: string,
-    action: () => void | Promise<unknown>,
+    action: (sessionId: string) => void | Promise<unknown>,
+    sessionId: string,
   ) {
     if (incomingCallAction) return;
     incomingCallAction = name;
     try {
-      await action();
+      await action(sessionId);
     } finally {
       incomingCallAction = "";
     }
@@ -222,39 +291,118 @@
 
   function closeDrawers() {
     const returnFocusId = settingsOpen
-      ? "conversation-settings-toggle"
+      ? stageMode
+        ? "stage-settings-toggle"
+        : "conversation-settings-toggle"
       : "conversation-contacts-toggle";
     onclosepanels();
+    if (stageMode) revealStageControls();
     void tick().then(() => document.getElementById(returnFocusId)?.focus());
   }
 
-  function handleDrawerKeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !drawerOpen) return;
+  function revealStageControls() {
+    stageControlsVisible = true;
+    clearTimeout(stageControlsTimer);
+    stageControlsTimer = setTimeout(() => (stageControlsVisible = false), 3000);
+  }
+
+  function resetPresentationPanels() {
+    presentationChatOpen = false;
+    presentationToolsOpen = false;
+  }
+
+  async function setPresentationChat(open: boolean) {
+    if (open) {
+      presentationToolsOpen = false;
+      if (settingsOpen) onclosepanels();
+    }
+    presentationChatOpen = open;
+    revealStageControls();
+    await tick();
+    (open ? closeChatButton : openChatButton)?.focus({ preventScroll: true });
+  }
+
+  async function setPresentationTools(open: boolean) {
+    if (open && settingsOpen) onclosepanels();
+    presentationToolsOpen = open;
+    revealStageControls();
+    await tick();
+    (open
+      ? document.getElementById("close-sharing-controls")
+      : toolsToggleButton
+    )?.focus({ preventScroll: true });
+  }
+
+  function toggleFullscreen() {
+    if (floatingControls) presentationExpanded = !presentationExpanded;
+    else appFullscreen = !appFullscreen;
+    revealStageControls();
+  }
+
+  function handleEscape(event: KeyboardEvent) {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      statusDialog ||
+      (!drawerOpen && !stageMode)
+    )
+      return;
     event.preventDefault();
-    closeDrawers();
+    if (drawerOpen || (stageMode && settingsOpen)) {
+      closeDrawers();
+    } else if (stageMode && presentationToolsOpen) {
+      void setPresentationTools(false);
+    } else if (stageMode && chatVisible) {
+      void setPresentationChat(false);
+    } else {
+      toggleFullscreen();
+    }
   }
 
   onMount(() => {
-    const media = window.matchMedia(DRAWER_VIEWPORT_QUERY);
-    const sync = () => (drawerViewport = media.matches);
-    sync();
-    media.addEventListener("change", sync);
+    const stopWatching = watchConversationViewport(
+      ({ drawer, phone, portrait, height, top }) => {
+        drawerViewport = drawer;
+        phoneViewport = phone;
+        portraitStage = portrait;
+        viewportHeight = height;
+        viewportTop = top;
+      },
+    );
+    const stopGestures = attachDrawerGestures(window, {
+      enabled: () => drawerViewport && !stageMode && !statusDialog,
+      viewportWidth: () => window.innerWidth,
+      contactsOpen: () => contactsOpen,
+      settingsOpen: () => settingsOpen,
+      drawerOpen: () => drawerOpen,
+      onOpenContacts: () => ontogglecontacts(),
+      onOpenSettings: () => ontogglesettings(),
+      onCloseDrawers: () => closeDrawers(),
+    });
     return () => {
-      media.removeEventListener("change", sync);
+      stopWatching();
+      stopGestures();
+      clearTimeout(stageControlsTimer);
     };
   });
 </script>
 
-<svelte:window onkeydown={handleDrawerKeydown} />
+<svelte:window onkeydown={handleEscape} />
 
-<main class="communications-page">
+<main
+  class="communications-page"
+  class:presentation-mode={stageMode}
+  class:portrait-presentation={stageMode && portraitStage}
+  style:height={stageMode && viewportHeight ? `${viewportHeight}px` : null}
+  style:top={stageMode ? `${viewportTop}px` : null}
+>
   <ConversationHeader
+    onpeerdetails={activeContact ? showActiveContact : null}
     {peerLabel}
     {pairingId}
     {peerVerified}
     {peerStatus}
     {peerActionsReady}
-    {notice}
     {contactsOpen}
     {settingsOpen}
     {conversationBusy}
@@ -262,7 +410,6 @@
     hasMessages={messages.length > 0}
     {callLive}
     {callBusy}
-    {ondismissnotice}
     {ontogglecontacts}
     {ontogglesettings}
     {onsaveconversation}
@@ -272,12 +419,15 @@
 
   <div
     class="conversation-workspace"
-    class:contacts-open={contactsOpen}
+    class:contacts-open={contactsOpen && !stageMode}
     class:settings-open={settingsOpen}
   >
-    {#if contactsOpen}
+    {#if contactsOpen && !stageMode}
       <ContactsSidebar
+        ondetails={(contact: Contact) => (statusDialog = contact)}
+        onstatus={() => (statusDialog = "own")}
         {contacts}
+        groupsAvailable={contextAvailable && identityConfigured}
         drawerMode={drawerViewport}
         activeRelationshipId={relationshipId}
         pendingContactName={pairingSetupStep === 1 && pairingSetupActive
@@ -299,128 +449,42 @@
       ></button>
     {/if}
 
-    <div class="conversation-core" inert={drawerOpen}>
-      {#if pairingSetupActive || mediaState.incoming || callLive}
-        <div class="conversation-notifications">
-          {#if pairingSetupActive}
-            <section
-              class="conversation-notification pairing-notification"
-              role="status"
-              aria-label={pairingSetupStep === 2
-                ? "Identity verification"
-                : "Contact pairing setup"}
-            >
-              <span class="pairing-notification-icon" aria-hidden="true">
-                <Icon name={pairingSetupStep === 2 ? "shield" : "user-plus"} />
-              </span>
-              <div class="conversation-notification__copy">
-                <strong>
-                  {pairingSetupStep === 2
-                    ? `Pairing complete · verify ${pairingSetupName || "contact"}`
-                    : `Finish pairing ${pairingSetupName || "new contact"}`}
-                </strong>
-                <span>
-                  {pairingSetupStep === 2
-                    ? "Pairing is complete. Verify the contact’s identity before sending."
-                    : "The contact name and pasted link are retained while this app stays open."}
-                </span>
-              </div>
-              <div class="conversation-notification__actions">
-                <button
-                  class="icon-label"
-                  disabled={!pairingSetupHandshake}
-                  onclick={() =>
-                    oncopy(
-                      pairingSetupHandshake,
-                      "Pairing link copied. Clear your clipboard after sharing.",
-                    )}
-                >
-                  <Icon name="copy" />Copy my link
-                </button>
-                <button class="primary icon-label" onclick={onresumepairing}>
-                  <Icon name="user-plus" />{pairingSetupStep === 2
-                    ? "Verify identity"
-                    : "Continue pairing"}
-                </button>
-              </div>
-            </section>
-          {/if}
-
-          {#if mediaState.incoming}
-            <section
-              class="conversation-notification incoming-call-notification"
-              role="alert"
-              aria-label="Presentation request"
-            >
-              <span class="call-live-dot" aria-hidden="true"></span>
-              <div class="conversation-notification__copy">
-                <strong>Presentation request</strong>
-                <span>Accept to view or share screen, camera, or audio.</span>
-              </div>
-              <div class="conversation-notification__actions">
-                <button
-                  class="primary icon-label"
-                  disabled={Boolean(incomingCallAction)}
-                  onclick={() => actOnIncomingCall("accept", onaccept)}
-                >
-                  <Icon name="monitor" />{incomingCallAction === "accept"
-                    ? "Accepting…"
-                    : "Accept"}
-                </button>
-                <button
-                  class="icon-label"
-                  disabled={Boolean(incomingCallAction)}
-                  onclick={() => actOnIncomingCall("reject", onreject)}
-                >
-                  <Icon name="close" />{incomingCallAction === "reject"
-                    ? "Declining…"
-                    : "Reject"}
-                </button>
-              </div>
-            </section>
-          {:else if callLive}
-            <section
-              class="conversation-notification ongoing-call-notification"
-              aria-label="Active presentation"
-            >
-              <span class="call-live-dot" aria-hidden="true"></span>
-              <div
-                class="conversation-notification__copy"
-                role="status"
-                aria-live="polite"
-              >
-                <strong>{callStateLabel}</strong>
-                <span>{ongoingCallDetail}</span>
-              </div>
-              <div class="conversation-notification__actions">
-                <button
-                  class="icon-label"
-                  aria-pressed={callPanelOpen}
-                  disabled={Boolean(ongoingCallAction)}
-                  onclick={() => (callPanelOpen = !callPanelOpen)}
-                >
-                  <Icon name="monitor" />{callPanelOpen
-                    ? "Hide stream panel"
-                    : "Show stream panel"}
-                </button>
-                <button
-                  class="danger-button icon-label"
-                  disabled={Boolean(ongoingCallAction)}
-                  onclick={() => actOnOngoingCall("hangup", onhangup)}
-                >
-                  <Icon name="close" />{ongoingCallAction === "hangup"
-                    ? "Ending…"
-                    : "End presentation"}
-                </button>
-              </div>
-            </section>
-          {/if}
-        </div>
-      {/if}
+    <div
+      class="conversation-core"
+      class:presentation-chat-open={chatVisible}
+      inert={drawerOpen}
+    >
+      <ConversationNotifications
+        {mediaState}
+        {callLive}
+        {callStateLabel}
+        {callPanelOpen}
+        pairingActive={pairingSetupActive}
+        pairingName={pairingSetupName}
+        pairingStep={pairingSetupStep}
+        pairingHandshake={pairingSetupHandshake}
+        {incomingCallAction}
+        {ongoingCallAction}
+        {oncopy}
+        {onresumepairing}
+        onaccept={(sessionId: string) =>
+          actOnIncomingCall("accept", onaccept, sessionId)}
+        onreject={(sessionId: string) =>
+          actOnIncomingCall("reject", onreject, sessionId)}
+        onhangup={() => actOnOngoingCall("hangup", onhangup)}
+        ontogglecallpanel={() => (callPanelOpen = !callPanelOpen)}
+      />
 
       <CallPanel
         state={mediaState}
         active={callPanelOpen}
+        expanded={stageMode}
+        toolsOpen={presentationToolsOpen}
+        onclosetools={() => setPresentationTools(false)}
+        {floatingControls}
+        fullscreen={appFullscreen}
+        ontogglefullscreen={toggleFullscreen}
+        onstageinteraction={floatingControls ? revealStageControls : undefined}
         {capabilities}
         {onready}
         {onshare}
@@ -428,143 +492,192 @@
         {onqualitychange}
         canOpenPermissionSettings={platform?.os === "android"}
         {onopenpermissions}
-      />
-
-      <ConversationTimeline
-        {pairingId}
-        {messagesReady}
-        {messages}
-        unlinked={fileTransferPresentation.unlinked}
       >
-        {#if historyTrimmed && contextAvailable}
-          <p class="empty">
-            Earlier messages were cleared from this conversation.
-          </p>
-        {/if}
-        {#if localServiceState === "starting"}
-          <p class="empty">Loading conversation…</p>
-        {:else if !contextAvailable}
-          <div class="empty-state">
-            <span class="empty-state-icon" aria-hidden="true">
-              <Icon name="refresh" size={24} />
-            </span>
-            <strong>Conversation unavailable</strong>
-            <span>Reconnect to the local service to load messages.</span>
-            <button class="icon-label" onclick={onretry}>
-              <Icon name="refresh" />Retry connection
-            </button>
-          </div>
-        {:else if messages.length === 0 && fileTransferPresentation.unlinked.length === 0}
-          <div class="empty-state">
-            <span class="empty-state-icon" aria-hidden="true">
-              <Icon name={pairingId ? "message" : "user-plus"} size={24} />
-            </span>
-            <strong>
-              {pairingId ? "No messages yet" : "Choose a contact"}
-            </strong>
-            <span>
-              {pairingId
-                ? "Write a message or attach a file to begin."
-                : "Add a trusted contact or open your contacts to start a conversation."}
-            </span>
-            {#if !pairingId}
-              <div class="empty-state-actions">
-                <button class="primary icon-label" onclick={onaddcontact}>
-                  <Icon name="user-plus" />Add contact
-                </button>
-                <button
-                  class="icon-label"
-                  onclick={() => {
-                    if (!contactsOpen) ontogglecontacts();
-                  }}
-                >
-                  <Icon name="contacts" />View contacts
-                </button>
-              </div>
-            {/if}
-          </div>
-        {/if}
+        {#snippet stageControls()}
+          <PresentationStageControls
+            {floatingControls}
+            {appFullscreen}
+            revealed={stageControlsVisible}
+            {presentationMode}
+            {stageMode}
+            presentationChatOpen={chatVisible}
+            {presentationToolsOpen}
+            {settingsOpen}
+            hangupBusy={Boolean(ongoingCallAction)}
+            bind:openChatButton
+            bind:toolsToggleButton
+            ontogglefullscreen={toggleFullscreen}
+            onopenchat={() => setPresentationChat(true)}
+            ontoggletools={() =>
+              void setPresentationTools(!presentationToolsOpen)}
+            ontogglesettings={() => {
+              presentationToolsOpen = false;
+              ontogglesettings();
+            }}
+            onhangup={() => actOnOngoingCall("hangup", onhangup)}
+          />
+        {/snippet}
+      </CallPanel>
 
-        {#each messages as message (message.messageId)}
-          {@const replyTarget = findReplyTarget(
-            messages,
-            message.payload.replyTo,
-          )}
-          {#if message.payload?.kind === "file_offer"}
+      <div
+        id="stream-chat"
+        class="stream-chat"
+        hidden={stageMode && !chatVisible}
+        role={stageMode ? "complementary" : undefined}
+        aria-label={stageMode ? "Messages" : undefined}
+      >
+        {#if stageMode && chatVisible}
+          <header class="sidebar-head stream-chat-header">
+            <h2>Messages</h2>
+            <button
+              bind:this={closeChatButton}
+              class="sidebar-close ghost"
+              aria-label="Close messages"
+              title="Close messages"
+              onclick={() => setPresentationChat(false)}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
+        {/if}
+        <ConversationTimeline
+          {pairingId}
+          {messagesReady}
+          {messages}
+          unlinked={fileTransferPresentation.unlinked}
+        >
+          {#if historyTrimmed && contextAvailable}
+            <p class="empty">
+              Earlier messages were cleared from this conversation.
+            </p>
+          {/if}
+          {#if localServiceState === "starting"}
+            <p class="empty">Loading conversation…</p>
+          {:else if !contextAvailable}
+            <div class="empty-state">
+              <span class="empty-state-icon" aria-hidden="true">
+                <Icon name="refresh" size={24} />
+              </span>
+              <strong>Conversation unavailable</strong>
+              <span>Reconnect to the local service to load messages.</span>
+              <button
+                class="icon-label"
+                aria-label="Retry connection"
+                title="Retry connection"
+                onclick={onretry}
+              >
+                <Icon name="refresh" />Retry
+              </button>
+            </div>
+          {:else if messages.length === 0 && fileTransferPresentation.unlinked.length === 0}
+            <div class="empty-state">
+              <span class="empty-state-icon" aria-hidden="true">
+                <Icon name={pairingId ? "message" : "user-plus"} size={24} />
+              </span>
+              <strong>
+                {pairingId ? "No messages yet" : "Choose a contact"}
+              </strong>
+              {#if !pairingId}
+                <div class="empty-state-actions">
+                  <button class="primary icon-label" onclick={onaddcontact}>
+                    <Icon name="user-plus" />Add contact
+                  </button>
+                  <button
+                    class="icon-label"
+                    onclick={() => {
+                      if (!contactsOpen) ontogglecontacts();
+                    }}
+                  >
+                    <Icon name="contacts" />View contacts
+                  </button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          {#each messages as message (message.messageId)}
+            {@const replyTarget = findReplyTarget(
+              messages,
+              message.payload.replyTo,
+            )}
+            {#if message.payload?.kind === "file_offer"}
+              <MessageBubble
+                {message}
+                authorLabel={messageAuthor(message)}
+                {replyTarget}
+                replyAuthorLabel={messageAuthor(replyTarget)}
+                transfer={fileTransferPresentation.byMessageId.get(
+                  message.messageId,
+                ) || null}
+                {onview}
+                onreceive={onreceivefile}
+                {canChooseDestination}
+                {oncopy}
+                canPeerActions={peerActionsReady}
+                onsave={onsavefile}
+                onremove={onremovefile}
+                onpause={onpausefile}
+                {ondeletefile}
+                onnote={onattachnote}
+                {onreply}
+                {onjumptoreply}
+              />
+            {:else}
+              <MessageBubble
+                {message}
+                authorLabel={messageAuthor(message)}
+                replyAuthorLabel={messageAuthor(replyTarget)}
+                {oncopy}
+                ondelete={ondeletemessage}
+                canPeerActions={peerActionsReady}
+                {onreply}
+                {onjumptoreply}
+                {replyTarget}
+              />
+            {/if}
+          {/each}
+
+          {#each fileTransferPresentation.unlinked as transfer (`${transfer.outgoing ? "sent" : "received"}:${transfer.transferId}`)}
             <MessageBubble
-              {message}
-              authorLabel={messageAuthor(message)}
-              {replyTarget}
-              replyAuthorLabel={messageAuthor(replyTarget)}
-              transfer={fileTransferPresentation.byMessageId.get(
-                message.messageId,
-              ) || null}
+              {transfer}
+              authorLabel={transfer.outgoing
+                ? identityName.trim() || "You"
+                : peerLabel}
+              timestamp={transfer.observedAt
+                ? new Date(transfer.observedAt).toISOString()
+                : ""}
               {onview}
-              onreceive={onreceivefile}
-              {canChooseDestination}
               {oncopy}
-              canPeerActions={peerActionsReady}
               onsave={onsavefile}
               onremove={onremovefile}
               onpause={onpausefile}
-              {ondeletefile}
-              onnote={onattachnote}
-              {onreply}
-              {onjumptoreply}
             />
-          {:else}
-            <MessageBubble
-              {message}
-              authorLabel={messageAuthor(message)}
-              replyAuthorLabel={messageAuthor(replyTarget)}
-              {oncopy}
-              ondelete={ondeletemessage}
-              canPeerActions={peerActionsReady}
-              {onreply}
-              {onjumptoreply}
-              {replyTarget}
-            />
-          {/if}
-        {/each}
+          {/each}
+        </ConversationTimeline>
 
-        {#each fileTransferPresentation.unlinked as transfer (`${transfer.outgoing ? "sent" : "received"}:${transfer.transferId}`)}
-          <MessageBubble
-            {transfer}
-            authorLabel={transfer.outgoing
-              ? identityName.trim() || "You"
-              : peerLabel}
-            timestamp={transfer.observedAt
-              ? new Date(transfer.observedAt).toISOString()
-              : ""}
-            {onview}
-            {oncopy}
-            onsave={onsavefile}
-            onremove={onremovefile}
-            onpause={onpausefile}
+        {#if pairingId}
+          <Composer
+            android={platform?.os === "android"}
+            {onsend}
+            {onattach}
+            {replyingTo}
+            {oncancelreply}
+            {removeFileMetadata}
+            disabled={!peerActionsReady}
+            disabledReason={!pairingId
+              ? "Open Contacts and add a contact before sending."
+              : !peerVerified
+                ? "Open this contact's details and verify it before sending."
+                : "Reconnect to the local service before sending."}
           />
-        {/each}
-      </ConversationTimeline>
-
-      {#if pairingId}
-        <Composer
-          {onsend}
-          {onattach}
-          {replyingTo}
-          {oncancelreply}
-          {removeFileMetadata}
-          disabled={!peerActionsReady}
-          disabledReason={!pairingId
-            ? "Open Contacts and add a contact before sending."
-            : !peerVerified
-              ? "Open this contact's details and verify it before sending."
-              : "Reconnect to the local service before sending."}
-        />
-      {/if}
+        {/if}
+      </div>
     </div>
 
     {#if settingsOpen}
       <SettingsSidebar
-        drawerMode={drawerViewport}
+        drawerMode={settingsDrawer}
+        focusOnOpen={stageMode}
         {localStatusOk}
         {localStatusLabel}
         {localServiceState}
@@ -574,6 +687,7 @@
         {platform}
         {storageBusy}
         bind:themeMode
+        {systemPrefersDark}
         bind:accent
         bind:customBase
         bind:customAccent
@@ -603,6 +717,16 @@
     {/if}
   </div>
 </main>
+
+{#if statusDialog}
+  <StatusDialog
+    contact={statusDialog === "own" ? null : statusDialog}
+    {contacts}
+    {removeFileMetadata}
+    onupdatelabel={onupdatecontactlabel}
+    onclose={() => (statusDialog = null)}
+  />
+{/if}
 
 {#if contextAvailable && !identityConfigured}
   <FirstRunDialog

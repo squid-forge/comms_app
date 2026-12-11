@@ -15,9 +15,16 @@
   display: none;
 }
 
-.call-stage {
+.call-stage-frame {
   position: relative;
   min-height: 300px;
+}
+
+.call-stage {
+  /* The chrome below reflows against the video window itself, so a resized
+     stage keeps its controls fitted to what the picture can spare. */
+  container: stage / size;
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--line-subtle);
   border-radius: 12px;
@@ -64,13 +71,59 @@
 .call-stage .local-preview:not([hidden]):not(.full) {
   position: absolute;
   z-index: 2;
-  inset: auto 10px 10px auto;
+  inset: auto 44px 10px auto;
   width: clamp(96px, 30%, 150px);
   height: clamp(64px, 30%, 100px);
   max-height: 40%;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 9px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+/* Swap: when the local share is featured it takes the stage and the incoming
+   feed moves to the corner thumbnail. */
+.call-stage.featured-local
+  :is(video, .screen-frame, .remote-frame-hold):not(.local-preview):not(
+    [hidden]
+  ) {
+  position: absolute;
+  z-index: 2;
+  inset: auto 44px 10px auto;
+  width: clamp(96px, 30%, 150px);
+  height: clamp(64px, 30%, 100px);
+  max-height: 40%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+/* A small video window shrinks its corner previews so the picture keeps the
+   room it needs; both thumbnail variants follow the same fit rules. */
+@container stage ((max-width: 460px) or (max-height: 280px)) {
+  .call-stage .local-preview:not([hidden]):not(.full),
+  .call-stage.featured-local
+    :is(video, .screen-frame, .remote-frame-hold):not(.local-preview):not(
+      [hidden]
+    ) {
+    inset: auto 38px 6px auto;
+    width: clamp(68px, 26%, 104px);
+    height: clamp(46px, 26%, 70px);
+    max-height: 34%;
+    border-radius: 7px;
+  }
+}
+
+@container stage ((max-width: 320px) or (max-height: 200px)) {
+  .call-stage .local-preview:not([hidden]):not(.full),
+  .call-stage.featured-local
+    :is(video, .screen-frame, .remote-frame-hold):not(.local-preview):not(
+      [hidden]
+    ) {
+    inset: auto 30px 4px auto;
+    width: clamp(52px, 24%, 78px);
+    height: clamp(36px, 24%, 52px);
+    max-height: 30%;
+  }
 }
 
 .call-tools {
@@ -189,6 +242,15 @@
   font-size: 0.65rem;
 }
 
+@media (pointer: coarse) {
+  .compact-toggle,
+  .compact-quality,
+  .compact-share,
+  .transfer-pause {
+    min-height: 44px;
+  }
+}
+
 .file-caption {
   margin: 3px 0 0;
   color: var(--text);
@@ -210,6 +272,7 @@
   z-index: 75;
   inset: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 18px;
 }
@@ -228,6 +291,7 @@
 .viewer-panel {
   position: relative;
   width: min(1000px, 100%);
+  max-width: 100%;
   max-height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -297,7 +361,7 @@
     margin-inline: 6px;
   }
 
-  .call-stage {
+  .call-stage-frame {
     min-height: 240px;
   }
 }

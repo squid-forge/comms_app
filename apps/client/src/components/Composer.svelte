@@ -20,6 +20,7 @@
   export let replyingTo: Message | null = null;
   export let oncancelreply: () => void = () => {};
   export let disabled = false;
+  export let android = false;
   export let removeFileMetadata = true;
   export let disabledReason =
     "Open Contacts and add a contact before sending messages.";
@@ -259,6 +260,7 @@
 
 <section
   class="panel composer"
+  class:android
   class:drop-active={dragActive}
   aria-label="Compose message"
   ondragenter={(event) => {
@@ -423,7 +425,7 @@
             ? "Add a note…"
             : replyingTo
               ? "Write a reply…"
-              : "Write…"}
+              : "Message…"}
         aria-label="Message"
         aria-describedby={composerError
           ? "composer-guidance"
@@ -475,11 +477,15 @@
 <style>
   section.composer {
     position: relative;
-    padding: 12px clamp(12px, 2.4vw, 34px)
-      max(14px, env(safe-area-inset-bottom));
+    padding: 6px clamp(12px, 2.4vw, 34px);
     border-color: color-mix(in srgb, var(--line) 66%, transparent);
     background: var(--panel);
     box-shadow: none;
+  }
+
+  section.composer.android {
+    padding-top: 12px;
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
   }
 
   section.composer > * {
@@ -494,8 +500,8 @@
     gap: 4px;
     padding: 5px;
     border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-    border-radius: 6px;
-    background: var(--soft);
+    border-radius: 20px;
+    background: var(--surface-2);
     box-shadow: none;
     transition:
       border-color 140ms ease,
@@ -515,7 +521,7 @@
     height: 40px;
     min-height: 40px;
     border: 0;
-    border-radius: 5px;
+    border-radius: 50%;
     color: var(--muted);
     background: transparent !important;
   }
@@ -534,10 +540,15 @@
     min-height: max(40px, calc(1.45em + 18px));
     padding: 9px 10px;
     border: 0;
-    border-radius: 5px;
+    border-radius: 8px;
     background: transparent;
     box-shadow: none;
     line-height: 1.45;
+  }
+
+  section.composer textarea::placeholder {
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   section.composer textarea:focus-visible {
@@ -550,7 +561,7 @@
     width: 40px;
     min-height: 40px;
     padding: 0;
-    border-radius: 5px;
+    border-radius: 50%;
     box-shadow: none;
   }
 
@@ -601,12 +612,16 @@
 
   @media (max-width: 520px) {
     section.composer {
-      padding: 8px 8px max(12px, env(safe-area-inset-bottom));
+      padding-inline: 8px;
+    }
+
+    section.composer.android {
+      padding-top: 8px;
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
     }
 
     section.composer form {
       grid-template-columns: 40px 40px minmax(0, 1fr) 40px;
-      border-radius: 6px;
     }
   }
 

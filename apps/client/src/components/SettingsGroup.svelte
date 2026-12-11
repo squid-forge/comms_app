@@ -2,13 +2,13 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
-  export let eyebrow: string;
   export let title: string;
-  export let description: string;
+  export let description = "";
   export let icon = "settings";
   export let tone:
     | "accent"
     | "profile"
+    | "session"
     | "runtime"
     | "infrastructure"
     | "appearance"
@@ -16,20 +16,24 @@
     | "diagnostics"
     | "about" = "accent";
   export let open = false;
+  export let onopenchange: ((open: boolean) => void) | undefined = undefined;
   export let badge = "";
   export let badgeLabel = "";
   export let children: Snippet | undefined = undefined;
 </script>
 
-<details class={`settings-section settings-tone-${tone}`} bind:open>
+<details
+  class={`settings-section settings-tone-${tone}`}
+  bind:open
+  ontoggle={(event) => onopenchange?.(event.currentTarget.open)}
+>
   <summary class:has-badge={Boolean(badge)}>
     <span class="settings-group-icon" aria-hidden="true">
       <Icon name={icon} size={17} />
     </span>
     <span class="settings-group-copy">
-      <span class="eyebrow">{eyebrow}</span>
       <strong>{title}</strong>
-      <small>{description}</small>
+      {#if description}<small>{description}</small>{/if}
     </span>
     {#if badge}
       <span class="issue-badge" aria-label={badgeLabel} title={badgeLabel}>
@@ -51,36 +55,63 @@
   }
 
   summary {
-    min-height: 54px;
+    min-height: 44px;
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) 17px;
+    grid-template-columns: 28px minmax(0, 1fr) 16px;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    padding: 4px 6px;
+    border-radius: var(--radius-lg);
     cursor: pointer;
     list-style: none;
   }
 
   summary.has-badge {
-    grid-template-columns: 36px minmax(0, 1fr) auto 17px;
+    grid-template-columns: 28px minmax(0, 1fr) auto 16px;
   }
 
   summary::-webkit-details-marker {
     display: none;
   }
 
+  summary:hover {
+    background: var(--surface-hover);
+  }
+
+  details[open] summary {
+    background: color-mix(in srgb, var(--settings-tone) 7%, transparent);
+  }
+
   .settings-group-icon {
-    width: 36px;
-    height: 36px;
+    width: 28px;
+    height: 28px;
     display: grid;
     place-items: center;
     border: 0;
-    border-radius: 0;
-    color: var(--muted);
-    background: transparent;
+    border-radius: 8px;
+    color: color-mix(in srgb, var(--settings-tone) 88%, var(--text));
+    background: color-mix(in srgb, var(--settings-tone) 16%, var(--panel));
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--settings-tone) 28%, transparent);
+    transition:
+      color 140ms ease,
+      background-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  details[open] .settings-group-icon {
+    color: color-mix(in srgb, var(--settings-tone) 92%, var(--text));
+    background: color-mix(in srgb, var(--settings-tone) 24%, var(--panel));
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--settings-tone) 42%, transparent);
   }
 
   .settings-tone-profile {
     --settings-tone: var(--settings-profile);
+  }
+
+  .settings-tone-session {
+    --settings-tone: var(--settings-session);
   }
 
   .settings-tone-runtime {
@@ -113,12 +144,6 @@
     display: block;
   }
 
-  .settings-group-copy .eyebrow {
-    margin-bottom: 2px;
-    color: var(--settings-tone);
-    font-size: 0.62rem;
-  }
-
   .settings-group-copy strong,
   .settings-group-copy small {
     overflow: hidden;
@@ -127,13 +152,20 @@
   }
 
   .settings-group-copy strong {
-    font-size: 0.84rem;
+    color: color-mix(in srgb, var(--settings-tone) 78%, var(--text));
+    font-size: 0.85rem;
+    font-weight: 720;
+    letter-spacing: -0.005em;
+    line-height: 1.25;
+    transition: color 140ms ease;
   }
 
   .settings-group-copy small {
-    margin-top: 2px;
+    margin-top: 1px;
     color: var(--muted);
-    font-size: 0.68rem;
+    font-size: 0.67rem;
+    line-height: 1.3;
+    opacity: 0.9;
   }
 
   .settings-group-chevron {
@@ -150,11 +182,8 @@
   }
 
   .settings-group-content {
-    padding-top: 14px;
+    padding: 6px 4px 8px;
     border-top: 1px solid var(--line-subtle);
-  }
-
-  details[open] summary {
-    padding-bottom: 12px;
+    margin-top: 2px;
   }
 </style>

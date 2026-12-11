@@ -72,6 +72,7 @@ pub fn run() {
                     app.handle(),
                     setup_backend.clone(),
                     EmbeddedProfile::Temporary,
+                    None,
                 );
             }
             Ok(())
@@ -99,6 +100,7 @@ fn start_embedded_backend_supervisor<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     backend: Arc<secure_comms_backend::EmbeddedBackendController>,
     profile: EmbeddedProfile,
+    restore_passphrase: Option<secure_comms_backend::Passphrase>,
 ) {
     match backend.reserve_start() {
         Ok(Some(info)) => {
@@ -139,6 +141,7 @@ fn start_embedded_backend_supervisor<R: tauri::Runtime>(
                 public_dir,
                 public_asset_hashes,
                 profile,
+                restore_passphrase,
             )) {
                 Ok(info) => {
                     println!(
@@ -171,6 +174,7 @@ fn start_embedded_backend(
     public_dir: PathBuf,
     public_asset_hashes: HashMap<String, [u8; 32]>,
     profile: EmbeddedProfile,
+    restore_passphrase: Option<secure_comms_backend::Passphrase>,
 ) -> Result<secure_comms_backend::EmbeddedBackend> {
     std::fs::create_dir_all(&app_data_dir).with_context(|| {
         format!(
@@ -183,6 +187,7 @@ fn start_embedded_backend(
         public_dir,
         public_asset_hashes,
         profile,
+        restore_passphrase,
     )
 }
 

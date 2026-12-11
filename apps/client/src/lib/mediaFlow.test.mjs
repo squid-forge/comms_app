@@ -7,9 +7,8 @@ import {
   isAllowedMediaPacketMimeType,
   keepNewestMediaItems,
   livePlaybackAdjustment,
-  mediaQueueExceeded,
   shareSourcesChanged,
-  takeOldestMediaItem,
+  stageStatusBadges,
 } from "./mediaFlow.ts";
 import { hasRenderableVideoFrame } from "./remotePlaybackHandoff.ts";
 
@@ -30,6 +29,138 @@ test("presentation summary reports both sending and receiving state", () => {
     callMediaSummary({ callState: "connected" }),
     "Choose what to share to start streaming",
   );
+});
+
+test("presentation summary names relayed and direct peer routes", () => {
+  assert.equal(
+    callMediaSummary({
+      callState: "streaming",
+      remoteReady: true,
+      remoteCameraEnabled: true,
+      remoteConnection: "relay",
+    }),
+    "Receiving camera over a relayed route",
+  );
+  assert.equal(
+    callMediaSummary({
+      callState: "streaming",
+      remoteReady: true,
+      remoteCameraEnabled: true,
+      remoteConnection: "direct",
+    }),
+    "Receiving camera over a direct route",
+  );
+  assert.equal(
+    callMediaSummary({
+      callState: "streaming",
+      remoteReady: true,
+      remoteCameraEnabled: true,
+      remoteConnection: "unknown",
+    }),
+    "Receiving camera",
+  );
+});
+
+test("stage badges summarize the visible share with sources and quality", () => {
+  assert.deepEqual(
+    stageStatusBadges({
+      callState: "streaming",
+      localStream: {},
+      screenEnabled: true,
+      micEnabled: true,
+      quality: "balanced",
+    }),
+    {
+      live: "Sharing",
+      sources: ["Screen", "Mic"],
+      quality: "Balanced · 480p",
+      path: "",
+    },
+  );
+  assert.deepEqual(
+    stageStatusBadges({
+      callState: "streaming",
+      remoteReady: true,
+      remoteCameraEnabled: true,
+      remoteMicEnabled: true,
+      remoteSystemAudioEnabled: true,
+      remoteQuality: "high",
+      screenEnabled: true,
+      localStream: {},
+      pathLabel: "Direct WebRTC · 30 ms",
+    }),
+    {
+      live: "Live",
+      sources: ["Camera", "Mic", "System audio"],
+      quality: "High · 720p",
+      // The path chip describes the local share; an incoming share owns
+      // the stage so the chip stays hidden.
+      path: "",
+    },
+  );
+  assert.deepEqual(stageStatusBadges({ callState: "connected" }), {
+    live: "",
+    sources: [],
+    quality: "",
+    path: "",
+  });
+});
+
+test("stage badges surface weak local paths", () => {
+  assert.equal(
+    stageStatusBadges({
+      callState: "streaming",
+      localStream: {},
+      pathLabel: "WebRTC relay",
+      pathQuality: "poor",
+    }).path,
+    "WebRTC relay · weak",
+  );
+  assert.equal(
+    stageStatusBadges({
+      callState: "streaming",
+      localStream: {},
+      pathLabel: "Direct WebRTC · 32 ms",
+      pathQuality: "good",
+    }).path,
+    "Direct WebRTC · 32 ms",
+  );
+});
+
+test("stage badges follow the featured feed while both sides share", () => {
+  const state = {
+    callState: "streaming",
+    localStream: {},
+    screenEnabled: true,
+    quality: "balanced",
+    pathLabel: "Direct WebRTC · 30 ms",
+    remoteReady: true,
+    remoteCameraEnabled: true,
+    remoteQuality: "high",
+  };
+  assert.deepEqual(stageStatusBadges(state, "local"), {
+    live: "Sharing",
+    sources: ["Screen"],
+    quality: "Balanced · 480p",
+    path: "Direct WebRTC · 30 ms",
+  });
+  assert.deepEqual(stageStatusBadges(state, "remote"), {
+    live: "Live",
+    sources: ["Camera"],
+    quality: "High · 720p",
+    // The path chip describes the local share and stays hidden while the
+    // incoming share owns the stage.
+    path: "",
+  });
+  assert.deepEqual(stageStatusBadges(state), stageStatusBadges(state, "remote"));
+  // Featuring the local share keeps describing the local share when no
+  // incoming share is live.
+  assert.deepEqual(stageStatusBadges({ callState: "streaming", localStream: {} }, "local"), {
+    live: "Sharing",
+    sources: [],
+    quality: "",
+    path: "",
+  });
 });
 
 test("active sharing distinguishes source updates from quality-only changes", () => {
@@ -77,18 +208,6 @@ test("closing a remote media source aborts and detaches its active buffer", () =
   closeMediaSource(mediaSource, sourceBuffer);
 
   assert.deepEqual(calls, ["abort", "remove", "end"]);
-});
-
-test("continuous media chunks leave the queue in capture order", () => {
-  const queue = [{ sequence: 0 }, { sequence: 1 }, { sequence: 2 }];
-  assert.equal(takeOldestMediaItem(queue).sequence, 0);
-  assert.equal(takeOldestMediaItem(queue).sequence, 1);
-  assert.deepEqual(queue, [{ sequence: 2 }]);
-});
-
-test("continuous media congestion is detected before chunks are discarded", () => {
-  assert.equal(mediaQueueExceeded(2, 2), false);
-  assert.equal(mediaQueueExceeded(3, 2), true);
 });
 
 test("compatibility playback keeps only the newest independently decodable segments", () => {

@@ -5,13 +5,15 @@ import {
   clearAndroidStorageDirectory,
   copySensitiveText,
 } from "../platform/tauri";
+import type { UiLogEntry } from "../lib/uiDiagnostics";
 import type { AppRuntime } from "./appRuntime.svelte.js";
 
 export class PlatformActionsController {
   constructor(private readonly host: AppRuntime) {}
-  copyFeedbackReport = () => {
+  /** Copy a diagnostics report; pass `entries` to copy one log tab only. */
+  copyFeedbackReport = (entries?: UiLogEntry[]) => {
     const report = formatAppDiagnostics({
-      entries: this.host.uiLogs,
+      entries: entries ?? this.host.uiLogs,
       paired: Boolean(this.host.context?.settings?.peer?.pairingId),
       socketState: this.host.socketState,
       localServiceState: this.host.localServiceState,

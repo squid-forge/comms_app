@@ -46,6 +46,10 @@ fn request_work(path: &str) -> Option<Work> {
         | "/api/client/session/checkpoint/history"
         | "/api/client/conversations/save"
         | "/api/files/save" => Work::Checkpoint,
+        "/api/client/status"
+        | "/api/client/contacts/{relationship}/status"
+        | "/api/client/qr-code"
+        | "/api/client/qr-scan" => Work::Preview,
         _ => return None,
     })
 }

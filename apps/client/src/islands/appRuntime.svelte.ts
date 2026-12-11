@@ -52,13 +52,18 @@ import { TransfersController } from "./transfersController.svelte.js";
 import { StateSyncController } from "./stateSyncController.svelte.js";
 
 export class AppRuntime {
-  constructor(private readonly onSessionEnded = () => {}) {}
+  constructor(private readonly onSessionEnded = () => {}) {
+    // Throttle and congestion warnings surface in the Diagnostics log.
+    this.infrastructureMetrics.onWarning = (message, detail) =>
+      this.logUi("warning", "media", message, detail);
+  }
 
   context: Context | null = $state<Context | null>(null);
   messages: Message[] = $state<Message[]>([]);
   messagesReady = $state(false);
   transfers: Transfer[] = $state<Transfer[]>([]);
-  notice: Notice = $state<Notice>(null);
+  majorNotice: Notice = $state<Notice>(null);
+  minorNotice: Notice = $state<Notice>(null);
   handshake = $state("");
   platform: PlatformInfo | null = $state<PlatformInfo | null>(null);
   media: MediaPipeline | null = $state<MediaPipeline | null>(null);
@@ -81,7 +86,7 @@ export class AppRuntime {
   fileRefreshSequence = $state(0);
   fileRefreshPending = $state(false);
   fileRefreshQueued = $state(false);
-  noticeTimer = $state(0);
+  private minorNoticeTimer = 0;
   stopped = $state(false);
   sessionEnded = $state(false);
   endingSession = $state(false);
@@ -162,9 +167,14 @@ export class AppRuntime {
       )
         return;
       await this.run(async () => {
-        if (this.platform?.family === "android")
-          await androidBackgroundMessaging(false);
         await api.endSession();
+        if (this.platform?.family === "android") {
+          // The bridge can be unavailable while Android changes activities.
+          // Session cleanup on the page must proceed after the backend ends.
+          void Promise.resolve()
+            .then(() => androidBackgroundMessaging(false))
+            .catch(() => {});
+        }
         this.completeSessionEnd();
       });
     } finally {
@@ -199,19 +209,33 @@ export class AppRuntime {
     message: string,
     level: "info" | "ok" | "error" = "info",
     detail?: unknown,
+    priority: "major" | "minor" = level === "error" ? "major" : "minor",
   ) => {
-    clearTimeout(this.noticeTimer);
-    this.notice = { message, level };
+    if (this.stopped) return;
     this.logUi(
       level === "error" ? "error" : "info",
       "notification",
       message,
       detail,
     );
-    this.noticeTimer = window.setTimeout(
-      () => (this.notice = null),
-      level === "error" ? 7000 : 3500,
+    if (priority === "major") {
+      this.majorNotice = { message, level };
+      return;
+    }
+    clearTimeout(this.minorNoticeTimer);
+    this.minorNotice = { message, level };
+    this.minorNoticeTimer = window.setTimeout(
+      () => (this.minorNotice = null),
+      2500,
     );
+  };
+  dismissMajorNotice = () => {
+    this.majorNotice = null;
+  };
+  clearNotices = () => {
+    clearTimeout(this.minorNoticeTimer);
+    this.minorNotice = null;
+    this.dismissMajorNotice();
   };
   logUi = (
     level: UiLogLevel,
@@ -225,7 +249,6 @@ export class AppRuntime {
     ].slice(0, 200);
   };
   run = async (fn: () => Promise<unknown>) => {
-    this.notice = null;
     try {
       return await fn();
     } catch (error) {
@@ -337,7 +360,8 @@ export class AppRuntime {
   }
   get callLive() {
     return (
-      this.mediaState.callState !== "idle" || Boolean(this.mediaState.incoming)
+      this.mediaState.callState !== "idle" ||
+      (this.mediaState.incoming?.length ?? 0) > 0
     );
   }
   get peerActionsReady() {

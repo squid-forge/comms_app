@@ -40,8 +40,8 @@ android {
         applicationId = "app.securecomms.client"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.1.0-alpha")
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3").toInt()
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.2.5-alpha")
     }
     signingConfigs {
         if (hasReleaseSigning) {

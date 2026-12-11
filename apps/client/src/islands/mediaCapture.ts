@@ -7,12 +7,8 @@ import {
   isFrameStreamMimeType,
   packetDurationMs,
 } from "./mediaCapturePolicy.js";
-import {
-  keepNewestMediaItems,
-  mediaErrorMessage as errorMessage,
-  mediaQueueExceeded,
-  takeOldestMediaItem,
-} from "../lib/mediaFlow.js";
+import { mediaErrorMessage as errorMessage } from "../lib/mediaFlow.js";
+import { mediaFrameClass } from "../lib/mediaFrameQueue.js";
 import {
   adaptiveRecorderBitrates,
   mediaQualityProfile,
@@ -25,11 +21,9 @@ import { openScreenCapture, openUserCapture } from "../platform/index.js";
 import { presentationMediaState } from "./mediaControlState.js";
 import { sendMediaBlob } from "./mediaPacketSender.js";
 import { composeCaptureOutput } from "./mediaCaptureComposition.js";
-import {
-  MediaSessionPipeline,
-  type ActiveShare,
-  type MediaBlobQueueItem,
-} from "./mediaSession.js";
+import { webrtcAvailable } from "../lib/webrtcSignal.js";
+import { MediaPublishingPipeline } from "./mediaPublishing.js";
+import type { ActiveShare } from "./mediaSession.js";
 
 const FALLBACK_PACKET_BYTES = 48 * 1024;
 const FALLBACK_PACKET_BATCH = 1;
@@ -39,15 +33,15 @@ const FALLBACK_REMOTE_QUEUE = 6;
 const FALLBACK_PENDING_BLOBS = 2;
 const EMPTY_RECORDER_SLICE_LIMIT = 3;
 
-export abstract class MediaCapturePipeline extends MediaSessionPipeline {
+export abstract class MediaCapturePipeline extends MediaPublishingPipeline {
   async startCapture({
     screen,
     camera,
     microphone,
     systemAudio = false,
     quality,
+    protocol = "app",
   }: ShareOptions) {
-    this.ensurePeer();
     if (!this.acceptedSessionId || this.acceptedSessionId !== this.sessionId) {
       throw new Error("wait for the presentation to connect before streaming");
     }
@@ -153,7 +147,8 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       this.elements.localPreview.srcObject = this.outputStream;
       this.elements.localPreview.hidden = false;
       this.elements.localPreview.play().catch(() => {});
-      if (attentionScreen)
+      const wantsWebRtc = protocol === "webrtc" && webrtcAvailable();
+      if (attentionScreen && !wantsWebRtc)
         this.attentionFrames.start(this.outputStream, profile);
       await this.sendControl("start", this.mediaState(this.activeShare));
       // Superseded starts have no authority to stop a newer publisher.
@@ -162,10 +157,17 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         await this.sendControl("stop").catch(() => {});
         return;
       }
-      if (attentionScreen) {
+      if (wantsWebRtc) {
+        this.beginWebRtcPublishing({
+          attentionScreen,
+          profile,
+          recorderMimeType,
+          captureGeneration,
+        });
+      } else if (attentionScreen) {
         const attentionEpoch = this.epoch;
-        this.attentionFrames.beginPublishing((frame) =>
-          this.queueBlob(frame, "image/jpeg", attentionEpoch),
+        this.beginAttentionPublishing((frame, meta) =>
+          this.queueBlob(frame, "image/jpeg", attentionEpoch, meta.fullFrame),
         );
       } else {
         this.startRecorder(profile, recorderMimeType);
@@ -233,8 +235,8 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       await this.sendControl("start", this.mediaState(share));
       if (this.epoch !== updateEpoch || !this.outputStream) return;
       if (attentionScreen) {
-        this.attentionFrames.beginPublishing((frame) =>
-          this.queueBlob(frame, "image/jpeg", updateEpoch),
+        this.beginAttentionPublishing((frame, meta) =>
+          this.queueBlob(frame, "image/jpeg", updateEpoch, meta.fullFrame),
         );
       } else {
         this.startRecorder(profile, recorderMimeType);
@@ -280,7 +282,11 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   }
 
   protected resetPublishingOutput(stopSources: boolean) {
-    this.mediaBlobQueue = [];
+    this.closeWebRtcPublisher();
+    this.activeProtocol = "app";
+    this.webrtcDirect = null;
+    this.reportActivePath("");
+    this.mediaFrameQueue.clear();
     this.emptyRecorderSlices = 0;
     const recorder = this.recorder;
     this.recorder = null;
@@ -367,6 +373,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   }
 
   protected startRecorder(profile: QualityProfile, selectedMimeType = "") {
+    this.reportActivePath("app");
     if (!window.MediaRecorder) {
       throw new Error("media recording is unavailable in this runtime");
     }
@@ -483,6 +490,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     mimeType: string,
     mediaEpoch: number,
     standalone = false,
+    fullFrame = standalone,
   ): Promise<void> {
     const sequence = this.sequence;
     this.sequence += 1;
@@ -499,23 +507,23 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       mediaEpoch,
       sequence,
       capturedAtMs,
-      standalone,
+      // A complete picture is independently renderable, so it travels with the
+      // same wire flag as a standalone clip and viewers can jump straight to it.
+      standalone: standalone || fullFrame,
+      fullFrame,
       frameDeltaMs,
     };
-    this.mediaBlobQueue.push(next);
-    const queueCapacity = this.maxPendingBlobs();
-    this.reportMediaQueue();
-    if (
-      standalone &&
-      mediaQueueExceeded(this.mediaBlobQueue.length, queueCapacity)
-    ) {
-      const dropped = Math.max(0, this.mediaBlobQueue.length - 1);
-      keepNewestMediaItems(this.mediaBlobQueue, 1);
-      this.reportMediaQueue(dropped);
-      return this.drainMediaSendQueue();
-    }
-    if (mediaQueueExceeded(this.mediaBlobQueue.length, queueCapacity)) {
-      this.reportMediaQueue(1);
+    const outcome = this.mediaFrameQueue.push(
+      {
+        sequence,
+        mediaEpoch,
+        frameClass: mediaFrameClass(mimeType, standalone, fullFrame),
+        payload: next,
+      },
+      this.maxPendingBlobs(),
+    );
+    this.reportMediaQueue(outcome.dropped);
+    if (outcome.streamRestartRequired) {
       // Dropping one chunk from a continuous WebM stream makes all following
       // chunks undecodable. Reset the epoch so the receiver gets fresh init data.
       this.setState({
@@ -532,33 +540,34 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     const sending = this.sendQueuedMedia().finally(() => {
       if (this.mediaSendPromise !== sending) return;
       this.mediaSendPromise = null;
-      if (this.mediaBlobQueue.length) void this.drainMediaSendQueue();
+      if (this.mediaFrameQueue.size) void this.drainMediaSendQueue();
     });
     this.mediaSendPromise = sending;
     return sending;
   }
 
   protected async sendQueuedMedia(): Promise<void> {
-    while (this.mediaBlobQueue.length) {
-      const next = takeOldestMediaItem<MediaBlobQueueItem>(this.mediaBlobQueue);
+    while (this.mediaFrameQueue.size) {
+      const next = this.mediaFrameQueue.take();
       this.reportMediaQueue();
       if (!next) break;
-      if (next.mediaEpoch !== this.epoch) {
+      const item = next.payload;
+      if (item.mediaEpoch !== this.epoch) {
         continue;
       }
       try {
         await sendMediaBlob({
-          ...next,
+          ...item,
           sessionId: this.sessionId,
           isCurrent: () =>
-            next.mediaEpoch === this.epoch && Boolean(this.acceptedSessionId),
-          durationMs: packetDurationMs(next, this.recorderSliceMs()),
+            item.mediaEpoch === this.epoch && Boolean(this.acceptedSessionId),
+          durationMs: packetDurationMs(item, this.recorderSliceMs()),
           packetBytes: this.packetBytes(),
           packetBatch: this.packetBatchPackets(),
           onBatch: (metric) => this.onMetric({ kind: "sent", ...metric }),
         });
       } catch (error) {
-        if (await this.discardEndedMediaFailure(next.mediaEpoch)) continue;
+        if (await this.discardEndedMediaFailure(item.mediaEpoch)) continue;
         const message =
           error instanceof Error
             ? error.message
@@ -566,8 +575,8 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
         this.setState({
           lastError: message,
         });
-        if (!next.standalone && next.mediaEpoch === this.epoch) {
-          if (isFrameStreamMimeType(next.mimeType)) {
+        if (!item.standalone && item.mediaEpoch === this.epoch) {
+          if (isFrameStreamMimeType(item.mimeType)) {
             // Progressive JPEG patches are loss tolerant: drop the failed
             // atlas and ask the transport for a full reset frame so the
             // receiver's canvas heals within the same epoch. A capture
@@ -629,12 +638,12 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
     this.epoch += 1;
     const restartEpoch = this.epoch;
     this.sequence = 0;
-    this.mediaBlobQueue = [];
+    this.mediaFrameQueue.clear();
     if (this.attentionFrames.active) {
       await this.sendControl("start", this.mediaState(share));
       if (this.epoch !== restartEpoch || !this.attentionFrames.active) return;
-      this.attentionFrames.beginPublishing((frame) =>
-        this.queueBlob(frame, "image/jpeg", restartEpoch),
+      this.beginAttentionPublishing((frame, meta) =>
+        this.queueBlob(frame, "image/jpeg", restartEpoch, meta.fullFrame),
       );
       this.persistCallSession("connected");
       this.setState({ lastError: "" });
@@ -658,6 +667,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
       share,
       this.epoch,
       this.attentionFrames.active,
+      this.streamConnection(),
     );
   }
 
@@ -704,7 +714,7 @@ export abstract class MediaCapturePipeline extends MediaSessionPipeline {
   protected reportMediaQueue(dropped = 0) {
     this.onMetric({
       kind: "queue",
-      depth: this.mediaBlobQueue.length,
+      depth: this.mediaFrameQueue.size,
       capacity: this.maxPendingBlobs(),
       dropped,
     });

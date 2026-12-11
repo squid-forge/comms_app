@@ -1,5 +1,6 @@
 import { sanitizeDisplayName } from "./sanitize.ts";
 import { isRecord } from "./validation.ts";
+import { normalizeLabel } from "./contactManagement.ts";
 
 const MAX_CONTACTS = 64;
 
@@ -11,6 +12,8 @@ export interface Contact {
   nickname: string;
   verified: boolean;
   lastSeenAt: string;
+  /** Contact-management label; empty or missing means unlabeled. */
+  label?: string;
 }
 
 type ContactInput = Omit<Contact, "lastSeenAt"> & {
@@ -120,6 +123,14 @@ export function contactInitials(nickname: string): string {
   return initials.join("").toLocaleUpperCase();
 }
 
+export function avatarHue(seed: string): number {
+  let hash = 2166136261;
+  for (const character of seed) {
+    hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), 16777619);
+  }
+  return Math.abs(hash) % 360;
+}
+
 function normalizeContact(value: unknown): Contact | null {
   if (!isRecord(value)) return null;
   const pairingId =
@@ -137,6 +148,8 @@ function normalizeContact(value: unknown): Contact | null {
     Number.isFinite(Date.parse(value.lastSeenAt))
       ? new Date(value.lastSeenAt).toISOString()
       : "";
+  // The wire key is `label`; profiles written before the rename keep `group`.
+  const label = normalizeLabel(value.label ?? value.group);
   if (
     !CONTACT_ID_PATTERN.test(relationshipId) ||
     !CONTACT_ID_PATTERN.test(pairingId) ||
@@ -150,5 +163,22 @@ function normalizeContact(value: unknown): Contact | null {
     nickname,
     verified: value.verified === true,
     lastSeenAt,
+    ...(label ? { label } : {}),
   };
+}
+
+/** Assign one contact a contact-management label; empty unlabels it. */
+export function setContactLabel(
+  contacts: Contact[],
+  relationshipId: string,
+  label: string,
+): Contact[] {
+  const name = normalizeLabel(label);
+  return normalizeContacts(
+    contacts.map((contact) =>
+      contact.relationshipId === relationshipId
+        ? { ...contact, label: name }
+        : contact,
+    ),
+  );
 }

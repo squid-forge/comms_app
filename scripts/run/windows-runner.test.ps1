@@ -57,6 +57,19 @@ echo installed>node_modules\fixture.txt
     catch { $rejected = $true }
     if (-not $rejected) { throw "Android APK command accepted unsupported arguments." }
   }
+  # Cache diagnostics must survive empty rebuildable trees left behind by
+  # cleanup; Measure-Object has no Sum property for a tree without files.
+  $emptyCacheTree = Join-Path $testRoot "empty-cache-tree"
+  [IO.Directory]::CreateDirectory($emptyCacheTree) | Out-Null
+  if ((Get-DirectoryBytes $emptyCacheTree) -ne 0) {
+    throw "An empty rebuildable cache tree must measure zero bytes."
+  }
+  [IO.File]::WriteAllBytes((Join-Path $emptyCacheTree "payload.bin"), [byte[]](1..4))
+  if ((Get-DirectoryBytes $emptyCacheTree) -ne 4) {
+    throw "Cache tree measurement missed file bytes."
+  }
+  Remove-Item -LiteralPath $emptyCacheTree -Recurse -Force
+
   $originalClientRoot = $ClientRoot
   $ClientRoot = $fixtureClient
 
@@ -67,6 +80,32 @@ echo installed>node_modules\fixture.txt
   )
   if ((Get-CommsNativeStateRoot) -ne $expectedStateRoot) {
     throw "The Windows two-peer state root did not use persistent application data."
+  }
+
+  & {
+    function Start-Process {
+      param($FilePath, $ArgumentList, [switch]$NoNewWindow, [switch]$PassThru)
+      [pscustomobject]@{
+        State = $env:COMMS_APP_SECURE_STATE_DIR
+        Arguments = $ArgumentList
+      }
+    }
+
+    $env:COMMS_APP_SECURE_STATE_DIR = $null
+    $temporary = Start-CommsNativeProcess "fixture.exe" "desktop-default"
+    if ($temporary.State -or ($temporary.Arguments -contains "--restore-session")) {
+      throw "The default launch did not use a fresh temporary session."
+    }
+    $restore = Start-CommsNativeProcess "fixture.exe" "desktop-default" -RestoreSession
+    if ($restore.State -or ($restore.Arguments -notcontains "--restore-session")) {
+      throw "The restore launch did not request the saved checkpoint."
+    }
+    $env:COMMS_APP_STATE_ROOT = Join-Path $testRoot "legacy-profiles"
+    $legacy = Start-CommsNativeProcess "fixture.exe" "desktop-default"
+    if ($legacy.State -ne (Join-Path $env:COMMS_APP_STATE_ROOT "desktop-default")) {
+      throw "An explicit state root did not open the persistent profile."
+    }
+    $env:COMMS_APP_STATE_ROOT = $null
   }
 
   Install-NodeDependencies
@@ -113,6 +152,44 @@ echo installed>node_modules\fixture.txt
       (Test-Path -LiteralPath $stage) -or
       (Test-Path -LiteralPath (Join-Path $fixtureClient ".comms-node-modules-backup"))) {
     throw "The interrupted dependency swap did not recover cleanly."
+  }
+
+  # A live tree locked by another process must keep the staged install, and
+  # retrying after the lock clears must reuse it without invoking npm again.
+  [IO.File]::WriteAllText(
+    (Join-Path $fixtureClient "package-lock.json"),
+    '{"name":"fixture","lockfileVersion":3,"packages":{"locked":{}}}')
+  $lockHandle = [IO.File]::Open(
+    (Join-Path $fixtureClient "node_modules/fixture.txt"),
+    [IO.FileMode]::Open,
+    [IO.FileAccess]::Read,
+    [IO.FileShare]::None)
+  $activationFailed = $false
+  try {
+    try { Install-NodeDependencies }
+    catch { $activationFailed = $true }
+  }
+  finally {
+    $lockHandle.Dispose()
+  }
+  if (-not $activationFailed -or
+      -not (Test-Path -LiteralPath (
+        Join-Path $fixtureClient ".comms-node-install/node_modules/.package-lock.json"
+      ) -PathType Leaf) -or
+      [IO.File]::ReadAllText((
+        Join-Path $fixtureClient "node_modules/fixture.txt"
+      )).Trim() -ne "installed") {
+    throw "A locked dependency tree did not keep the staged install for retry."
+  }
+  $npmCallsAfterLock = @(Get-Content -LiteralPath $env:FAKE_NPM_LOG).Count
+  Install-NodeDependencies
+  if (@(Get-Content -LiteralPath $env:FAKE_NPM_LOG).Count -ne $npmCallsAfterLock -or
+      (Test-Path -LiteralPath (Join-Path $fixtureClient ".comms-node-install")) -or
+      (Test-Path -LiteralPath (Join-Path $fixtureClient ".comms-node-modules-backup")) -or
+      [IO.File]::ReadAllText((
+        Join-Path $fixtureClient "node_modules/fixture.txt"
+      )).Trim() -ne "installed") {
+    throw "The staged dependency tree was not reused after the lock cleared."
   }
 
   Write-Host "Windows npm dependency setup recovery tests passed."

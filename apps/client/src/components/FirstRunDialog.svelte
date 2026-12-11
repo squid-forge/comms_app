@@ -43,11 +43,9 @@
   aria-describedby="welcome-description"
   onkeydown={handleKeydown}
 >
-  <span class="welcome-mark" aria-hidden="true">SC</span>
-  <p class="eyebrow">Secure Comms</p>
   <h1 id="welcome-title">Set your display name</h1>
   <p id="welcome-description">
-    Enter the name your contacts will see. You can change it in Settings.
+    This is the name your contacts see. You can change it later in Settings.
   </p>
   <form
     onsubmit={(event) => {
@@ -80,57 +78,55 @@
   }
   .welcome-backdrop {
     inset: 0;
-    background: color-mix(in srgb, var(--bg) 84%, transparent);
-    backdrop-filter: blur(10px);
+    background: var(--drawer-backdrop);
+    backdrop-filter: blur(12px) saturate(115%);
   }
   .welcome-dialog {
     top: 50%;
     left: 50%;
     width: min(430px, calc(100% - 32px));
     max-height: calc(100% - 32px);
+    max-height: calc(100dvh - 32px);
     overflow-y: auto;
-    padding: clamp(24px, 5vw, 36px);
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: clamp(16px, 5vw, 36px);
     transform: translate(-50%, -50%);
     box-shadow: var(--shadow-app);
   }
-  .welcome-mark {
-    width: 52px;
-    height: 52px;
-    display: grid;
-    place-items: center;
-    margin-bottom: 20px;
-    border-radius: 15px;
-    background: var(--accent);
-    color: var(--on-accent);
-    font-weight: 900;
+  .welcome-dialog::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
   }
   h1,
   p {
     margin: 0;
   }
   h1 {
-    font-size: clamp(1.55rem, 5vw, 2rem);
+    font-size: clamp(1.2rem, 5vw, 1.7rem);
+    letter-spacing: -0.025em;
   }
   #welcome-description {
-    margin-top: 10px;
+    margin-top: clamp(6px, 2.5vw, 10px);
     color: var(--muted);
     line-height: 1.55;
   }
   form {
     display: grid;
-    gap: 9px;
-    margin-top: 24px;
+    gap: clamp(6px, 2.5vw, 9px);
+    margin-top: clamp(12px, 4.5vw, 24px);
   }
   label {
     font-size: 0.78rem;
     font-weight: 750;
   }
   input {
-    min-height: 46px;
+    min-height: 44px;
     padding: 10px 12px;
   }
   button {
-    margin-top: 5px;
+    margin-top: clamp(2px, 1.5vw, 5px);
   }
   .welcome-error {
     color: var(--danger-text);

@@ -66,7 +66,7 @@ class MessagingService : Service() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val notification = NotificationCompat.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.ic_messaging_notification)
-      .setContentTitle("Secure Comms is running")
+      .setContentTitle("Messages is running")
       .setContentText(text)
       .setContentIntent(open)
       .setOngoing(true)
@@ -83,7 +83,7 @@ class MessagingService : Service() {
   private fun closeApp() {
     if (closing || !active) return
     closing = true
-    showNotification("Closing Secure Comms…")
+    showNotification("Closing Messages…")
     // Suspend the WebView first so capture cannot outlive a full close.
     MainActivity.pauseCurrentContent()
     worker.execute {
@@ -97,7 +97,7 @@ class MessagingService : Service() {
           MainActivity.finishCurrentTask()
         } else {
           closing = false
-          showNotification("Secure Comms could not close. Tap Close to try again.")
+          showNotification("Messages could not close. Tap Close to try again.")
         }
       }
     }

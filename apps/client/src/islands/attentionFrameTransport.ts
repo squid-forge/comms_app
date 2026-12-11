@@ -28,6 +28,16 @@ const PACKET_HEADROOM_RATIO = 0.1;
 const TILE_SIZE = 32;
 const MAX_TILE_AGE_MS = 2_000;
 
+/** Metadata attached to every published transport packet. */
+export interface FramePublishMeta {
+  /**
+   * The packet begins a complete canvas redraw (or is a standalone clip), so
+   * the receiver can render it without any earlier frame and the transport
+   * should rank it above progressive refinements.
+   */
+  fullFrame: boolean;
+}
+
 interface AttentionFrameCallbacks {
   getCompressionPressure?: () => number;
   onEncoded?: (metric: {
@@ -66,6 +76,11 @@ interface AtlasBuild {
   descriptor: ProgressiveFrameDescriptor;
 }
 
+interface EncodedPacket {
+  blob: Blob;
+  fullFrame: boolean;
+}
+
 export class AttentionFrameTransport {
   private activeGeneration = 0;
   private atlasCanvas: HTMLCanvasElement | null = null;
@@ -83,7 +98,9 @@ export class AttentionFrameTransport {
   private previousSample: Uint8ClampedArray | null = null;
   private processing = false;
   private profile: QualityProfile | null = null;
-  private publish: ((frame: Blob) => void | Promise<void>) | null = null;
+  private publish:
+    ((frame: Blob, meta: FramePublishMeta) => void | Promise<void>) | null =
+    null;
   private sampleContext: CanvasRenderingContext2D | null = null;
   private tileColumns = 0;
   private tileRows = 0;
@@ -158,7 +175,9 @@ export class AttentionFrameTransport {
     );
   }
 
-  beginPublishing(publish: (frame: Blob) => void | Promise<void>): void {
+  beginPublishing(
+    publish: (frame: Blob, meta: FramePublishMeta) => void | Promise<void>,
+  ): void {
     this.publish = publish;
     this.previousSample = null;
     this.forceReset = true;
@@ -302,7 +321,10 @@ export class AttentionFrameTransport {
       const packets = await this.encodePackets(reset, sectors, profile);
       this.callbacks.onEncoded?.({
         rawBytes: this.rawSectorBytes(sectors),
-        encodedBytes: packets.reduce((total, packet) => total + packet.size, 0),
+        encodedBytes: packets.reduce(
+          (total, packet) => total + packet.blob.size,
+          0,
+        ),
         durationMs: monotonicNow() - encodingStartedAt,
       });
       if (
@@ -321,7 +343,7 @@ export class AttentionFrameTransport {
         ) {
           return;
         }
-        await publish(packet);
+        await publish(packet.blob, { fullFrame: packet.fullFrame });
       }
       if (
         !this.captureActive ||
@@ -356,15 +378,17 @@ export class AttentionFrameTransport {
   /**
    * Pack only complete spatial segments. The measured wrapped JPEG must stay
    * below a headroom target; a region that does not fit is recursively split
-   * before any packet from the generation is published.
+   * before any packet from the generation is published. The first packet of a
+   * canvas reset carries `fullFrame` so the queue can rank it as a complete
+   * picture ahead of progressive refinements.
    */
   private async encodePackets(
     reset: boolean,
     sectors: readonly ScreenTileSector[],
     profile: QualityProfile,
-  ): Promise<Blob[]> {
+  ): Promise<EncodedPacket[]> {
     if (!sectors.length) return [];
-    const packets: Blob[] = [];
+    const packets: EncodedPacket[] = [];
     const pending = [...sectors];
     const targetBytes = this.packetTargetBytes();
     const qualities = jpegQualitySteps(
@@ -389,7 +413,7 @@ export class AttentionFrameTransport {
         continue;
       }
       if (batch.length && batchPacket) {
-        packets.push(batchPacket);
+        packets.push({ blob: batchPacket, fullFrame: nextPacketResetsCanvas });
         nextPacketResetsCanvas = false;
         batch = [];
         batchPacket = null;
@@ -403,7 +427,10 @@ export class AttentionFrameTransport {
         targetBytes,
       );
       if (compactPacket) {
-        packets.push(compactPacket);
+        packets.push({
+          blob: compactPacket,
+          fullFrame: nextPacketResetsCanvas,
+        });
         nextPacketResetsCanvas = false;
         continue;
       }
@@ -420,10 +447,12 @@ export class AttentionFrameTransport {
       if (!fallback || fallback.size > this.packetBudget) {
         throw new Error("progressive sector exceeds one transport packet");
       }
-      packets.push(fallback);
+      packets.push({ blob: fallback, fullFrame: nextPacketResetsCanvas });
       nextPacketResetsCanvas = false;
     }
-    if (batchPacket) packets.push(batchPacket);
+    if (batchPacket) {
+      packets.push({ blob: batchPacket, fullFrame: nextPacketResetsCanvas });
+    }
     return packets;
   }
 

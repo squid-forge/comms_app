@@ -17,7 +17,7 @@ install_project_rust_toolchain() {
     echo "Could not read the pinned Rust version from rust-toolchain.toml." >&2
     return 2
   }
-  echo "Preparing Rust $channel…"
+  echo "Preparing Rust ${channel}…"
   installed_toolchains="$(rustup toolchain list)" || return
   if awk '{ print $1 }' <<<"$installed_toolchains" \
     | grep -Eq "^${channel//./\\.}(-|$)"; then
@@ -61,14 +61,14 @@ setup_desktop_project() {
 run_native_desktop_project() {
   local instance_count="$1"
   shift
-  [[ $# -eq 0 ]] || {
-    echo "Desktop launch does not accept backend arguments." >&2
+  [[ $# -eq 0 || ($# -eq 1 && "$instance_count" == 1 && "$1" == --restore-session) ]] || {
+    echo "Unsupported desktop launch arguments." >&2
     return 2
   }
   echo "Starting Secure Comms. Setup runs automatically."
   prepare_desktop_project || return
   echo "Building and opening the app…"
-  launch_desktop_browser_instances "$instance_count"
+  launch_desktop_browser_instances "$instance_count" "$@"
 }
 
 run_android_project() {

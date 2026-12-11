@@ -4,6 +4,7 @@ import { api, ClientRequestError } from "../lib/api";
 import * as actionError from "../lib/actionError";
 import {
   ContactRoster,
+  setContactLabel,
   upsertContact,
   withoutContact,
   type Contact,
@@ -111,6 +112,8 @@ export class ContactsController {
         this.host.tell(
           "This contact needs to be paired again. Ask them for a new pairing link.",
           "info",
+          undefined,
+          "major",
         );
         this.openAddContact(1);
         return;
@@ -151,6 +154,17 @@ export class ContactsController {
       this.host.tell(`${contact.nickname} removed from this device`, "ok");
     });
   };
+  updateContactLabel = (contact: Contact, label: string) => {
+    this.contactRoster.update(
+      setContactLabel(this.host.contacts, contact.relationshipId, label),
+    );
+    this.host.tell(
+      label
+        ? `${contact.nickname} filed under ${label}`
+        : `${contact.nickname} is no longer filed under a label`,
+      "ok",
+    );
+  };
   finishAddContact = () => {
     this.rememberContact(this.host.pairingSetup.contactName);
     this.host.pairingSetup.finish();
@@ -170,8 +184,17 @@ export class ContactsController {
           await api.identity(this.host.identityName.trim()),
         );
         saved = true;
-        this.host.tell("Display name saved.", "ok");
-        this.host.handshake = (await api.handshake()).handshakeLink;
+        this.host.logUi("info", "contacts", "Display name saved.");
+        try {
+          this.host.handshake = (await api.handshake()).handshakeLink;
+        } catch (error) {
+          this.host.logUi(
+            "warning",
+            "contacts",
+            "Could not refresh the pairing link after saving the display name.",
+            error,
+          );
+        }
       });
     } finally {
       this.host.identityBusy = false;
@@ -202,6 +225,8 @@ export class ContactsController {
       this.host.tell(
         "Contact paired. Compare the identity code before sending.",
         "ok",
+        undefined,
+        "major",
       );
       return true;
     } catch (error) {

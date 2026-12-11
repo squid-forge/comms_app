@@ -19,7 +19,8 @@ use crate::transport::relationship_store::relationship_capabilities;
 use crate::transport::settings_protocol::*;
 
 pub(crate) use super::peer_delivery::{
-    PeerDeliveryResponse, send_payload_to_expected_peer, send_payload_to_peer,
+    PeerDeliveryResponse, send_media_payload_to_pairing, send_payload_to_expected_peer,
+    send_payload_to_peer,
 };
 
 pub(crate) async fn accept_peer_envelope(
@@ -34,7 +35,7 @@ pub(crate) async fn accept_peer_envelope(
     let envelope_id = validate_secure_envelope_metadata(&input.envelope, &pairing_id)?;
     let replay_id = replay_tombstone_id(&pairing_id, &envelope_id);
     debug!("peer envelope received");
-    let secret = {
+    let material = {
         let inner = state.read_inner();
         let peer = inner
             .relationships
@@ -68,20 +69,43 @@ pub(crate) async fn accept_peer_envelope(
                 &replay_id,
             ));
         }
-        pairing.secret_owned()
+        pairing.clone()
     };
 
     // Media batches can require substantial JSON and base64 validation. Keeping that
     // work outside the shared state lock prevents them from stalling local API calls.
     let (payload, file_batch) = {
-        let decrypted =
-            applets::crypto::decrypt_payload(&secret, &input.envelope).map_err(|error| {
-                warn!(error = %error, "peer envelope decrypt failed");
-                AppError::bad_request(error)
-            })?;
+        let decrypted = material.decrypt_payload(&input.envelope).map_err(|error| {
+            warn!(error = %error, "peer envelope decrypt failed");
+            AppError::bad_request(error)
+        })?;
+        if applets::crypto::envelope_version(&input.envelope)
+            == applets::crypto::ENVELOPE_VERSION_HYBRID
+        {
+            // A hybrid envelope proves the peer derived the upgraded key, so
+            // outbound envelopes may switch to it as well.
+            crate::transport::pq_upgrade::note_peer_hybrid(state, &material).await?;
+        }
         crate::transport::payload::canonical_inbound_payload(&decrypted)?
     };
     let kind = payload_kind(&payload);
+    if kind == crate::web::status::QUERY {
+        return crate::web::status::reply(state, &pairing_id, &payload);
+    }
+    if kind == crate::transport::pq_upgrade::PQ_OFFER_KIND {
+        // The confirm rides the envelope response and the exchange never
+        // touches conversation history.
+        return crate::transport::pq_upgrade::respond_offer(state, &pairing_id, &payload).await;
+    }
+    // Any verified inbound traffic is a good moment to finish a pending
+    // post-quantum upgrade; `run_upgrade` is throttled and idempotent.
+    if crate::transport::pq_upgrade::should_initiate(&state.read_inner(), &pairing_id) {
+        let retry_state = state.clone();
+        let retry_pairing = pairing_id.clone();
+        tokio::spawn(async move {
+            crate::transport::pq_upgrade::run_upgrade(&retry_state, &retry_pairing).await;
+        });
+    }
     if kind == "file_offer"
         && !payload["transferId"]
             .as_str()
@@ -97,11 +121,10 @@ pub(crate) async fn accept_peer_envelope(
     let requires_active_runtime = file_batch.is_some()
         || kind == applets::file_transfer::FILE_TRANSFER_CONTROL_KIND
         || kind == applets::file_transfer::FILE_TRANSFER_STATUS_KIND
-        || kind == applets::file_transfer::FILE_STATUS_QUERY_KIND
-        || kind.starts_with("iroh_media_");
+        || kind == applets::file_transfer::FILE_STATUS_QUERY_KIND;
     if requires_active_runtime && state.read_inner().settings.peer.pairing_id != pairing_id {
         return Err(AppError::peer_unavailable(
-            "select this contact before receiving live media or file data",
+            "select this contact before receiving file data",
         ));
     }
     if let Some(result) = crate::transport::payload::apply_inbound_chat_control(
@@ -247,7 +270,10 @@ pub(crate) async fn accept_peer_envelope(
             )?);
         }
         if let Some(control) = media_control.as_ref() {
-            media_session_before = Some(inner.active_media_session.clone());
+            media_session_before = Some((
+                inner.active_media_session.clone(),
+                inner.incoming_media_invites.clone(),
+            ));
             inner
                 .apply_media_control(&pairing_id, control, MediaControlDirection::Remote, None)
                 .map_err(AppError::bad_request)?;
@@ -309,8 +335,9 @@ pub(crate) async fn accept_peer_envelope(
     {
         let mut inner = state.write_inner();
         inner.forget_peer_envelope(&replay_id);
-        if let Some(previous) = media_session_before {
-            inner.active_media_session = previous;
+        if let Some((previous_session, previous_invites)) = media_session_before {
+            inner.active_media_session = previous_session;
+            inner.incoming_media_invites = previous_invites;
         }
         if !transient_payload && let Some(messages) = inner.peer_messages.get_mut(&pairing_id) {
             messages.retain(|message| message.message_id != envelope_id);
@@ -508,7 +535,13 @@ fn validate_secure_envelope_metadata(
     envelope: &Value,
     pairing_id: &str,
 ) -> Result<String, AppError> {
-    if envelope.get("version").and_then(Value::as_u64) != Some(2) {
+    let version = envelope.get("version").and_then(Value::as_u64);
+    if !matches!(
+        version,
+        Some(
+            applets::crypto::ENVELOPE_VERSION_CLASSICAL | applets::crypto::ENVELOPE_VERSION_HYBRID
+        )
+    ) {
         return Err(AppError::bad_request("unsupported secure envelope version"));
     }
     if envelope.get("kind").and_then(Value::as_str) != Some("secure") {

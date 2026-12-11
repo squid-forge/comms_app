@@ -113,7 +113,7 @@
   ontoggle={positionFileOptions}
 >
   <summary class="icon-label" aria-label={label} title={label}>
-    <Icon name="more" />Options
+    <Icon name="more" size={16} />
   </summary>
   <div class="menu-popover file-options-popover" bind:this={fileOptionsPopover}>
     {@render children()}

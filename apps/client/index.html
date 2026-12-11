@@ -2,24 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="description" content="Secure Comms local service startup" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="description" content="Local service startup" />
     <meta name="color-scheme" content="dark" />
-    <link rel="icon" type="image/png" href="/src-tauri/icons/64x64.png" />
-    <title>Secure Comms</title>
+    <title>Start session</title>
   </head>
   <body>
     <main class="boot">
-      <img
-        class="boot-mark"
-        src="/src-tauri/icons/64x64.png"
-        width="48"
-        height="48"
-        alt=""
-      />
-      <strong>Secure Comms</strong>
       <p id="bootstrapStatus" role="status" aria-live="polite">
-        Starting Secure Comms…
+        Starting the app…
       </p>
       <div id="bootstrapProfiles" class="boot-profiles" hidden>
         <button id="bootstrapTemporary">Start temporary session</button>
@@ -29,6 +23,31 @@
         <button id="bootstrapLegacy" class="secondary" hidden>
           Open previous profile
         </button>
+        <div id="bootstrapPassphraseField" class="boot-passphrase" hidden>
+          <label for="bootstrapPassphrase"
+            >Passphrase (if this saved session has one)</label
+          >
+          <span class="boot-passphrase-row">
+            <input
+              id="bootstrapPassphrase"
+              type="password"
+              autocomplete="current-password"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              maxlength="256"
+            />
+            <button
+              id="bootstrapPassphraseReveal"
+              type="button"
+              class="boot-passphrase-reveal"
+              aria-label="Show passphrase"
+              title="Show passphrase"
+            >
+              Show
+            </button>
+          </span>
+        </div>
       </div>
       <button id="bootstrapRetry" hidden>Retry startup</button>
       <pre id="bootstrapDetail" class="boot-detail" hidden></pre>

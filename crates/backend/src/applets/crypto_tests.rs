@@ -31,7 +31,14 @@ fn roundtrip_envelope_with_inner_time(sent_at: &str, inner_sent_at: &str) -> Res
         r#"{{"messageId":"m1","sentAt":{},"payload":{{"kind":"chat","body":"hi"}}}}"#,
         serde_json::Value::String(inner_sent_at.to_string())
     );
-    let aad = envelope_aad("pair-test", "env-test", "peer-a", "Alice", sent_at);
+    let aad = envelope_aad(
+        "pair-test",
+        "env-test",
+        "peer-a",
+        "Alice",
+        sent_at,
+        ENVELOPE_VERSION_CLASSICAL,
+    );
     let cipher = Aes256Gcm::new_from_slice(&secret).expect("key");
     let ciphertext = cipher
         .encrypt(

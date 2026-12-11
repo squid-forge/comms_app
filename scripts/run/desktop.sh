@@ -116,9 +116,10 @@ desktop_backend_binary() {
 
 build_desktop_backend() {
   local profile="$1"
-  local -a cargo_args=(build --locked -p secure-comms-backend)
-  [[ "$profile" == release ]] \
-    && cargo_args=(build --locked --release -p secure-comms-backend)
+  local -a cargo_args=(build --locked -p secure-comms-backend --features desktop-release)
+  if [[ "$profile" == release ]]; then
+    cargo_args+=(--release)
+  fi
   build_web
   cargo "${cargo_args[@]}"
 }
@@ -154,19 +155,26 @@ prepare_desktop_profile_dir() {
 }
 
 run_desktop_backend() {
-  local binary="$1" profile_name="$2" data_dir="$3"
+  local binary="$1" profile_name="$2" data_dir
+  shift 2
+  local -a profile_args=()
+  if [[ -n "${COMMS_APP_STATE_ROOT:-}" ]]; then
+    data_dir="$(prepare_desktop_profile_dir "$profile_name")" || return
+    profile_args=(--state-dir "$data_dir" --diagnostics-dir "$data_dir/diagnostics")
+  fi
   "$binary" \
     --host 127.0.0.1 \
     --port 0 \
     --public-dir "$tauri_app_dir/dist" \
-    --state-dir "$data_dir" \
-    --diagnostics-dir "$data_dir/diagnostics" \
     --instance-label "$profile_name" \
+    "${profile_args[@]}" \
+    "$@" \
     --launch-browser
 }
 
 launch_desktop_browser_instances() {
   local instance_count="$1" profile binary status
+  shift
   local pid_a="" pid_b=""
   [[ "$instance_count" == 1 || "$instance_count" == 2 ]] || {
     echo "Desktop launch requires one or two instances." >&2
@@ -181,21 +189,16 @@ launch_desktop_browser_instances() {
   }
 
   if [[ "$instance_count" == 1 ]]; then
-    local data_default
-    data_default="$(prepare_desktop_profile_dir desktop-default)"
     echo "Opening Secure Comms in the default browser. Press Ctrl+C here to stop it."
-    run_desktop_backend "$binary" desktop-default "$data_default"
+    run_desktop_backend "$binary" desktop-default "$@"
     return
   fi
 
-  local data_a data_b
-  data_a="$(prepare_desktop_profile_dir desktop-peer-a)"
-  data_b="$(prepare_desktop_profile_dir desktop-peer-b)"
   echo "Opening isolated browser peer A…"
-  run_desktop_backend "$binary" desktop-peer-a "$data_a" &
+  run_desktop_backend "$binary" desktop-peer-a &
   pid_a=$!
   echo "Opening isolated browser peer B…"
-  run_desktop_backend "$binary" desktop-peer-b "$data_b" &
+  run_desktop_backend "$binary" desktop-peer-b &
   pid_b=$!
 
   cleanup_desktop_backends() {

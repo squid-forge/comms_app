@@ -250,4 +250,4 @@ pub(super) fn require_compatible_peer(inner: &InnerState) -> Result<(), AppError
 
 #[cfg(test)]
 #[path = "outbound_consent_tests.rs"]
-mod tests;
+pub(super) mod tests;

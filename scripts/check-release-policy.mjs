@@ -35,6 +35,18 @@ if (
   violations.push("Cargo.lock is missing or malformed");
 }
 
+const lockedTauriMinor = /^name = "tauri"\r?\nversion = "(\d+\.\d+)\./mu.exec(
+  cargoLock,
+)?.[1];
+const tauriApiMinor = /^(\d+\.\d+)\./u.exec(
+  clientLock.packages?.["node_modules/@tauri-apps/api"]?.version ?? "",
+)?.[1];
+if (!lockedTauriMinor || lockedTauriMinor !== tauriApiMinor) {
+  violations.push(
+    "Locked Tauri Rust and JavaScript API versions must match in major and minor",
+  );
+}
+
 for (const browserGate of [
   "run-playwright.mjs install --with-deps chromium",
   "npm run test:browser",

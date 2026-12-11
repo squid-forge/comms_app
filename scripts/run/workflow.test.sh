@@ -51,10 +51,17 @@ android_run() {
 }
 launch_desktop_browser_instances() {
   events+=("browser-$1")
+  if [[ $# -gt 1 ]]; then
+    events+=("$2")
+  fi
 }
 
 run_native_desktop_project 1
 [[ "${events[*]}" == "host node rust npm browser-1" ]]
+
+events=()
+run_native_desktop_project 1 --restore-session
+[[ "${events[*]}" == "host node rust npm browser-1 --restore-session" ]]
 
 events=()
 run_native_desktop_project 2

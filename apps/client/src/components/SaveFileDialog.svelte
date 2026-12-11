@@ -157,8 +157,8 @@
         {/if}
       {:else}
         <p class="save-file-warning">
-          This copy will not be encrypted by Secure Comms. Other apps, backups,
-          and anyone with access to the save folder may read it.
+          This copy will not be encrypted by the app. Other apps, backups, and
+          anyone with access to the save folder may read it.
         </p>
       {/if}
 
@@ -168,8 +168,13 @@
         <button type="button" class="ghost icon-label" onclick={close}>
           <Icon name="close" />Cancel
         </button>
-        <button class="primary icon-label" disabled={busy || !canSubmit}>
-          <Icon name="download" />{busy ? "Saving…" : "Save file"}
+        <button
+          class="primary icon-label"
+          aria-label="Save file"
+          title="Save file"
+          disabled={busy || !canSubmit}
+        >
+          <Icon name="download" />{busy ? "Saving…" : "Save"}
         </button>
       </div>
     </form>

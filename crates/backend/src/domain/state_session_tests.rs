@@ -153,6 +153,7 @@ fn persisted_replay_tombstones_are_pairing_scoped_bounded_and_validated() {
             pairing_id: String::new(),
             verified: true,
             peer_capabilities: None,
+            ..Default::default()
         },
     )
     .expect("peer settings should be valid");

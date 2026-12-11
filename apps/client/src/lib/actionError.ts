@@ -25,7 +25,7 @@ export function formatUnexpectedActionMessage(
   if (raw.includes("timed out")) {
     return "The action timed out. Check whether it completed before trying again.";
   }
-  return "The action could not be completed. Try again. If it continues, check Software events in Settings.";
+  return "The action could not be completed. Try again. If it continues, check Diagnostics in Settings.";
 }
 
 export function isUnavailableRetainedRelationship(error: unknown) {

@@ -6,6 +6,10 @@ export default defineConfig({
   plugins: [svelteTesting({ autoCleanup: false }), svelte()],
   test: {
     environment: "jsdom",
+    // One jsdom environment per worker instead of one per test file keeps
+    // per-file module isolation while cutting environment setup out of the
+    // per-file hot path (it dominated suite time with 30+ files).
+    pool: "vmThreads",
     // Node 26's experimental global storage warns before jsdom setup runs.
     // Disable that host global in workers; tests bind to jsdom storage instead.
     execArgv: ["--no-experimental-webstorage"],

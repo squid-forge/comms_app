@@ -82,6 +82,39 @@ describe("native session recovery on manual retry", () => {
   });
 });
 
+it("ends an Android session when the background-service bridge rejects", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const onEnded = vi.fn();
+  const app = new AppRuntime(onEnded);
+  app.platform = {
+    runtime: "tauri",
+    family: "android",
+    os: "android",
+    storage: { directoryScoped: false, configured: false, label: "" },
+    capture: {
+      screen: false,
+      camera: false,
+      microphone: false,
+      systemAudio: false,
+    },
+  };
+  vi.spyOn(app, "askConfirmation").mockResolvedValue(true);
+  const end = vi.spyOn(api, "endSession").mockResolvedValue(undefined);
+  const background = vi
+    .spyOn(tauri, "androidBackgroundMessaging")
+    .mockRejectedValue(new Error("Android bridge unavailable"));
+  try {
+    await app.endSession();
+    expect(end).toHaveBeenCalledOnce();
+    expect(background).toHaveBeenCalledWith(false);
+    expect(onEnded).toHaveBeenCalledOnce();
+    expect(app.sessionEnded).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
+
 describe("file reconciliation scheduling", () => {
   beforeEach(() => {
     vi.useFakeTimers();

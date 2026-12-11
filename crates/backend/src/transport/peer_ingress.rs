@@ -10,6 +10,7 @@ use crate::domain::state::{AppState, PeerEnvelopeInput};
 use crate::domain::work_budget::Work;
 use crate::transport::capsule;
 use crate::transport::connection_policy::ConnectionPolicy;
+use crate::transport::media_channel;
 use crate::transport::peer::accept_peer_envelope;
 
 const MAX_CONCURRENT_CAPSULE_CONNECTIONS: usize = 16;
@@ -17,12 +18,14 @@ const CAPSULE_ACCEPT_TIMEOUT: Duration = Duration::from_secs(20);
 const CAPSULE_STREAM_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const PEER_BYTE_QUOTA_ERROR: &str = "authenticated peer exceeded its ingress byte quota";
 
-struct CapsuleAdmission {
-    ingress_id: String,
-    verified: bool,
+#[derive(Clone)]
+pub(super) struct CapsuleAdmission {
+    pub(super) ingress_id: String,
+    pub(super) verified: bool,
 }
 
-fn capsule_admission(state: &AppState, remote_id: &EndpointId) -> Option<CapsuleAdmission> {
+/// Admit one authenticated QUIC endpoint before any of its streams are read.
+pub(super) fn peer_admission(state: &AppState, remote_id: &EndpointId) -> Option<CapsuleAdmission> {
     let (configured, verified) = {
         let inner = state.read_inner();
         let mut configured = false;
@@ -81,7 +84,19 @@ async fn capsule_accept_loop(state: AppState) {
         connections.spawn(async move {
             let _permit = permit;
             match tokio::time::timeout(CAPSULE_ACCEPT_TIMEOUT, connecting).await {
-                Ok(Ok(connection)) => handle_capsule_connection(state, connection).await,
+                Ok(Ok(connection)) => {
+                    let alpn = connection.alpn();
+                    if alpn == media_channel::MEDIA_ALPN {
+                        media_channel::handle_media_connection(state, connection).await;
+                    } else if alpn == capsule::ALPN {
+                        handle_capsule_connection(state, connection).await;
+                    } else {
+                        debug!(
+                            alpn = ?String::from_utf8_lossy(alpn),
+                            "ignored connection with an unknown ALPN"
+                        );
+                    }
+                }
                 Ok(Err(error)) => {
                     let message = error.to_string();
                     if is_expected_capsule_accept_error(&message) {
@@ -102,10 +117,10 @@ fn is_expected_capsule_accept_error(message: &str) -> bool {
 }
 
 async fn handle_capsule_connection(state: AppState, connection: iroh::endpoint::Connection) {
-    let Some(admission) = capsule_admission(&state, &connection.remote_id()) else {
+    let Some(admission) = peer_admission(&state, &connection.remote_id()) else {
         return;
     };
-    let (mut send, mut recv) =
+    let (send, recv) =
         match tokio::time::timeout(CAPSULE_STREAM_TIMEOUT, connection.accept_bi()).await {
             Ok(Ok(streams)) => streams,
             Ok(Err(error)) => {
@@ -117,6 +132,18 @@ async fn handle_capsule_connection(state: AppState, connection: iroh::endpoint::
                 return;
             }
         };
+    handle_envelope_exchange(&state, &admission, send, recv).await;
+}
+
+/// Run one request/acknowledgement exchange on a peer stream. Both the
+/// capsule path and the dedicated media channel share this handler so
+/// admission, quotas, dispatch, and responses stay identical.
+pub(super) async fn handle_envelope_exchange(
+    state: &AppState,
+    admission: &CapsuleAdmission,
+    mut send: iroh::endpoint::SendStream,
+    mut recv: iroh::endpoint::RecvStream,
+) {
     if !admission.verified {
         write_response(
             &mut send,
@@ -154,7 +181,7 @@ async fn handle_capsule_connection(state: AppState, connection: iroh::endpoint::
                 "error": PEER_BYTE_QUOTA_ERROR,
             })
         }
-        Ok(Ok(bytes)) => parse_and_accept_request(&state, &bytes).await,
+        Ok(Ok(bytes)) => parse_and_accept_request(state, &bytes).await,
         Ok(Err(error)) => {
             debug!(error = %error, "failed to read malformed capsule request");
             json!({
@@ -203,7 +230,7 @@ async fn parse_and_accept_request(state: &AppState, bytes: &[u8]) -> Value {
     }
 }
 
-async fn write_response(send: &mut iroh::endpoint::SendStream, response: &Value) {
+pub(super) async fn write_response(send: &mut iroh::endpoint::SendStream, response: &Value) {
     let bytes = match serde_json::to_vec(response) {
         Ok(bytes) => bytes,
         Err(error) => {

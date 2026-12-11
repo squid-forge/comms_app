@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { version as appVersion } from "../../package.json";
+  import appIcon from "../../src-tauri/icons/64x64.png";
   import AppearanceSettings from "./AppearanceSettings.svelte";
-  import ConnectionMetricsSettings from "./ConnectionMetricsSettings.svelte";
   import DiagnosticsSettings from "./DiagnosticsSettings.svelte";
   import Icon from "./Icon.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
   import PrivacySettings from "./PrivacySettings.svelte";
-  import ServiceSettings from "./ServiceSettings.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
   import SessionCheckpointSettings from "./SessionCheckpointSettings.svelte";
   import {
@@ -32,6 +32,7 @@
   export let platform: PlatformInfo | null = null;
   export let storageBusy = "";
   export let themeMode: ThemeMode = DEFAULT_APPEARANCE.theme;
+  export let systemPrefersDark = true;
   export let accent: Accent = DEFAULT_APPEARANCE.accent;
   export let customBase = "";
   export let customAccent = "";
@@ -57,18 +58,22 @@
   export let onendsession: (() => Promise<void>) | undefined = undefined;
   export let endingSession = false;
   export let onclear: () => void = () => {};
-  export let oncopylogs: () => void = () => {};
+  export let oncopylogs: (entries: UiLogEntry[]) => void = () => {};
   export let onclose: () => void = () => {};
   export let drawerMode = false;
+  export let focusOnOpen = false;
 
   let sidebar: HTMLElement;
 
-  $: serviceStateLabel =
-    localServiceState === "starting"
-      ? "Starting"
-      : localStatusOk
-        ? "Ready"
-        : "Offline";
+  const serviceLabels: Record<string, string> = {
+    starting: "Starting…",
+    unauthorized: "Session unavailable",
+    degraded: "Connection interrupted",
+    connected: "Reconnecting…",
+  };
+  $: serviceStateLabel = localStatusOk
+    ? "Connected"
+    : (serviceLabels[localServiceState] ?? "Offline");
 
   function handleKeydown(event: KeyboardEvent) {
     handleDrawerKeydown(event, drawerMode, sidebar, onclose);
@@ -77,7 +82,7 @@
 
 <aside
   bind:this={sidebar}
-  use:focusWhenActive={drawerMode}
+  use:focusWhenActive={drawerMode || focusOnOpen}
   class="conversation-sidebar settings-sidebar panel"
   id="settings-sidebar"
   tabindex="-1"
@@ -87,15 +92,7 @@
   onkeydown={handleKeydown}
 >
   <header class="sidebar-head">
-    <div class="settings-title">
-      <span class="settings-title-icon" aria-hidden="true">
-        <Icon name="settings" size={17} />
-      </span>
-      <div>
-        <h2>Settings</h2>
-        <p>Preferences for this device</p>
-      </div>
-    </div>
+    <h2>Settings</h2>
     <div class="settings-head-actions">
       <span
         class:ok={localStatusOk}
@@ -125,20 +122,9 @@
       onsave={onsaveidentity}
     />
 
-    <ServiceSettings
-      statusOk={localStatusOk}
-      statusLabel={localStatusLabel}
-      {storageLabel}
-      {platform}
-      busy={storageBusy}
-      onchoose={onchoosedirectory}
-      onclear={oncleardirectory}
-    />
-
-    <ConnectionMetricsSettings metrics={infrastructureMetrics} />
-
     <AppearanceSettings
       bind:themeMode
+      {systemPrefersDark}
       bind:accent
       bind:customBase
       bind:customAccent
@@ -163,21 +149,25 @@
       android={platform?.family === "android"}
       {onendsession}
       {endingSession}
+      {storageLabel}
+      {platform}
+      {storageBusy}
+      {onchoosedirectory}
+      {oncleardirectory}
     />
-    <DiagnosticsSettings {entries} oncopy={oncopylogs} {onclear} />
+    <DiagnosticsSettings
+      {entries}
+      metrics={infrastructureMetrics}
+      oncopy={oncopylogs}
+      {onclear}
+    />
 
-    <SettingsGroup
-      eyebrow="About"
-      title="Secure Comms"
-      description="Private messaging and file sharing"
-      icon="info"
-      tone="about"
-    >
+    <SettingsGroup title="About" icon="info" tone="about">
       <div class="about-brand">
-        <span class="brand-mark" aria-hidden="true">SC</span>
+        <img src={appIcon} alt="" width="36" height="36" />
         <div>
-          <h3>Secure Comms</h3>
-          <span>Version 0.1 · Alpha</span>
+          <strong>Secure Comms</strong>
+          <span>Version {appVersion}</span>
         </div>
       </div>
     </SettingsGroup>

@@ -6,7 +6,7 @@ export function localServiceStatus(
   service: LocalServiceState,
   socket: SocketState,
 ): string {
-  if (service === "starting") return "Starting Secure Comms…";
+  if (service === "starting") return "Starting the app…";
   if (service === "unauthorized") return "Session unavailable · reconnect";
   if (service === "disconnected") return "App connection unavailable";
   if (service === "degraded") return "App connection interrupted";

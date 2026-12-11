@@ -26,6 +26,7 @@ async fn peer_receipt_writes_only_after_the_exact_offer_is_approved() {
         temporary_file_root: None,
         history_export_dir: None,
         restore_checkpoint: false,
+        restore_passphrase: None,
         storage: Default::default(),
         diagnostics_dir: None,
         instance_label: "consent-test".into(),

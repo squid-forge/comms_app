@@ -22,7 +22,7 @@ export function userMessageForRequestFailure({
       : "The app did not respond in time. Retry the connection.";
   }
   if (networkFailure) {
-    return "The app connection is unavailable. Retry the connection or restart Secure Comms.";
+    return "The app connection is unavailable. Retry the connection or restart the app.";
   }
   if (status === 401) {
     return "Your session is no longer valid. Retry the connection to start a fresh session.";
@@ -74,7 +74,7 @@ export function userMessageForRequestFailure({
     return "The conversation changed. Return to the conversation you want to save and try again.";
   }
   if (status === 403) {
-    return "Your connection is no longer authorized. Retry the connection or restart Secure Comms.";
+    return "Your connection is no longer authorized. Retry the connection or restart the app.";
   }
   if (
     normalized.includes("unsupported") ||
@@ -98,7 +98,7 @@ export function userMessageForRequestFailure({
     normalized.includes("another client window") ||
     normalized.includes("another client")
   ) {
-    return "This presentation or transfer is active in another Secure Comms window.";
+    return "This presentation or transfer is active in another app window.";
   }
   if (
     status === 400 &&
@@ -123,7 +123,7 @@ export function userMessageForRequestFailure({
     return "The file could not be prepared. Free storage space, check the save folder, then resume.";
   }
   if (status !== undefined && status >= 500) {
-    return "The app could not complete the request. Try again or restart Secure Comms.";
+    return "The app could not complete the request. Try again or restart the app.";
   }
   if (status === 400) {
     return "This action could not be completed. Refresh the app and try again.";

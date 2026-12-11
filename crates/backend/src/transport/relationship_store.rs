@@ -102,13 +102,24 @@ pub(crate) fn apply_peer_settings_locked(
         let invite_pairing =
             applets::crypto::derive_invite_pairing(&local_invite_key, &peer_invite_key)
                 .map_err(AppError::bad_request)?;
-        let pairing = applets::crypto::bind_identity_pairing(
+        let mut pairing = applets::crypto::bind_identity_pairing(
             invite_pairing,
             &identity_secret,
             &local_identity.public_key,
             &peer_identity_public_key,
         )
         .map_err(AppError::bad_request)?;
+        // Re-attach a retained post-quantum upgrade, but only for the exact
+        // pairing epoch it was derived under: a re-pair must renegotiate.
+        if peer.pairing_hybrid_pairing_id == pairing.pairing_id
+            && !peer.pairing_hybrid_secret.is_empty()
+            && let Some(hybrid) = decode_hybrid_secret(&peer.pairing_hybrid_secret)
+        {
+            pairing.install_hybrid(hybrid);
+            if peer.pairing_hybrid_ready {
+                pairing.enable_hybrid_sends();
+            }
+        }
         (Some(pairing), relationship_id, local_invite_key)
     };
     let pairing_id = pairing
@@ -146,6 +157,10 @@ pub(crate) fn apply_peer_settings_locked(
         pairing_id,
         verified,
         peer_capabilities,
+        pairing_hybrid_secret: peer.pairing_hybrid_secret,
+        pairing_hybrid_pairing_id: peer.pairing_hybrid_pairing_id,
+        pairing_hybrid_ready: peer.pairing_hybrid_ready,
+        pairing_hybrid_confirm: peer.pairing_hybrid_confirm,
     };
     if !normalized_peer.relationship_id.is_empty() {
         let active_is_retained = !previous_peer.relationship_id.is_empty()
@@ -253,6 +268,10 @@ fn upsert_relationship_contact(
             .map(|contact| contact.nickname.clone())
             .filter(|nickname| !nickname.is_empty())
             .unwrap_or_else(|| peer.label.clone()),
+        label: existing
+            .as_ref()
+            .map(|contact| contact.label.clone())
+            .unwrap_or_default(),
         verified: peer.verified,
         last_seen_at: existing
             .map(|contact| contact.last_seen_at)
@@ -297,6 +316,7 @@ pub(crate) fn remove_relationship_locked(inner: &mut InnerState, relationship_id
     };
     inner.pairings.remove(&peer.pairing_id);
     inner.allowed_pairing_ids.remove(&peer.pairing_id);
+    inner.clear_media_for_pairing(&peer.pairing_id);
     inner.peer_messages.remove(&peer.pairing_id);
     inner.history_trimmed.remove(&peer.pairing_id);
     inner
@@ -309,7 +329,6 @@ pub(crate) fn remove_relationship_locked(inner: &mut InnerState, relationship_id
     if inner.settings.peer.relationship_id == relationship_id {
         inner.settings.peer = PeerSettings::default();
         inner.pairing = None;
-        inner.active_media_session = None;
     }
     true
 }
@@ -320,6 +339,14 @@ fn valid_handshake_token(value: &str, max_bytes: usize) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+/// Decode a persisted hybrid envelope secret. Malformed or truncated values
+/// fail closed: the pairing simply renegotiates a fresh upgrade.
+fn decode_hybrid_secret(value: &str) -> Option<zeroize::Zeroizing<[u8; 32]>> {
+    let bytes = crate::support::util::unb64(value).ok()?;
+    let secret: [u8; 32] = bytes.as_slice().try_into().ok()?;
+    Some(zeroize::Zeroizing::new(secret))
 }
 
 /// Capabilities advertised for one pairing: the retained relationship's set

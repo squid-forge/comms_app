@@ -40,6 +40,12 @@
       "$ref": "#/$defs/fileConsentQuery"
     },
     {
+      "$ref": "#/$defs/contactStatusQuery"
+    },
+    {
+      "$ref": "#/$defs/pqOffer"
+    },
+    {
       "$ref": "#/$defs/mediaControlPayload"
     },
     {
@@ -50,6 +56,19 @@
     }
   ],
   "$defs": {
+    "groupEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "groupRole": {
+      "enum": ["owner", "admin", "member"],
+      "description": "Group role ladder: owner > admin > member"
+    },
+    "groupMemberStatus": {
+      "enum": ["active", "left", "removed"]
+    },
     "chat": {
       "type": "object",
       "additionalProperties": false,
@@ -257,6 +276,41 @@
         }
       }
     },
+    "contactStatusQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "nonce"],
+      "properties": {
+        "kind": { "const": "contact_status_query" },
+        "nonce": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    "pqOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "offerId", "kemPublicKey"],
+      "properties": {
+        "kind": { "const": "pq_offer" },
+        "offerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Identifier of one post-quantum upgrade attempt; retries reuse it"
+        },
+        "kemPublicKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url ML-KEM-768 offer public key (FIPS 203)"
+        }
+      }
+    },
     "fileConsentQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -414,7 +468,8 @@
             "state",
             "hangup",
             "error",
-            "caption"
+            "caption",
+            "signal"
           ]
         },
         "state": {
@@ -440,6 +495,16 @@
               "type": "null"
             }
           ]
+        },
+        "signal": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/mediaSignal"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "allOf": [
@@ -459,8 +524,52 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "signal"
+              }
+            }
+          },
+          "then": {
+            "required": ["signal"],
+            "properties": {
+              "signal": {
+                "$ref": "#/$defs/mediaSignal"
+              }
+            }
+          }
         }
       ]
+    },
+    "mediaSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["offer", "answer", "candidate"]
+        },
+        "sdp": {
+          "type": "string",
+          "maxLength": 12288
+        },
+        "candidate": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "sdpMid": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sdpMLineIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
     },
     "mediaCaption": {
       "type": "object",
@@ -723,6 +832,226 @@
             "$ref": "#/$defs/mediaPacket"
           }
         }
+      }
+    },
+    "groupSync": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "groupId",
+        "revision",
+        "name",
+        "members",
+        "channels"
+      ],
+      "properties": {
+        "kind": {
+          "const": "group_sync",
+          "description": "Full snapshot of a group entity shared between members"
+        },
+        "groupId": { "$ref": "#/$defs/groupEntityId" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dissolved": {
+          "type": "boolean",
+          "description": "True once no active owner remains; resources stop being served"
+        },
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["memberId", "displayName", "role", "status"],
+            "properties": {
+              "memberId": { "$ref": "#/$defs/groupEntityId" },
+              "displayName": { "type": "string", "maxLength": 80 },
+              "role": { "$ref": "#/$defs/groupRole" },
+              "status": { "$ref": "#/$defs/groupMemberStatus" }
+            }
+          }
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["channelId", "name", "viewRole", "postRole"],
+            "properties": {
+              "channelId": { "$ref": "#/$defs/groupEntityId" },
+              "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "viewRole": {
+                "allOf": [{ "$ref": "#/$defs/groupRole" }],
+                "description": "Minimum role that may see the channel"
+              },
+              "postRole": {
+                "allOf": [{ "$ref": "#/$defs/groupRole" }],
+                "description": "Minimum role that may post"
+              }
+            }
+          }
+        }
+      }
+    },
+    "groupMembership": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "groupId", "revision", "event", "memberId"],
+      "properties": {
+        "kind": {
+          "const": "group_membership",
+          "description": "Membership or lifecycle delta for a group entity"
+        },
+        "groupId": { "$ref": "#/$defs/groupEntityId" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "event": {
+          "enum": [
+            "joined",
+            "left",
+            "removed",
+            "role_changed",
+            "ownership_dropped",
+            "ownership_transferred",
+            "dissolved"
+          ]
+        },
+        "memberId": { "$ref": "#/$defs/groupEntityId" },
+        "role": { "$ref": "#/$defs/groupRole" }
+      }
+    },
+    "groupChannelMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "groupId", "channelId", "body"],
+      "properties": {
+        "kind": {
+          "const": "group_channel_message",
+          "description": "Chat scoped to one Discord-style channel inside a group"
+        },
+        "groupId": { "$ref": "#/$defs/groupEntityId" },
+        "channelId": { "$ref": "#/$defs/groupEntityId" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "replyTo": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "clientMessageId": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    "groupFileShare": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "groupId",
+        "fileId",
+        "fileName",
+        "contentSha256",
+        "size",
+        "totalChunks",
+        "unlockChunkIndexes"
+      ],
+      "properties": {
+        "kind": {
+          "const": "group_file_share",
+          "description": "Archive file shared into the group with co-owned shard assignments"
+        },
+        "groupId": { "$ref": "#/$defs/groupEntityId" },
+        "fileId": { "$ref": "#/$defs/groupEntityId" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "contentSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 68719476736 },
+        "totalChunks": { "type": "integer", "minimum": 1, "maximum": 131072 },
+        "unlockChunkIndexes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "description": "Chunks that make the file usable; released only per access rules",
+          "items": { "type": "integer", "minimum": 0, "maximum": 131071 }
+        },
+        "shards": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "description": "Co-owned payload shard assignment; fragments are useless alone",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["memberId", "chunkIndexes"],
+            "properties": {
+              "memberId": { "$ref": "#/$defs/groupEntityId" },
+              "chunkIndexes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4096,
+                "items": { "type": "integer", "minimum": 0, "maximum": 131071 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "groupFileChunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "groupId", "fileId", "chunkIndex", "dataBase64"],
+      "properties": {
+        "kind": {
+          "const": "group_file_chunk",
+          "description": "Distributed payload shard; cannot reconstruct the file alone"
+        },
+        "groupId": { "$ref": "#/$defs/groupEntityId" },
+        "fileId": { "$ref": "#/$defs/groupEntityId" },
+        "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 131071 },
+        "dataBase64": {
+          "type": "string",
+          "maxLength": 65536,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    "groupFileUnlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "groupId", "fileId", "chunkIndex", "dataBase64"],
+      "properties": {
+        "kind": {
+          "const": "group_file_unlock",
+          "description": "Reconstruction chunk; sent only to active members with an explicit file grant who are logged in"
+        },
+        "groupId": { "$ref": "#/$defs/groupEntityId" },
+        "fileId": { "$ref": "#/$defs/groupEntityId" },
+        "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 131071 },
+        "dataBase64": {
+          "type": "string",
+          "maxLength": 65536,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    "groupFileAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "groupId", "fileId", "memberId", "granted"],
+      "properties": {
+        "kind": {
+          "const": "group_file_access",
+          "description": "Explicit per-member file grant inside the group archive"
+        },
+        "groupId": { "$ref": "#/$defs/groupEntityId" },
+        "fileId": { "$ref": "#/$defs/groupEntityId" },
+        "memberId": { "$ref": "#/$defs/groupEntityId" },
+        "granted": { "type": "boolean" }
       }
     }
   }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { credentialContextFailures } from "./check-android-credential-context.mjs";
 
-const lock = '[package]\nname = "tao"\nversion = "0.37.3"\n';
+const lock = '[package]\nname = "tao"\nversion = "0.38.0"\n';
 const activity =
   "override fun onCreate(savedInstanceState: Bundle?) {\n  super.onCreate(savedInstanceState)\n}";
 
@@ -20,7 +20,7 @@ test("rejects the duplicate keyring initializer that aborts native startup", () 
 
 test("requires ownership review when the native runtime changes", () => {
   assert.match(
-    credentialContextFailures(activity, lock.replace("0.37.3", "0.35.3")).join(
+    credentialContextFailures(activity, lock.replace("0.38.0", "0.39.0")).join(
       "\n",
     ),
     /review/u,

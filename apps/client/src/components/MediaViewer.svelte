@@ -27,7 +27,7 @@
   let zoom = 1;
   let panelWidth = 0;
   let panelHeight = 0;
-  let resizing = false;
+  let resizePointerId: number | null = null;
   let panning = false;
   let resizeStartX = 0;
   let resizeStartY = 0;
@@ -77,17 +77,13 @@
   }
 
   function clampPanelWidth(width: number): number {
-    return Math.max(
-      MIN_PANEL_WIDTH,
-      Math.min(window.innerWidth - 36, Math.round(width)),
-    );
+    const available = Math.max(1, window.innerWidth - 36);
+    return Math.min(available, Math.max(MIN_PANEL_WIDTH, Math.round(width)));
   }
 
   function clampPanelHeight(height: number): number {
-    return Math.max(
-      MIN_PANEL_HEIGHT,
-      Math.min(window.innerHeight - 36, Math.round(height)),
-    );
+    const available = Math.max(1, window.innerHeight - 36);
+    return Math.min(available, Math.max(MIN_PANEL_HEIGHT, Math.round(height)));
   }
 
   function persistPanelSize(): void {
@@ -106,10 +102,18 @@
       const raw = localStorage.getItem(SIZE_STORAGE_KEY);
       if (!raw) return;
       const value = JSON.parse(raw) as { width?: unknown; height?: unknown };
-      if (typeof value.width === "number" && typeof value.height === "number") {
-        panelWidth = clampPanelWidth(value.width);
-        panelHeight = clampPanelHeight(value.height);
-      }
+      if (
+        typeof value.width === "number" &&
+        Number.isFinite(value.width) &&
+        value.width > 0
+      )
+        panelWidth = value.width;
+      if (
+        typeof value.height === "number" &&
+        Number.isFinite(value.height) &&
+        value.height > 0
+      )
+        panelHeight = value.height;
     } catch {
       return;
     }
@@ -236,19 +240,19 @@
   }
 
   function beginResize(event: PointerEvent): void {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || resizePointerId !== null) return;
     event.preventDefault();
-    resizing = true;
+    resizePointerId = event.pointerId;
     const rect = panel.getBoundingClientRect();
     resizeStartX = event.clientX;
     resizeStartY = event.clientY;
-    resizeStartWidth = panelWidth || rect.width;
-    resizeStartHeight = panelHeight || rect.height;
+    resizeStartWidth = rect.width;
+    resizeStartHeight = rect.height;
     resizeHandle.setPointerCapture(event.pointerId);
   }
 
   function moveResize(event: PointerEvent): void {
-    if (!resizing) return;
+    if (resizePointerId !== event.pointerId) return;
     panelWidth = clampPanelWidth(
       resizeStartWidth + event.clientX - resizeStartX,
     );
@@ -258,8 +262,8 @@
   }
 
   function endResize(event: PointerEvent): void {
-    if (!resizing) return;
-    resizing = false;
+    if (resizePointerId !== event.pointerId) return;
+    resizePointerId = null;
     if (resizeHandle.hasPointerCapture(event.pointerId))
       resizeHandle.releasePointerCapture(event.pointerId);
     persistPanelSize();
@@ -274,8 +278,7 @@
       persistPanelSize();
       return;
     }
-    const width = panelWidth || panel.getBoundingClientRect().width;
-    const height = panelHeight || panel.getBoundingClientRect().height;
+    const { width, height } = panel.getBoundingClientRect();
     if (event.key === "ArrowRight") panelWidth = clampPanelWidth(width + step);
     else if (event.key === "ArrowLeft")
       panelWidth = clampPanelWidth(width - step);
@@ -325,7 +328,7 @@
   ></button>
   <section
     class="viewer-panel"
-    class:resizing
+    class:resizing={resizePointerId !== null}
     bind:this={panel}
     tabindex="-1"
     style:width={panelWidth ? `${panelWidth}px` : null}
@@ -447,6 +450,7 @@
       onpointermove={moveResize}
       onpointerup={endResize}
       onpointercancel={endResize}
+      onlostpointercapture={endResize}
       onkeydown={handleResizeKeydown}
     ></div>
   </section>

@@ -6,6 +6,7 @@ use std::{
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::support::passphrase::Passphrase;
 use crate::support::util::capped;
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 9311;
@@ -26,6 +27,10 @@ pub(crate) struct CliOptions {
     pub(crate) temporary_file_root: Option<PathBuf>,
     pub(crate) history_export_dir: Option<PathBuf>,
     pub(crate) restore_checkpoint: bool,
+    /// Optional passphrase for restoring a protected checkpoint; the embedded
+    /// app passes it in memory, while the desktop CLI reads
+    /// `COMMS_APP_RESTORE_PASSPHRASE` from its own process environment.
+    pub(crate) restore_passphrase: Option<Passphrase>,
     pub(crate) storage: StorageSettings,
     pub(crate) diagnostics_dir: Option<PathBuf>,
     pub(crate) instance_label: String,
@@ -80,6 +85,11 @@ impl CliOptions {
             !restore_checkpoint || history_export_dir.is_some(),
             "--restore-session requires a temporary desktop session in the OS user profile"
         );
+        let restore_passphrase = restore_checkpoint
+            .then(|| std::env::var("COMMS_APP_RESTORE_PASSPHRASE").ok())
+            .flatten()
+            .filter(|value| !value.is_empty())
+            .map(Passphrase::new);
         let public_dir = arg_value(&args, "--public-dir")
             .or_else(|| std::env::var("COMMS_APP_SECURE_PUBLIC_DIR").ok())
             .filter(|value| !value.trim().is_empty())
@@ -159,6 +169,7 @@ impl CliOptions {
             temporary_file_root,
             history_export_dir,
             restore_checkpoint,
+            restore_passphrase,
             storage,
             diagnostics_dir,
             instance_label,
@@ -212,6 +223,10 @@ pub(crate) struct ContactSettings {
     pub(crate) nickname: String,
     pub(crate) verified: bool,
     pub(crate) last_seen_at: String,
+    /// Local contact-management label; empty means unlabeled. The earlier
+    /// `group` key stays readable so existing profiles keep loading.
+    #[serde(default, alias = "group")]
+    pub(crate) label: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -274,6 +289,28 @@ pub(crate) struct PeerSettings {
     /// profile v5): the legacy capability set applies until feedback arrives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) peer_capabilities: Option<Vec<String>>,
+    /// Hybrid envelope key produced by the post-quantum upgrade, retained
+    /// only in encrypted application state. `pairing_hybrid_pairing_id`
+    /// scopes it to one pairing epoch so a re-pair never reuses stale key
+    /// material.
+    #[serde(default, skip_serializing)]
+    pub(crate) pairing_hybrid_secret: String,
+    #[serde(default, skip_serializing)]
+    pub(crate) pairing_hybrid_pairing_id: String,
+    /// Whether outbound envelopes may already use the hybrid key. A
+    /// responder flips this only after the peer proves possession, so a
+    /// restart never starts sending unreadable envelopes.
+    #[serde(default, skip_serializing)]
+    pub(crate) pairing_hybrid_ready: bool,
+    #[serde(default, skip_serializing)]
+    pub(crate) pairing_hybrid_confirm: Option<HybridConfirm>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HybridConfirm {
+    pub(crate) offer_id: String,
+    pub(crate) kem_ciphertext: String,
 }
 
 pub(crate) fn normalize_storage_settings(
@@ -320,6 +357,10 @@ pub(crate) fn normalize_contacts(
         contact.relationship_id = contact.relationship_id.trim().to_string();
         contact.pairing_id = contact.pairing_id.trim().to_string();
         contact.nickname = contact.nickname.trim().to_string();
+        contact.label = contact.label.trim().to_string();
+        if contact.label.chars().count() > 40 || contact.label.chars().any(char::is_control) {
+            return Err("contact label is invalid".to_string());
+        }
         // Schema-v1 contacts predate relationship IDs. Their pairing ID is a
         // safe compatibility scope until that peer is paired again, when the
         // stable identity-derived relationship ID replaces it.
@@ -419,6 +460,7 @@ mod tests {
                 nickname: " Old ".to_string(),
                 verified: false,
                 last_seen_at: "2026-07-26T10:00:00Z".to_string(),
+                label: String::new(),
             },
             ContactSettings {
                 relationship_id: "rel_new".to_string(),
@@ -426,6 +468,7 @@ mod tests {
                 nickname: "New".to_string(),
                 verified: true,
                 last_seen_at: "2026-07-27T10:00:00Z".to_string(),
+                label: String::new(),
             },
         ])
         .expect("valid contacts");
@@ -445,10 +488,38 @@ mod tests {
             nickname: "Legacy".to_string(),
             verified: false,
             last_seen_at: "2026-07-27T10:00:00Z".to_string(),
+            label: String::new(),
         }])
         .expect("legacy contact should migrate");
 
         assert_eq!(contacts[0].relationship_id, "legacy_pair");
+    }
+
+    #[test]
+    fn contact_labels_are_trimmed_and_bounded() {
+        let contact = |label: &str| ContactSettings {
+            relationship_id: "peer_a".to_string(),
+            pairing_id: "pair_a".to_string(),
+            nickname: "Peer".to_string(),
+            verified: true,
+            last_seen_at: "2026-07-27T10:00:00Z".to_string(),
+            label: label.to_string(),
+        };
+        let contacts =
+            normalize_contacts(vec![contact("  Work  ")]).expect("label should normalize");
+        assert_eq!(contacts[0].label, "Work");
+        assert!(normalize_contacts(vec![contact("x".repeat(41).as_str())]).is_err());
+        assert!(normalize_contacts(vec![contact("bad\u{7}name")]).is_err());
+    }
+
+    #[test]
+    fn profiles_written_before_the_label_rename_still_load() {
+        let contact: ContactSettings = serde_json::from_str(
+            r#"{"pairingId":"pair_a","nickname":"Peer","verified":true,
+                 "lastSeenAt":"2026-07-27T10:00:00Z","group":"Work"}"#,
+        )
+        .expect("the retired group key stays readable");
+        assert_eq!(contact.label, "Work");
     }
 
     #[test]

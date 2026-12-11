@@ -21,7 +21,7 @@ use crate::{
     },
 };
 
-async fn fixture(root: &std::path::Path, label: &str) -> AppState {
+pub(in crate::web) async fn fixture(root: &std::path::Path, label: &str) -> AppState {
     let dir = root.join(label);
     tokio::fs::create_dir_all(&dir).await.unwrap();
     let mut state = AppState::new(CliOptions {
@@ -34,6 +34,7 @@ async fn fixture(root: &std::path::Path, label: &str) -> AppState {
         temporary_file_root: Some(dir.clone()),
         history_export_dir: Some(dir.join("exports")),
         restore_checkpoint: false,
+        restore_passphrase: None,
         storage: Default::default(),
         diagnostics_dir: None,
         instance_label: label.into(),
@@ -49,7 +50,7 @@ async fn fixture(root: &std::path::Path, label: &str) -> AppState {
     state
 }
 
-fn link(state: &AppState, remote: &AppState) -> SessionRecord {
+pub(in crate::web) fn link(state: &AppState, remote: &AppState) -> SessionRecord {
     let pairing = derive_invite_pairing("sender-consent-a", "sender-consent-b").unwrap();
     let pairing_id = pairing.pairing_id.clone();
     let mut inner = state.write_inner();

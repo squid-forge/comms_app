@@ -23,7 +23,7 @@ export async function exchangeBootstrapSession(): Promise<void> {
   const bootstrap = parseBootstrapFragment(window.location.hash);
   if (!bootstrap)
     throw new Error(
-      "This startup link is missing or invalid. Restart Secure Comms.",
+      "This startup link is missing or invalid. Restart the app.",
     );
 
   // Remove the grant from visible history before making the exchange. URL
@@ -46,7 +46,7 @@ export async function exchangeBootstrapSession(): Promise<void> {
     });
     if (!response.ok) {
       throw new Error(
-        "This startup link has expired or was already used. Restart Secure Comms.",
+        "This startup link has expired or was already used. Restart the app.",
       );
     }
     const payload: unknown = await response.json().catch(() => null);
@@ -56,14 +56,12 @@ export async function exchangeBootstrapSession(): Promise<void> {
       !("requestProof" in payload) ||
       !storeSessionProof(payload.requestProof)
     ) {
-      throw new Error(
-        "Your session could not be verified. Restart Secure Comms.",
-      );
+      throw new Error("Your session could not be verified. Restart the app.");
     }
   } catch (error) {
     if (controller.signal.aborted) {
       throw new Error(
-        "The local service did not respond in time. Restart Secure Comms and try again.",
+        "The local service did not respond in time. Restart the app and try again.",
         { cause: error },
       );
     }

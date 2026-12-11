@@ -13,6 +13,8 @@ const FOCUSABLE_SELECTOR = [
 ].join(",");
 
 function isAvailable(element: HTMLElement): boolean {
+  if (element.hasAttribute("tabindex") && element.tabIndex < 0) return false;
+
   if (
     element.closest(
       "[hidden], [inert], [aria-hidden='true'], [aria-disabled='true']",

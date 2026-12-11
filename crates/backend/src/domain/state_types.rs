@@ -76,6 +76,15 @@ pub(crate) struct ActiveMediaSession {
     pub(crate) revision: u64,
 }
 
+/// One ringing presentation request awaiting a local answer. Several of these
+/// can be pending at once, one per caller.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MediaIncomingInvite {
+    pub(crate) session_id: String,
+    pub(crate) pairing_id: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MediaSessionStateResponse {
@@ -88,6 +97,7 @@ pub(crate) struct MediaSessionStateResponse {
     pub(crate) local_media_epoch: u64,
     pub(crate) remote_media_epoch: u64,
     pub(crate) owner: bool,
+    pub(crate) incoming: Vec<MediaIncomingInvite>,
 }
 
 impl MediaSessionStateResponse {
@@ -102,6 +112,7 @@ impl MediaSessionStateResponse {
             local_media_epoch: 0,
             remote_media_epoch: 0,
             owner: false,
+            incoming: Vec::new(),
         }
     }
 }

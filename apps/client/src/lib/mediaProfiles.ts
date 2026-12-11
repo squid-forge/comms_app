@@ -45,6 +45,7 @@ export function emptyRemoteShareView(): Partial<MediaView> {
     remoteMicEnabled: false,
     remoteSystemAudioEnabled: false,
     remoteQuality: "",
+    remoteConnection: "",
   };
 }
 
@@ -59,12 +60,18 @@ export function remoteShareView(
     ["low", "balanced", "high"].includes(video.quality)
       ? video.quality
       : "";
+  const connection =
+    typeof state?.connection === "string" &&
+    ["direct", "relay", "disconnected", "unknown"].includes(state.connection)
+      ? state.connection
+      : "";
   return {
     remoteScreenEnabled: feeds?.screen === true,
     remoteCameraEnabled: feeds?.camera === true,
     remoteMicEnabled: audio?.microphoneEnabled === true,
     remoteSystemAudioEnabled: audio?.systemAudioEnabled === true,
     remoteQuality: quality,
+    remoteConnection: connection,
   };
 }
 

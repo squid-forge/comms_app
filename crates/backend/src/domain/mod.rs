@@ -2,6 +2,7 @@
 
 pub(crate) mod config;
 pub(crate) mod durable_commit;
+pub(crate) mod groups;
 pub(crate) mod history_window;
 pub(crate) mod identity;
 pub(crate) mod state;

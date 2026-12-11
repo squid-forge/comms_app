@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ContactRoster,
+  avatarHue,
   contactInitials,
   normalizeContacts,
+  setContactLabel,
   upsertContact,
   withoutContact,
 } from "./contacts.ts";
@@ -21,6 +23,19 @@ test("contact heads use compact, readable initials", () => {
   assert.equal(contactInitials("Previous device"), "PD");
   assert.equal(contactInitials("  Ada   Lovelace  "), "AL");
   assert.equal(contactInitials(""), "?");
+});
+
+test("avatar hues are stable, bounded, and spread across names", () => {
+  for (const name of ["", "River", "Casey", "Previous device", "你在"]) {
+    const hue = avatarHue(name);
+    assert.ok(Number.isInteger(hue));
+    assert.ok(hue >= 0 && hue < 360);
+    assert.equal(avatarHue(name), hue);
+  }
+  const hues = new Set(
+    ["River", "Casey", "Ada", "Mallory", "Kim", "Noor", "Sam"].map(avatarHue),
+  );
+  assert.ok(hues.size >= 5);
 });
 
 test("contacts reject malformed records and never retain extra fields", () => {
@@ -134,4 +149,32 @@ test("roster writes are serialized and ignore stale syncs while pending", async 
   assert.equal(persisted[0][0].nickname, "Casey");
   assert.equal(persisted[1][0].nickname, "Updated");
   assert.equal(changes.at(-1)[0].nickname, "Updated");
+});
+
+test("contact-management labels round-trip and read the retired group key", () => {
+  const [labeled] = normalizeContacts([
+    {
+      relationshipId: "rel_a",
+      pairingId: "pair_a",
+      nickname: "Peer",
+      verified: true,
+      lastSeenAt: "2026-07-27T10:00:00Z",
+      label: " Work ",
+    },
+  ]);
+  assert.equal(labeled.label, "Work");
+  // Profiles written before the rename store the label under `group`.
+  const [fromGroupKey] = normalizeContacts([
+    {
+      relationshipId: "rel_b",
+      pairingId: "pair_b",
+      nickname: "Peer",
+      verified: true,
+      lastSeenAt: "2026-07-27T10:00:00Z",
+      group: "Family",
+    },
+  ]);
+  assert.equal(fromGroupKey.label, "Family");
+  const relabeled = setContactLabel([labeled], "rel_a", "");
+  assert.equal(relabeled[0].label, undefined);
 });

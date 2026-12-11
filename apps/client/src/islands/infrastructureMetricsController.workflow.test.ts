@@ -137,3 +137,135 @@ describe("InfrastructureMetricsController", () => {
     ).toBe(true);
   });
 });
+
+describe("path awareness", () => {
+  it("ranks observed transports and tracks the active path", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const controller = new InfrastructureMetricsController();
+
+    controller.recordMedia({
+      kind: "path",
+      observation: {
+        kind: "webrtc",
+        latencyMs: 30,
+        direct: true,
+        observedAt: Date.now(),
+      },
+    });
+    controller.recordMedia({
+      kind: "path",
+      observation: { kind: "app", latencyMs: 260, observedAt: Date.now() },
+    });
+    expect(controller.view.pathRanking.map((entry) => entry.kind)).toEqual([
+      "webrtc",
+      "app",
+    ]);
+    expect(controller.view.pathRanking[0]?.label).toBe("Direct WebRTC");
+
+    controller.recordMedia({ kind: "path-active", path: "webrtc" });
+    expect(controller.view.activePath).toBe("webrtc");
+
+    controller.recordMedia({
+      kind: "path",
+      observation: {
+        kind: "webrtc",
+        latencyMs: 0,
+        failed: true,
+        observedAt: Date.now(),
+      },
+    });
+    expect(controller.view.pathRanking.at(-1)?.kind).toBe("webrtc");
+    expect(controller.view.pathRanking.at(-1)?.failed).toBe(true);
+  });
+
+  it("feeds app-stream observations from sent batches", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const controller = new InfrastructureMetricsController();
+
+    controller.recordMedia({ kind: "sent", bytes: 500, durationMs: 90 });
+    const app = controller.view.pathRanking.find(
+      (entry) => entry.kind === "app",
+    );
+    expect(app?.latencyMs).toBe(90);
+    expect(app?.quality).toBe("good");
+  });
+
+  it("splits bandwidth history per protocol and warns about throttling", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const warnings: string[] = [];
+    const controller = new InfrastructureMetricsController();
+    controller.onWarning = (message) => warnings.push(message);
+    controller.setSocketState("connected");
+
+    // App-stream traffic: WebSocket download and media batch upload.
+    controller.recordSocketBytes(1_250);
+    controller.recordMedia({ kind: "sent", bytes: 625, durationMs: 40 });
+    // WebRTC traffic arrives as cumulative counters; the first reading only
+    // establishes a baseline and later deltas count as new bytes.
+    controller.recordMedia({
+      kind: "path",
+      observation: {
+        kind: "webrtc",
+        latencyMs: 20,
+        bytesSent: 5_000,
+        bytesReceived: 2_000,
+        observedAt: Date.now(),
+      },
+    });
+    controller.recordMedia({
+      kind: "path",
+      observation: {
+        kind: "webrtc",
+        latencyMs: 21,
+        bytesSent: 5_500,
+        bytesReceived: 2_400,
+        observedAt: Date.now(),
+      },
+    });
+    controller.sample(Date.now() + 1_000);
+
+    const sample = controller.view.history[0]!;
+    expect(sample.appUploadBps).toBe(5_000);
+    expect(sample.appDownloadBps).toBe(10_000);
+    expect(sample.webrtcUploadBps).toBe(4_000);
+    expect(sample.webrtcDownloadBps).toBe(3_200);
+    expect(sample.uploadBps).toBe(9_000);
+    expect(sample.downloadBps).toBe(13_200);
+
+    // WebRTC rates hold steady between the 3-second stats polls and only
+    // decay once the transport stops reporting at all.
+    controller.sample(Date.now() + 2_000);
+    expect(controller.view.history[1]!.webrtcUploadBps).toBe(4_000);
+    expect(controller.view.history[1]!.webrtcDownloadBps).toBe(3_200);
+    controller.sample(Date.now() + 10_000);
+    expect(controller.view.history[2]!.webrtcUploadBps).toBeLessThan(4_000);
+
+    // Queue drops and sustained compression pressure raise throttle warnings,
+    // and repeats inside the cooldown window stay out of the log.
+    controller.recordMedia({
+      kind: "queue",
+      depth: 4,
+      capacity: 4,
+      dropped: 2,
+    });
+    controller.recordMedia({
+      kind: "encoder-config",
+      targetVideoBps: 200_000,
+      compressionPressure: 0.95,
+    });
+    controller.recordMedia({
+      kind: "queue",
+      depth: 4,
+      capacity: 4,
+      dropped: 1,
+    });
+    expect(warnings).toContain("Media send queue throttled");
+    expect(warnings).toContain("Video bitrate throttled");
+    expect(
+      warnings.filter((message) => message === "Media send queue throttled"),
+    ).toHaveLength(1);
+  });
+});

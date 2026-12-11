@@ -14,7 +14,9 @@ describe("AppearanceSettings", () => {
     await fireEvent.input(scale, { target: { value: "3" } });
 
     expect(midnight.getAttribute("aria-pressed")).toBe("true");
-    expect(scale.getAttribute("aria-valuetext")).toBe("Large, 125%");
+    expect(scale.getAttribute("aria-valuetext")).toBe("125%");
+    expect(onappearancechange).toHaveBeenCalledTimes(1);
+    await fireEvent.change(scale);
     expect(onappearancechange).toHaveBeenCalledTimes(2);
     expect(view.getByRole("button", { name: /Plum/ })).toBeTruthy();
     expect(view.getByRole("button", { name: /Clay/ })).toBeTruthy();
@@ -31,7 +33,9 @@ describe("AppearanceSettings", () => {
     });
     await fireEvent.click(view.getByText("Pine theme · 90%"));
 
-    await fireEvent.click(view.getByRole("button", { name: "Reset" }));
+    await fireEvent.click(
+      view.getByRole("button", { name: "Reset appearance" }),
+    );
 
     expect(
       view.getByRole("button", { name: /^Rose/ }).getAttribute("aria-pressed"),
@@ -40,7 +44,7 @@ describe("AppearanceSettings", () => {
       view
         .getByRole("slider", { name: "Interface size" })
         .getAttribute("aria-valuetext"),
-    ).toBe("Default, 100%");
+    ).toBe("100%");
     expect(
       view
         .getByRole("button", { name: "Purple highlights" })
@@ -58,12 +62,18 @@ describe("custom appearance", () => {
       onappearancechange,
     });
     await fireEvent.click(view.getByText("Rose theme · 100%"));
+    expect((view.getByLabelText("Base color") as HTMLInputElement).value).toBe(
+      "#fffbf9",
+    );
     await fireEvent.input(view.getByLabelText("Base color"), {
       target: { value: "#183039" },
     });
     await fireEvent.input(view.getByLabelText("Accent color"), {
       target: { value: "#ffffff" },
     });
+    expect(onappearancechange).not.toHaveBeenCalled();
+    await fireEvent.change(view.getByLabelText("Base color"));
+    await fireEvent.change(view.getByLabelText("Accent color"));
     expect(view.getByText("Custom theme · 100%")).toBeTruthy();
     expect(
       view.getByRole("button", { name: /^Rose/ }).getAttribute("aria-pressed"),

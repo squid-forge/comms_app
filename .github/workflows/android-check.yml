@@ -5,8 +5,7 @@ on:
     paths: &android-inputs
       - ".github/workflows/android-check.yml"
       - ".node-version"
-      - "apps/client/src-tauri/**"
-      - "apps/client/package*.json"
+      - "apps/client/**"
       - "crates/**"
       - "Cargo.*"
       - "rust-toolchain.toml"

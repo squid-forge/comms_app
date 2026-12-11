@@ -30,4 +30,4 @@ anyhow.workspace = true
 secure-comms-backend = { path = "../../../crates/backend" }
 serde.workspace = true
 sha2.workspace = true
-tauri = { version = "2.12.7", features = [] }
+tauri = { version = "2.13.0", features = [] }

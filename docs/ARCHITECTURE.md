@@ -11,19 +11,21 @@ The maintained application must:
 
 1. create a local identity from one first-run display name;
 2. create sensitive one-use contact invitations, retain verified relationships,
-   consume an invitation after import, and rotate its replacement;
+   consume an invitation after import, rotate its replacement, and share or scan
+   those invitations as QR codes rendered and decoded by the local Rust backend;
 3. accept chat from retained verified contacts while one selected conversation
    owns outbound files and presentation;
 4. support text, replies, voice clips, deletion controls, resumable files,
-   previews, user-authorized export, and consent-driven media capture;
+   previews, user-authorized export, consent-driven media capture, and an
+   optional direct WebRTC screen stream with automatic app-stream fallback;
 5. preserve encrypted relationships, history, completed staging, sessions, and
    acknowledgements across normal restart when a persistent profile is used;
 6. report credential, state, identity, storage, permission, and integrity
    failures while preserving existing state for recovery; and
 7. expose bounded redacted diagnostics and reproducible verification commands.
 
-Groups, iOS, hosted accounts, cloud profiles, telemetry, public discovery, and
-multi-device synchronization are outside the current scope.
+Group conversations, iOS, hosted accounts, cloud profiles, telemetry, public
+discovery, and multi-device synchronization are outside the current scope.
 
 ## Runtime ownership
 
@@ -127,7 +129,10 @@ message/preview responses. Rust remains the durable authority.
 A versioned one-use invitation carries endpoint, key, and display-name data.
 Strict import creates an unverified relationship, consumes the invitation, and
 rotates its replacement without changing retained relationship keys. Users
-verify the case-sensitive code over a separate trusted channel.
+verify the case-sensitive code over a separate trusted channel. Pairing links
+also travel as QR codes: the Rust backend encodes them into module geometry and
+decodes downscaled grayscale camera frames, so no QR codec library lives in the
+web client.
 
 Messages carry stable client intent, relationship scope, and authenticated
 encryption. The receiver validates transport identity, envelope, replay state,
@@ -151,6 +156,11 @@ and `FileResumeEntry.direction` is serialized only for peers that negotiated
 `fileResumeDirection`, because older parsers reject unknown fields. The
 supported-kind registry is tested against the inbound dispatch table so the two
 cannot drift.
+
+Verified peers that advertise `pq_offer` can exchange an ML-KEM-768 shared
+secret and combine it with the X25519 pairing secret. App envelopes use version
+3 after the sender confirms the peer has the hybrid key. Classical version 2
+remains supported for legacy peers and traffic in flight during the upgrade.
 
 ### Files
 
@@ -216,6 +226,31 @@ Capture capabilities come from browser media APIs. There is no native screen
 capture sender or capture IPC command. Independent peer JPEG frames remain
 supported by a bounded renderer that owns its image and object URLs.
 
+Live media batches ride a dedicated Iroh media channel (`comms-app/media/1`) on
+a persistent peer connection: one bidirectional stream per batch, with complete
+frames ranked above progressive refinements in QUIC's send buffer. Peers that do
+not negotiate the media ALPN, and channels that fail mid-session, fall back to
+the normal capsule request/response path automatically; a failed channel cools
+down before it is retried, so a legacy peer never pays a second handshake per
+batch. Both transports share one envelope handler, so admission, byte quotas,
+dispatch, and acknowledgements are identical.
+
+Presentations may also negotiate a direct WebRTC stream. Offers, answers, and
+ICE candidates travel as `signal` events on the same media control channel while
+the browser encrypts audio and video peer to peer. The app configures no STUN or
+TURN servers. The publisher falls back to the app stream if the direct path
+fails or degrades and the app stream ranks higher.
+
+The send queue is viewing oriented. A queued complete picture (a standalone clip
+or a canvas-resetting frame) supersedes older queued frames and refinements
+because it redraws everything they would paint; refinements are dropped instead
+of being belatedly painted over newer content. Continuous WebM slices are the
+exception: they are one loss-intolerant byte stream and keep strict FIFO order,
+with overflow restarting the epoch for fresh initialization data. Complete
+frames travel with the standalone wire flag so a receiver can jump straight to
+them, and a full receive window heals from its newest queued complete picture
+instead of demanding a resync.
+
 Capture starts only from a direct user action. Screen-only/no-audio mode samples
 change, partitions changed cells into exact non-overlapping sectors, verifies
 coverage, and splits encoded atlases to the packet bound. Each tile also has a
@@ -242,6 +277,20 @@ work are discarded. Packet and receiver-recovery failures that arrive before the
 browser's stop/hangup event check Rust session state for at most 500 ms;
 confirmed closure ends cleanly while genuine failures remain visible. A
 confirmed remote stop preserves any local publisher.
+
+### Contact management and shared-group prototype
+
+Contact management organizes contacts with per-contact labels stored in the
+encrypted backend state. The UI applies a new label only on Create or Enter and
+reuses an existing label when the normalized names match without regard to case.
+Existing contacts with a saved `group` field retain that value as their label.
+
+The repository contains testable role, channel, and archive-access rules in
+`crates/backend/src/domain/groups.rs` and `apps/client/src/lib/groups.ts`. The
+`group_*` schema definitions describe proposed payloads outside the active peer
+payload union. Group state synchronization, admission, archive transfer, and a
+shared conversation UI remain future work. Conversations in this release are
+one-to-one.
 
 ### Persistence and deletion
 

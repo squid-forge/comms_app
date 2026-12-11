@@ -49,6 +49,36 @@ function showSessionChoices(
   const buttons = options.querySelectorAll("button");
   if (status) status.textContent = "Choose how to start this session.";
   options.hidden = false;
+  // Restoring a passphrase-protected saved session collects its passphrase here
+  // so the backup stays unreadable without it, even on this device.
+  const passphraseField = document.getElementById("bootstrapPassphraseField");
+  if (passphraseField)
+    passphraseField.hidden = !available.savedSessionAvailable;
+  const passphraseInput = document.getElementById("bootstrapPassphrase");
+  const passphraseReveal = document.getElementById(
+    "bootstrapPassphraseReveal",
+  ) as HTMLButtonElement | null;
+  if (passphraseReveal)
+    passphraseReveal.onclick = () => {
+      const input = document.getElementById(
+        "bootstrapPassphrase",
+      ) as HTMLInputElement | null;
+      if (!input) return;
+      const revealing = input.type === "password";
+      input.type = revealing ? "text" : "password";
+      const label = revealing ? "Hide passphrase" : "Show passphrase";
+      passphraseReveal.textContent = revealing ? "Hide" : "Show";
+      passphraseReveal.setAttribute("aria-label", label);
+      passphraseReveal.title = label;
+    };
+  if (passphraseInput instanceof HTMLInputElement) {
+    passphraseInput.onkeydown = (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        document.getElementById("bootstrapSaved")?.click();
+      }
+    };
+  }
   for (const [id, choice, visible] of choices) {
     const button = document.getElementById(id);
     if (!(button instanceof HTMLButtonElement)) continue;
@@ -62,7 +92,16 @@ function showSessionChoices(
     buttons.forEach((button) => (button.disabled = true));
     revealDetail("");
     try {
-      await tauriStartSession(choice);
+      const passphraseInput = document.getElementById("bootstrapPassphrase");
+      const passphrase =
+        passphraseInput instanceof HTMLInputElement && choice === "savedSession"
+          ? passphraseInput.value
+          : "";
+      await tauriStartSession(choice, passphrase);
+      if (passphraseInput instanceof HTMLInputElement) {
+        passphraseInput.value = "";
+        passphraseInput.type = "password";
+      }
       if (options) options.hidden = true;
       await start();
     } catch (error) {
@@ -105,7 +144,7 @@ async function start() {
     if (!("value" in platformResult) || performance.now() >= deadline) {
       if (status)
         status.textContent =
-          "Secure Comms did not start in time. Retry startup or close and reopen the app.";
+          "The app did not start in time. Retry startup or close and reopen the app.";
       if (retry) retry.hidden = false;
       return;
     }
@@ -138,7 +177,7 @@ async function start() {
       if (!bootstrapUrl || !isLoopbackBackendUrl(bootstrapUrl)) {
         if (status)
           status.textContent =
-            "The app connection could not be verified. Restart Secure Comms.";
+            "The app connection could not be verified. Restart the app.";
         revealDetail(
           issued?.error ||
             (bootstrapUrl
@@ -149,7 +188,7 @@ async function start() {
         return;
       }
 
-      if (status) status.textContent = "Preparing Secure Comms…";
+      if (status) status.textContent = "Preparing the app…";
       const bridgeResult = await settleWithin(
         bindAndroidBackendOrigin(bootstrapUrl)
           .then((accepted) => ({ accepted, error: "" }))
@@ -178,7 +217,7 @@ async function start() {
       const showNavigationFailure = (detailText: string) => {
         if (status)
           status.textContent =
-            "Secure Comms started, but the connection failed. Restart the app and try again.";
+            "The app started, but the connection failed. Restart the app and try again.";
         revealDetail(
           [
             detailText,
@@ -209,7 +248,7 @@ async function start() {
     if (platform?.backendError) {
       if (status)
         status.textContent =
-          "Secure Comms could not start. Close and reopen the app. If the problem persists, include the details below in your report.";
+          "The app could not start. Close and reopen the app. If the problem persists, include the details below in your report.";
       revealDetail(platform.backendError);
       if (retry) retry.hidden = false;
       return;
@@ -217,11 +256,10 @@ async function start() {
     const elapsed = performance.now() - startedAt;
     if (elapsed > 15_000) {
       if (status)
-        status.textContent =
-          "Secure Comms is taking longer than expected to start.";
+        status.textContent = "The app is taking longer than expected to start.";
       if (retry) retry.hidden = false;
     } else if (status) {
-      status.textContent = "Starting Secure Comms…";
+      status.textContent = "Starting the app…";
     }
     const remaining = Math.max(0, deadline - performance.now());
     await new Promise((resolve) =>
@@ -241,7 +279,7 @@ void start().catch((error) => {
   const detail = document.getElementById("bootstrapDetail");
   if (status)
     status.textContent =
-      "Secure Comms could not finish startup. Restart the app and try again.";
+      "The app could not finish startup. Restart the app and try again.";
   if (detail) {
     detail.textContent = errorDetail(
       error,

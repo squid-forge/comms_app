@@ -30,9 +30,11 @@ pub(crate) const SUPPORTED_CAPABILITIES: &[&str] = &[
     FILE_TRANSFER_STATUS_KIND,
     FILE_STATUS_QUERY_KIND,
     FILE_CONSENT_QUERY,
+    crate::web::status::QUERY,
     "iroh_media_control",
     "iroh_media_packet",
     "iroh_media_packet_batch",
+    crate::transport::pq_upgrade::PQ_OFFER_KIND,
     CAPABILITY_FILE_RESUME_DIRECTION,
 ];
 

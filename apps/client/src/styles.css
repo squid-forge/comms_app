@@ -1,20 +1,30 @@
 :root {
   font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
-    "Helvetica Neue", Arial, sans-serif;
-  color: #f2f4f7;
-  background: #07090d;
+    "Segoe UI Variable Text",
+    "Segoe UI",
+    system-ui,
+    -apple-system,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  color: #f2f3ed;
+  background: #181918;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --font-display: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --bg: #07090d;
-  --panel: #101318;
-  --raised: #181c22;
-  --soft: #0d1014;
-  --line: #2a3038;
-  --muted: #9aa4b2;
-  --text: #f2f4f7;
+  --font-display:
+    "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    ui-monospace, "Cascadia Mono", SFMono-Regular, Consolas, "Liberation Mono",
+    monospace;
+  --bg: #181918;
+  --panel: #202220;
+  --raised: #2b2d2a;
+  --soft: #1c1e1b;
+  --line: #3c403a;
+  --muted: #adb2a7;
+  --text: #f2f3ed;
   --accent: #7fb4f2;
   --on-accent: #07111c;
   --ok: #4ad295;
@@ -26,6 +36,29 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 35%, transparent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+  background-clip: padding-box;
 }
 
 html,
@@ -114,21 +147,54 @@ textarea {
 .attach-button {
   border-color: transparent !important;
   color: var(--on-accent) !important;
-  background: var(--accent) !important;
-  font-weight: 600;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #ffffff 20%, var(--accent)),
+    var(--accent)
+  ) !important;
+  font-weight: 640;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--accent) 40%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 32%, transparent);
 }
 
 .primary:hover:not(:disabled),
 .attach-button:hover:not(.disabled) {
-  filter: brightness(0.94);
+  filter: brightness(0.96);
+  box-shadow:
+    0 2px 6px color-mix(in srgb, var(--accent) 45%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 32%, transparent);
+}
+
+.primary:active:not(:disabled),
+.attach-button:active:not(.disabled) {
+  filter: brightness(0.92);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--accent) 35%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 22%, transparent);
 }
 
 .ghost {
   background: transparent;
+  box-shadow: none;
 }
 
 .danger-button {
   color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 34%, var(--line));
+}
+
+.danger-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface-3));
+}
+
+.danger-button.ghost {
+  border-color: transparent;
+}
+
+.danger-button.ghost:hover:not(:disabled) {
+  border-color: transparent;
 }
 
 .panel {
@@ -144,9 +210,9 @@ textarea {
 .eyebrow {
   margin: 0 0 6px;
   color: var(--muted);
-  font-size: 0.65rem;
-  font-weight: 650;
-  letter-spacing: 0.09em;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -191,47 +257,33 @@ textarea {
   isolation: isolate;
 }
 
-.brand-mark {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  color: var(--on-accent);
-  background: var(--accent);
-  font-family: var(--font-display);
-  font-size: 0.8rem;
-  font-weight: 700;
-  font-style: normal;
-  letter-spacing: 0;
-}
-
 .app-feedback {
   position: relative;
   grid-row: 1;
   grid-column: 1;
   min-width: 0;
+  max-block-size: 30dvh;
   display: grid;
   gap: 8px;
   padding: 8px 12px;
+  overflow-y: auto;
 }
 
-.app-feedback:empty {
+.app-feedback:not(:has(> section)) {
   display: none;
 }
 
-.notice {
+.recovery-banner.major-notice {
   border: 1px solid var(--line);
   color: var(--text);
   background: var(--surface-2);
 }
 
-.notice.ok {
+.recovery-banner.major-notice.ok {
   border-color: color-mix(in srgb, var(--ok) 38%, var(--line));
 }
 
-.notice.error {
+.recovery-banner.major-notice.error {
   border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
 }
 
@@ -250,6 +302,11 @@ textarea {
 
 .recovery-banner div {
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.recovery-banner > .icon-button {
+  flex-shrink: 0;
 }
 
 .history-warning-actions {
@@ -301,7 +358,6 @@ textarea {
 }
 
 .startup-failure p,
-.app-loading strong,
 .app-loading span {
   max-width: 48ch;
   margin: 0;
@@ -309,11 +365,6 @@ textarea {
 
 .app-loading span {
   color: var(--muted);
-}
-
-.app-loading img {
-  justify-self: center;
-  border-radius: var(--radius-xl, 10px);
 }
 
 .communications-page {
@@ -336,7 +387,7 @@ textarea {
   border-radius: 10px;
   color: var(--muted);
   background: var(--soft);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -347,9 +398,9 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 0;
+  padding: 7px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
 }
 
 .status-row:last-child {
@@ -385,12 +436,12 @@ textarea {
 }
 
 @media (max-width: 620px) {
-  .recovery-banner {
+  .recovery-banner:not(:has(> .icon-button)) {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .recovery-banner button {
+  .recovery-banner button:not(.icon-button) {
     width: 100%;
   }
 }

@@ -18,6 +18,76 @@ import {
 describe("MediaPipeline authenticated streaming", () => {
   beforeEach(setupMediaHarness);
 
+  it("accepts the outgoing call while another contact is still ringing", async () => {
+    sessionStorage.clear();
+    const patches: Partial<MediaView>[] = [];
+    const { pipeline } = createPipeline(patches);
+    const outbound = {
+      active: true,
+      accepted: false,
+      sessionId: "media-outgoing",
+      callState: "inviting",
+    };
+    const queued = { sessionId: "media-other", pairingId: "pairing-other" };
+    try {
+      await pipeline.reconcileServerState({ ...outbound, incoming: [] });
+      expect(patches.at(-1)?.callState).toBe("inviting");
+      pipeline.handlePayload(
+        {
+          kind: "iroh_media_control",
+          control: { sessionId: queued.sessionId, event: "invite" },
+        },
+        queued.pairingId,
+      );
+      expect(patches.at(-1)?.incoming).toEqual([queued]);
+      await pipeline.reconcileServerState({ ...outbound, incoming: [queued] });
+      expect(patches.at(-1)?.callState).toBe("inviting");
+      pipeline.handlePayload(
+        {
+          kind: "iroh_media_control",
+          control: { sessionId: outbound.sessionId, event: "accept" },
+        },
+        "pairing-outgoing",
+      );
+      expect(patches.at(-1)).toMatchObject({
+        callState: "connected",
+        incoming: [queued],
+      });
+    } finally {
+      pipeline.destroy();
+    }
+  });
+
+  it("does not reopen an incoming call that ends while acceptance is in flight", async () => {
+    sessionStorage.clear();
+    const patches: Partial<MediaView>[] = [];
+    const { pipeline } = createPipeline(patches);
+    const sessionId = "media-ended";
+    let finishAccept!: () => void;
+    mocks.mediaControl.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishAccept = () => resolve({ accepted: true });
+        }),
+    );
+    try {
+      pipeline.handlePayload({
+        kind: "iroh_media_control",
+        control: { sessionId, event: "invite" },
+      });
+      const accepting = pipeline.accept(sessionId);
+      pipeline.handlePayload({
+        kind: "iroh_media_control",
+        control: { sessionId, event: "hangup" },
+      });
+      finishAccept();
+      await accepting;
+      expect(patches.at(-1)).toMatchObject({ callState: "idle", incoming: [] });
+    } finally {
+      pipeline.destroy();
+    }
+  });
+
   it("sends recorder data after acceptance and ends source capture cleanly", async () => {
     const patches: Partial<MediaView>[] = [];
     const screenTrack = new FakeTrack("video");

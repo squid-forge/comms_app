@@ -74,7 +74,7 @@
       fromDisplayName: "River",
       payload: {
         kind: "chat",
-        body: "The interface should remain readable at every supported size.",
+        body: "Did the photo from Sunday come through?",
       },
     },
     {
@@ -85,7 +85,7 @@
       fromDisplayName: "You",
       payload: {
         kind: "chat",
-        body: "Navigation and recovery actions now stay explicit.",
+        body: "Yep! The light was so good that day.",
       },
     },
     {

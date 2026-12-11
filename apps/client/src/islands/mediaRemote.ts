@@ -118,17 +118,19 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
         newest?.standalone ||
         (newest !== undefined && isResetProgressiveFrameJpeg(newest.bytes))
       ) {
-        for (const sequence of this.remoteSlices.keys()) {
-          if (sequence < newestSequence) this.remoteSlices.delete(sequence);
-        }
-        this.nextRemoteSequence = newestSequence;
+        this.jumpToSlice(newestSequence);
       } else if (this.remoteSlices.size >= this.maxRemoteQueue()) {
         // The missing slice can no longer arrive within the bounded receive
-        // window. Ask the peer to restart with a fresh epoch-sized base.
-        this.remoteSlices.clear();
-        this.clearRemoteGapWait();
-        this.requestMediaResync();
-        return;
+        // window. A queued complete picture still heals the view without a
+        // round trip; only its absence needs a fresh epoch-sized base.
+        const fullFrame = this.newestFullSliceSequence();
+        if (fullFrame === null) {
+          this.remoteSlices.clear();
+          this.clearRemoteGapWait();
+          this.requestMediaResync();
+          return;
+        }
+        this.jumpToSlice(fullFrame);
       } else {
         // Transient reorder or a late batch: hold the buffered slices until
         // the gap fills, the window is exhausted, or its deadline expires.
@@ -159,6 +161,24 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
       }
     }
     if (this.remoteSlices.size) this.flushRemoteSlices();
+  }
+
+  private jumpToSlice(sequence: number) {
+    for (const queuedSequence of this.remoteSlices.keys()) {
+      if (queuedSequence < sequence) this.remoteSlices.delete(queuedSequence);
+    }
+    this.nextRemoteSequence = sequence;
+  }
+
+  /** Newest independently renderable slice, if one is queued. */
+  private newestFullSliceSequence(): number | null {
+    let newest: number | null = null;
+    for (const [sequence, slice] of this.remoteSlices) {
+      if (slice.standalone || isResetProgressiveFrameJpeg(slice.bytes)) {
+        if (newest === null || sequence > newest) newest = sequence;
+      }
+    }
+    return newest;
   }
 
   private clearRemoteGapWait() {
@@ -533,12 +553,17 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
       });
   }
 
-  resetRemotePlayback(preserveProgressiveFrame = false) {
+  resetRemotePlayback(
+    preserveProgressiveFrame = false,
+    preserveWebRtc = false,
+  ) {
     this.clearRemoteGapWait();
     this.clearRemotePlayableWait();
+    if (!preserveWebRtc) this.closeWebRtcViewer();
     const video = this.elements.remoteVideo;
     video.pause();
     video.hidden = true;
+    video.srcObject = null;
     video.removeAttribute("src");
     this.appendQueue = [];
     this.appendingRemoteData = false;
@@ -581,6 +606,22 @@ export class MediaRemotePipeline extends MediaCapturePipeline {
 
   protected setRemoteMode(mode: string) {
     this.remoteMode = mode;
+  }
+
+  /** Render a direct WebRTC stream from the peer's publisher. */
+  protected applyRemoteWebRtcStream(stream: MediaStream) {
+    if (this.remoteMode !== "webrtc") {
+      this.remoteSlices.clear();
+      this.resetRemotePlayback(false, true);
+      this.setRemoteMode("webrtc");
+    }
+    const video = this.elements.remoteVideo;
+    video.srcObject = stream;
+    this.remoteVideoLoadId += 1;
+    video.play().catch(() => {
+      // Autoplay policies may defer playback until the user interacts.
+    });
+    this.markRemoteReady();
   }
 
   requestMediaResync() {

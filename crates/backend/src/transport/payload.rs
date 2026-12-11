@@ -34,6 +34,7 @@ pub(crate) fn canonical_inbound_payload(
 ) -> Result<(Value, Option<ValidatedChunkBatch>), AppError> {
     let mut file_batch = None;
     let payload = match payload_kind(payload) {
+        crate::web::status::QUERY => crate::web::status::canonical_query(payload)?,
         "chat" => {
             let input: ChatInput =
                 decode_payload_body(payload, "chat", "invalid inbound chat message")?;
@@ -193,6 +194,9 @@ pub(crate) fn canonical_inbound_payload(
             )?;
             applets::iroh_media::validate_packet_batch(&input).map_err(AppError::bad_request)?;
             applets::iroh_media::packet_batch_payload(input)
+        }
+        crate::transport::pq_upgrade::PQ_OFFER_KIND => {
+            crate::transport::pq_upgrade::canonical_offer(payload)?
         }
         _ => return Err(AppError::bad_request(UNSUPPORTED_KIND_MESSAGE)),
     };

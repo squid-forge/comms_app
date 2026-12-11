@@ -5,11 +5,15 @@ interface CheckpointSummary {
   savedAt: string;
   displayName: string;
   contacts: { nickname: string; fingerprint: string; messageCount: number }[];
+  /** The saved identity and history are sealed under a user passphrase. */
+  passphraseProtected?: boolean;
 }
 
 export interface CheckpointStatus {
   available: boolean;
   replacementRevision: string;
+  replacementPassphraseProtected?: boolean;
+  historyAvailable?: boolean;
   checkpoint: CheckpointSummary | null;
 }
 

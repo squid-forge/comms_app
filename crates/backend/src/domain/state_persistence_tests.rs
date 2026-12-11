@@ -43,6 +43,7 @@ fn media_control(
         state,
         error: None,
         caption: None,
+        signal: None,
     }
 }
 
@@ -179,6 +180,7 @@ fn saturated_replay_window_restores_without_evicting_fresh_tombstones() {
             pairing_id: String::new(),
             verified: true,
             peer_capabilities: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -304,6 +306,7 @@ fn persistent_state_restores_identity_pairing_storage_key_and_history() {
             pairing_id: String::new(),
             verified: false,
             peer_capabilities: None,
+            ..Default::default()
         },
     )
     .expect("peer settings should be valid");
@@ -316,6 +319,7 @@ fn persistent_state_restores_identity_pairing_storage_key_and_history() {
         nickname: "Persistent Peer".to_string(),
         verified: true,
         last_seen_at: "2026-01-01T00:00:02Z".to_string(),
+        label: String::new(),
     }];
     inner.settings.contacts = expected_contacts.clone();
     inner.peer_messages.insert(
@@ -399,6 +403,7 @@ fn persistent_state_restores_multiple_relationship_keys_and_histories() {
             pairing_id: String::new(),
             verified: true,
             peer_capabilities: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -419,6 +424,7 @@ fn persistent_state_restores_multiple_relationship_keys_and_histories() {
             pairing_id: String::new(),
             verified: true,
             peer_capabilities: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -465,6 +471,7 @@ fn malformed_persisted_contacts_fail_explicitly_instead_of_erasing_the_roster() 
         nickname: "Peer".to_string(),
         verified: true,
         last_seen_at: "2026-08-10T00:00:00Z".to_string(),
+        label: String::new(),
     }];
 
     let error = InnerState::from_persisted(persisted)
@@ -778,3 +785,6 @@ fn restored_outbound_spool_rebuilds_missing_offer_and_allows_session_reclaim() {
     assert_eq!(offer.payload["fileName"], "archive.bin");
     assert_eq!(offer.payload["complete"], false);
 }
+
+#[path = "state_media_queue_tests.rs"]
+mod media_queue_tests;

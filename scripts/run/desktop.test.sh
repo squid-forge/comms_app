@@ -33,14 +33,18 @@ if COMMS_APP_NATIVE_PROFILE=unexpected desktop_backend_profile >/dev/null 2>&1; 
   echo "Invalid desktop backend profile was accepted." >&2
   exit 1
 fi
-[[ "$(desktop_backend_binary debug)" == "$CARGO_TARGET_DIR/debug/secure-comms-backend" ]]
+case "$(uname -s)" in
+  MINGW* | MSYS*) expected_suffix=.exe ;;
+  *) expected_suffix="" ;;
+esac
+[[ "$(desktop_backend_binary debug)" == "$CARGO_TARGET_DIR/debug/secure-comms-backend$expected_suffix" ]]
 
 events=()
 build_desktop_backend debug
-[[ "${events[*]}" == "build-web cargo:build --locked -p secure-comms-backend" ]]
+[[ "${events[*]}" == "build-web cargo:build --locked -p secure-comms-backend --features desktop-release" ]]
 events=()
 build_desktop_backend release
-[[ "${events[*]}" == "build-web cargo:build --locked --release -p secure-comms-backend" ]]
+[[ "${events[*]}" == "build-web cargo:build --locked -p secure-comms-backend --features desktop-release --release" ]]
 
 if launch_desktop_browser_instances 3 >/dev/null 2>&1; then
   echo "Invalid desktop instance count was accepted." >&2
@@ -48,6 +52,13 @@ if launch_desktop_browser_instances 3 >/dev/null 2>&1; then
 fi
 
 comms_state_root="$desktop_test_root/state"
+record_backend_args() { printf '%s\n' "$@"; }
+default_args="$(COMMS_APP_STATE_ROOT= run_desktop_backend record_backend_args desktop-default)"
+[[ "$default_args" != *--state-dir* && ! -e "$comms_state_root" ]]
+restore_args="$(COMMS_APP_STATE_ROOT= run_desktop_backend record_backend_args desktop-default --restore-session)"
+[[ "$restore_args" == *--restore-session* && "$restore_args" != *--state-dir* ]]
+legacy_args="$(COMMS_APP_STATE_ROOT="$comms_state_root" run_desktop_backend record_backend_args desktop-default)"
+[[ "$legacy_args" == *--state-dir* && -d "$comms_state_root/desktop-default" ]]
 expected_data="$comms_state_root/desktop-peer-a"
 [[ "$(prepare_desktop_profile_dir desktop-peer-a)" == "$expected_data" ]]
 [[ -d "$expected_data" ]]

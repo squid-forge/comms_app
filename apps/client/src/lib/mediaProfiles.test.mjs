@@ -90,6 +90,7 @@ test("remote share metadata is bounded before entering UI state", () => {
         feeds: { screen: true, camera: false },
       },
       audio: { microphoneEnabled: true, systemAudioEnabled: false },
+      connection: "relay",
     }),
     {
       remoteScreenEnabled: true,
@@ -97,9 +98,14 @@ test("remote share metadata is bounded before entering UI state", () => {
       remoteMicEnabled: true,
       remoteSystemAudioEnabled: false,
       remoteQuality: "high",
+      remoteConnection: "relay",
     },
   );
   assert.deepEqual(remoteShareView({ video: { quality: "extreme" } }), {
     ...emptyRemoteShareView(),
   });
+  assert.equal(
+    remoteShareView({ connection: "mystery" }).remoteConnection,
+    "",
+  );
 });

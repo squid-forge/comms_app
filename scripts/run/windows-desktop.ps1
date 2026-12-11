@@ -13,9 +13,9 @@ function Build-CommsDesktopApplication {
 
   Write-Host "Building the native Rust backend and web interface..."
   Invoke-Checked "npm" @("run", "build:web") $ClientRoot
-  $cargoArguments = @("build", "--locked", "-p", "secure-comms-backend")
+  $cargoArguments = @("build", "--locked", "-p", "secure-comms-backend", "--features", "desktop-release")
   if ($Profile -eq "release") {
-    $cargoArguments = @("build", "--locked", "--release", "-p", "secure-comms-backend")
+    $cargoArguments += "--release"
   }
   Invoke-Checked "cargo" $cargoArguments
 }
@@ -54,7 +54,7 @@ function Start-CommsNativeProcess {
   param(
     [string]$Binary,
     [string]$ProfileName,
-    [string]$DataDirectory
+    [switch]$RestoreSession
   )
 
   $names = @(
@@ -73,10 +73,15 @@ function Start-CommsNativeProcess {
     $env:COMMS_APP_SECURE_HOST = "127.0.0.1"
     $env:COMMS_APP_SECURE_PORT = "0"
     $env:COMMS_APP_SECURE_PUBLIC_DIR = Join-Path $ClientRoot "dist"
-    $env:COMMS_APP_SECURE_STATE_DIR = $DataDirectory
-    $env:COMMS_APP_DIAGNOSTICS_DIR = Join-Path $DataDirectory "diagnostics"
+    if (-not [string]::IsNullOrWhiteSpace($env:COMMS_APP_STATE_ROOT)) {
+      $dataDirectory = Initialize-CommsNativeDataDirectory (Get-CommsNativeStateRoot) $ProfileName
+      $env:COMMS_APP_SECURE_STATE_DIR = $dataDirectory
+      $env:COMMS_APP_DIAGNOSTICS_DIR = Join-Path $dataDirectory "diagnostics"
+    }
     $env:COMMS_APP_INSTANCE_LABEL = $ProfileName
-    return Start-Process -FilePath $Binary -ArgumentList "--launch-browser" -NoNewWindow -PassThru
+    $launchArguments = @("--launch-browser")
+    if ($RestoreSession) { $launchArguments += "--restore-session" }
+    return Start-Process -FilePath $Binary -ArgumentList $launchArguments -NoNewWindow -PassThru
   }
   finally {
     foreach ($name in $names) {
@@ -96,7 +101,7 @@ function Stop-CommsNativeProcess {
 }
 
 function Start-CommsDesktop {
-  param([ValidateSet(1, 2)][int]$InstanceCount)
+  param([ValidateSet(1, 2)][int]$InstanceCount, [switch]$RestoreSession)
 
   $profile = Get-NativeDesktopProfile
   Build-CommsDesktopApplication $profile
@@ -104,13 +109,11 @@ function Start-CommsDesktop {
   if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
     throw "Desktop backend build completed without producing $binary."
   }
-  $stateRoot = Get-CommsNativeStateRoot
   if ($InstanceCount -eq 1) {
-    $data = Initialize-CommsNativeDataDirectory $stateRoot "desktop-default"
     Write-Host "Opening Secure Comms in the default browser. Press Ctrl+C to stop it."
     $process = $null
     try {
-      $process = Start-CommsNativeProcess $binary "desktop-default" $data
+      $process = Start-CommsNativeProcess $binary "desktop-default" -RestoreSession:$RestoreSession
       while (-not $process.WaitForExit(250)) {}
       if ($process.ExitCode -ne 0) { throw "Secure Comms exited with code $($process.ExitCode)." }
     }
@@ -123,12 +126,10 @@ function Start-CommsDesktop {
   $peerA = $null
   $peerB = $null
   try {
-    $dataA = Initialize-CommsNativeDataDirectory $stateRoot "desktop-peer-a"
-    $dataB = Initialize-CommsNativeDataDirectory $stateRoot "desktop-peer-b"
     Write-Host "Opening isolated browser peer A..."
-    $peerA = Start-CommsNativeProcess $binary "desktop-peer-a" $dataA
+    $peerA = Start-CommsNativeProcess $binary "desktop-peer-a"
     Write-Host "Opening isolated browser peer B..."
-    $peerB = Start-CommsNativeProcess $binary "desktop-peer-b" $dataB
+    $peerB = Start-CommsNativeProcess $binary "desktop-peer-b"
     Write-Host "Both peers are running. Press Ctrl+C to stop both local services."
     while (-not $peerA.HasExited -and -not $peerB.HasExited) {
       Start-Sleep -Milliseconds 250

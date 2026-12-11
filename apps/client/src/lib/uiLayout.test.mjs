@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  CONNECTION_INDICATOR_KEY,
   DRAWER_VIEWPORT_QUERY,
   normalizeSidebarState,
+  persistConnectionIndicatorHidden,
+  readConnectionIndicatorHidden,
   readSidebarState,
   toggleSidebar,
 } from "./uiLayout.ts";
@@ -60,5 +63,28 @@ test("malformed or oversized stored state fails closed", () => {
   assert.deepEqual(readSidebarState("[]"), {
     contactsOpen: false,
     settingsOpen: false,
+  });
+});
+
+test("connection indicator visibility preference round-trips", () => {
+  assert.equal(readConnectionIndicatorHidden(null), false);
+  assert.equal(readConnectionIndicatorHidden("shown"), false);
+  assert.equal(readConnectionIndicatorHidden("hidden"), true);
+  const values = new Map();
+  persistConnectionIndicatorHidden(true, {
+    setItem: (key, value) => values.set(key, value),
+  });
+  assert.equal(values.get(CONNECTION_INDICATOR_KEY), "hidden");
+  persistConnectionIndicatorHidden(false, {
+    setItem: (key, value) => values.set(key, value),
+  });
+  assert.equal(values.get(CONNECTION_INDICATOR_KEY), "shown");
+});
+
+test("indicator preference persistence tolerates full or hostile storage", () => {
+  persistConnectionIndicatorHidden(true, {
+    setItem() {
+      throw new Error("QuotaExceededError");
+    },
   });
 });

@@ -123,6 +123,56 @@
         }
       }
     },
+    "/api/client/groups": {
+      "get": {
+        "operationId": "listGroups",
+        "responses": {
+          "200": {
+            "description": "Groups in the current profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/GroupSummary" }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createGroup",
+        "summary": "Create a group with the current identity as owner",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 80 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Group with the requested name",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GroupSummary" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/client/contacts": {
       "put": {
         "operationId": "replaceContacts",
@@ -853,10 +903,76 @@
         }
       }
     },
+    "/api/client/status": {
+      "get": {
+        "operationId": "inspectOwnStatus",
+        "responses": { "200": { "$ref": "#/components/responses/JsonSuccess" } }
+      },
+      "post": {
+        "operationId": "publishStatus",
+        "summary": "Replace the current 24-hour status with media for a verified audience",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mimeType", "data", "audience"],
+                "properties": {
+                  "mimeType": {
+                    "enum": [
+                      "image/jpeg",
+                      "image/png",
+                      "image/webp",
+                      "image/gif",
+                      "video/mp4",
+                      "video/webm"
+                    ]
+                  },
+                  "data": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 1398104
+                  },
+                  "audience": {
+                    "type": ["array", "null"],
+                    "description": "Relationship IDs, or null for all currently verified contacts",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "items": { "type": "string", "maxLength": 160 }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "$ref": "#/components/responses/JsonSuccess" } }
+      },
+      "delete": {
+        "operationId": "removeOwnStatus",
+        "responses": { "200": { "$ref": "#/components/responses/JsonSuccess" } }
+      }
+    },
+    "/api/client/contacts/{relationship}/status": {
+      "get": {
+        "operationId": "readContactStatus",
+        "parameters": [
+          {
+            "name": "relationship",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": { "200": { "$ref": "#/components/responses/JsonSuccess" } }
+      }
+    },
     "/api/client/session/checkpoint": {
       "get": {
         "operationId": "inspectSessionCheckpoint",
         "summary": "Read checkpoint status and show the summary only to the saved identity",
+        "description": "The historyAvailable field indicates whether the current session can read saved messages. For a passphrase-protected checkpoint, this requires restoring that checkpoint with its passphrase.",
         "responses": {
           "200": { "$ref": "#/components/responses/JsonSuccess" },
           "401": { "$ref": "#/components/responses/Error" }
@@ -864,6 +980,7 @@
       },
       "post": {
         "operationId": "saveSessionCheckpoint",
+        "description": "Returns the saved checkpoint status. The historyAvailable field is false when a passphrase protects the new checkpoint until it is restored.",
         "requestBody": {
           "required": true,
           "content": {
@@ -882,6 +999,17 @@
                     "type": "string",
                     "maxLength": 35,
                     "description": "Checkpoint replacement revision from the status response, or an empty string for a first save"
+                  },
+                  "passphrase": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "description": "Optional passphrase sealing the saved identity and history with PBKDF2-HMAC-SHA-256"
+                  },
+                  "allowProtectionRemoval": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Explicit confirmation to replace a protected checkpoint without a passphrase"
                   }
                 }
               }
@@ -1019,6 +1147,85 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/client/qr-code": {
+      "post": {
+        "operationId": "createQrCode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data"],
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/client/qr-scan": {
+      "post": {
+        "operationId": "scanQrCode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["width", "height", "pixels"],
+                "properties": {
+                  "width": {
+                    "type": "integer",
+                    "minimum": 21,
+                    "maximum": 480
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 21,
+                    "maximum": 480
+                  },
+                  "pixels": {
+                    "type": "string",
+                    "maxLength": 400000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/JsonSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -1465,6 +1672,23 @@
             "type": "string",
             "format": "date-time",
             "maxLength": 64
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 40
+          }
+        }
+      },
+      "GroupSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["groupId", "name", "channels"],
+        "properties": {
+          "groupId": { "type": "string" },
+          "name": { "type": "string" },
+          "channels": {
+            "type": "array",
+            "items": { "type": "string" }
           }
         }
       },

@@ -13,6 +13,8 @@ use std::time::Duration;
 use tokio::time;
 use zeroize::Zeroizing;
 
+use super::media_channel::{FramePriority, MEDIA_ALPN, MediaChannel};
+
 pub(crate) const ALPN: &[u8] = b"comms-app/capsule/1";
 pub(crate) const MAX_CAPSULE_JSON_BYTES: usize = 2 * 1024 * 1024;
 // Some peer acknowledgements echo the decrypted payload (media batches are
@@ -43,6 +45,7 @@ pub(crate) struct CapsuleTransport {
     endpoint: Endpoint,
     relay_only: bool,
     secret_key: SecretKey,
+    media: MediaChannel,
 }
 
 impl CapsuleTransport {
@@ -51,10 +54,11 @@ impl CapsuleTransport {
         let secret_key = SecretKey::generate();
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(secret_key.clone())
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![ALPN.to_vec(), MEDIA_ALPN.to_vec()])
             .bind()
             .await?;
         Ok(Self {
+            media: MediaChannel::new(endpoint.clone()),
             endpoint,
             relay_only: false,
             secret_key,
@@ -65,7 +69,7 @@ impl CapsuleTransport {
         let secret_key = secret_key.unwrap_or_else(SecretKey::generate);
         let mut builder = Endpoint::builder(presets::N0)
             .secret_key(secret_key.clone())
-            .alpns(vec![ALPN.to_vec()]);
+            .alpns(vec![ALPN.to_vec(), MEDIA_ALPN.to_vec()]);
         if relay_only {
             builder = builder.clear_ip_transports();
         }
@@ -75,6 +79,7 @@ impl CapsuleTransport {
             .context("failed to bind Iroh capsule endpoint")?;
         let _ = time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
         Ok(Self {
+            media: MediaChannel::new(endpoint.clone()),
             endpoint,
             relay_only,
             secret_key,
@@ -85,7 +90,14 @@ impl CapsuleTransport {
         self.endpoint.clone()
     }
 
+    /// The dedicated media channel sharing this endpoint.
+    #[cfg(test)]
+    pub(crate) fn media_channel(&self) -> &MediaChannel {
+        &self.media
+    }
+
     pub(crate) async fn close(&self) {
+        self.media.close().await;
         self.endpoint.close().await;
     }
 
@@ -116,6 +128,19 @@ impl CapsuleTransport {
         )
         .await
         .context("timed out sending capsule request")?
+    }
+
+    /// Send one media request over the dedicated media channel. Callers fall
+    /// back to [`Self::send_json`] (the normal capsule path) on failure.
+    pub(crate) async fn send_media_json(
+        &self,
+        encoded_endpoint_addr: &str,
+        value: &Value,
+        priority: FramePriority,
+    ) -> Result<Value> {
+        self.media
+            .send_request(encoded_endpoint_addr, value, priority)
+            .await
     }
 
     async fn send_json_inner(&self, encoded_endpoint_addr: &str, value: &Value) -> Result<Value> {
@@ -197,12 +222,14 @@ mod tests {
             .await
             .context("failed to bind test capsule server")?;
         let client_secret = SecretKey::generate();
+        let client_endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(client_secret.clone())
+            .bind()
+            .await
+            .context("failed to bind test capsule client")?;
         let client = CapsuleTransport {
-            endpoint: Endpoint::builder(presets::Minimal)
-                .secret_key(client_secret.clone())
-                .bind()
-                .await
-                .context("failed to bind test capsule client")?,
+            media: MediaChannel::new(client_endpoint.clone()),
+            endpoint: client_endpoint,
             relay_only: false,
             secret_key: client_secret,
         };
