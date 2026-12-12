@@ -5,10 +5,14 @@
   import { isPairingLink, MAX_SCAN_ZOOM, MIN_SCAN_ZOOM } from "../lib/qr";
   import { createQrScanner, loadImageElement } from "../lib/qrScanner";
   import Icon from "./Icon.svelte";
+  import PairingLinkReminder from "./PairingLinkReminder.svelte";
+  import PairingQrPreview from "./PairingQrPreview.svelte";
   import QrCodeViewer from "./QrCodeViewer.svelte";
 
   export let initialStep: 1 | 2 = 1;
   export let handshake = "";
+  export let handshakeError = "";
+  export let onretrylink: () => void = () => {};
   export let verificationCode = "";
   export let contactName = "";
   export let peerLink = "";
@@ -134,9 +138,10 @@
     }
   }
 
-  function expandQrCode() {
+  async function expandQrCode() {
     if (scanning) stopScan();
-    qrExpanded = true;
+    if (!qrPath) await toggleQrCode();
+    qrExpanded = Boolean(qrPath);
   }
 
   async function closeQrCode() {
@@ -343,7 +348,7 @@
   }
 
   async function pair() {
-    if (busy || !contactName.trim() || !peerLink.trim()) return;
+    if (busy || !handshake || !contactName.trim() || !peerLink.trim()) return;
     if (peerLink.trim() === handshake) {
       error =
         "This pairing link belongs to your app. Use the link from your contact's app.";
@@ -483,8 +488,8 @@
         }}
       >
         <p>
-          Send your pairing link to your contact and paste theirs below. Each
-          link works once.
+          Open Add contact on both devices. Share your pairing link and scan or
+          paste theirs below before comparing identity codes.
         </p>
         <label>
           <span>Contact name</span>
@@ -500,8 +505,15 @@
           />
         </label>
         <div class="contact-link-box">
-          <span>{handshake ? "Your pairing link" : "Generating link…"}</span>
+          <span aria-live="polite">
+            {handshake
+              ? "Your pairing link"
+              : handshakeError || "Generating link…"}
+          </span>
           <div class="contact-link-actions">
+            {#if handshakeError}<button type="button" onclick={onretrylink}>
+                Retry
+              </button>{/if}
             <button
               type="button"
               class="icon-button"
@@ -542,31 +554,12 @@
           </div>
         </div>
         {#if qrPath}
-          <div class="qr-share-panel">
-            <svg
-              viewBox={`0 0 ${qrSpan} ${qrSpan}`}
-              role="img"
-              aria-label="Pairing QR code"
-              shape-rendering="crispEdges"
-            >
-              <rect width={qrSpan} height={qrSpan} fill="#ffffff" />
-              <path d={qrPath} fill="#000000" />
-            </svg>
-            <div class="qr-share-footer">
-              <p>Have your contact scan this code with their app.</p>
-              <button
-                bind:this={qrExpandButton}
-                type="button"
-                class="icon-button"
-                aria-label="Expand QR code"
-                title="Expand QR code"
-                aria-haspopup="dialog"
-                onclick={expandQrCode}
-              >
-                <Icon name="maximize" />
-              </button>
-            </div>
-          </div>
+          <PairingQrPreview
+            span={qrSpan}
+            path={qrPath}
+            bind:expandButton={qrExpandButton}
+            onexpand={expandQrCode}
+          />
         {/if}
         <label>
           <span>Contact’s pairing link</span>
@@ -714,7 +707,10 @@
           <button
             type="submit"
             class="primary icon-label"
-            disabled={busy || !contactName.trim() || !peerLink.trim()}
+            disabled={busy ||
+              !handshake ||
+              !contactName.trim() ||
+              !peerLink.trim()}
           >
             <Icon name="user-plus" />{busy ? "Pairing…" : "Pair contact"}
           </button>
@@ -733,27 +729,16 @@
           </p>
         {/if}
         {#if handshake}
-          <div class="setup-link-reminder">
-            <div>
-              <strong>Your pairing link is still available</strong>
-              <span>
-                Send it if your contact still needs to finish pairing.
-              </span>
-            </div>
-            <button
-              type="button"
-              class="icon-button"
-              aria-label="Copy my link"
-              title="Copy my link"
-              onclick={() =>
-                oncopy(
-                  handshake,
-                  "Pairing link copied. Clear your clipboard after sharing.",
-                )}
-            >
-              <Icon name="copy" />
-            </button>
-          </div>
+          <PairingLinkReminder
+            bind:qrButton={qrExpandButton}
+            {qrBusy}
+            oncopy={() =>
+              oncopy(
+                handshake,
+                "Pairing link copied. Clear your clipboard after sharing.",
+              )}
+            onshowqr={expandQrCode}
+          />
         {/if}
         <div class="verification-code">
           <span>Identity verification code</span>

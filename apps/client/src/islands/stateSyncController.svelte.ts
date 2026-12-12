@@ -515,11 +515,6 @@ export class StateSyncController {
           );
         if (handshakeResult.status === "fulfilled") {
           this.host.handshake = handshakeResult.value.handshakeLink || "";
-          if (
-            this.host.pairingSetup.active &&
-            this.host.pairingSetup.step === 1
-          )
-            this.host.pairingSetup.rememberHandshake(this.host.handshake);
         } else
           this.host.logUi(
             "warning",

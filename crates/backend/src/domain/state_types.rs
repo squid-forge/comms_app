@@ -176,6 +176,7 @@ pub(crate) struct BootstrapResponse {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HandshakeLinkResponse {
     pub(crate) handshake_link: String,
+    pub(crate) relay_ready: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

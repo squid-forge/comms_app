@@ -7,6 +7,7 @@ export class PairingSetupController {
   contactName = $state("");
   peerLink = $state("");
   handshake = $state("");
+  handshakeError = $state("");
   private startingPairingId = "";
 
   rememberHandshake(availableHandshake: string): void {
@@ -20,6 +21,7 @@ export class PairingSetupController {
       this.contactName = "";
       this.peerLink = "";
       this.handshake = "";
+      this.handshakeError = "";
       this.startingPairingId = currentPairingId;
     }
     this.rememberHandshake(availableHandshake);
@@ -56,6 +58,7 @@ export class PairingSetupController {
     this.contactName = "";
     this.peerLink = "";
     this.handshake = "";
+    this.handshakeError = "";
     this.startingPairingId = "";
   }
 }

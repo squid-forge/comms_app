@@ -440,6 +440,7 @@ interface MessagesResponse {
 
 interface HandshakeResponse {
   handshakeLink: string;
+  relayReady?: boolean;
 }
 
 interface PersistenceAwareResponse {

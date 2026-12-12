@@ -72,6 +72,23 @@ describe("application pairing presentation", () => {
     expect(app.pairingSetup.open).toBe(false);
   });
 
+  it("refreshes the relay link once per draft and retains it for the reciprocal exchange", async () => {
+    const app = new AppRuntime();
+    const freshLink = "securecomms://connect?profile=fresh";
+    app.handshake = "securecomms://connect?profile=stale";
+    const handshake = vi.spyOn(api, "handshake").mockResolvedValue({
+      handshakeLink: freshLink,
+    });
+    app.contactActions.openAddContact();
+    expect(app.pairingSetup.handshake).toBe("");
+    await vi.waitFor(() => expect(app.pairingSetup.handshake).toBe(freshLink));
+    app.contactActions.closeAddContact();
+    app.contactActions.openAddContact();
+    expect(app.pairingSetup.handshake).toBe(freshLink);
+    expect(handshake).toHaveBeenCalledOnce();
+    app.sync.destroy();
+  });
+
   it("discards a delivered message after switching to another contact", async () => {
     const app = new AppRuntime();
     await app.applyContext(context("pairing-casey", true));
@@ -98,6 +115,24 @@ describe("application pairing presentation", () => {
     expect(app.messages).toEqual([]);
     expect(app.majorNotice).toBeNull();
     expect(app.minorNotice).toBeNull();
+    app.sync.destroy();
+  });
+
+  it("waits for a usable relay link even when an older link was cached", async () => {
+    const app = new AppRuntime();
+    const freshLink = "securecomms://connect?profile=ready";
+    app.handshake = "securecomms://connect?profile=stale";
+    vi.spyOn(api, "handshake")
+      .mockResolvedValueOnce({ handshakeLink: "", relayReady: false })
+      .mockResolvedValueOnce({ handshakeLink: freshLink, relayReady: true });
+    app.contactActions.openAddContact();
+    await vi.waitFor(() =>
+      expect(app.pairingSetup.handshakeError).toMatch(/relay/),
+    );
+    expect(app.pairingSetup.handshake).toBe("");
+    await app.contactActions.refreshSetupHandshake();
+    expect(app.pairingSetup.handshakeError).toBe("");
+    expect(app.pairingSetup.handshake).toBe(freshLink);
     app.sync.destroy();
   });
 

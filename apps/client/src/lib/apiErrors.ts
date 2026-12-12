@@ -108,6 +108,9 @@ export function userMessageForRequestFailure({
     return "This pairing link belongs to your app. Use the link from your contact's app.";
   }
   if (status === 400 && path.includes("peer-link")) {
+    if (normalized.includes("peer capsule relay address is required")) {
+      return "The other device shared its link before the relay connected. Have it reopen Add contact and share a fresh link.";
+    }
     return "The pairing link is invalid or expired. Ask your contact for a new link.";
   }
   if (status === 400 && path.includes("identity")) {

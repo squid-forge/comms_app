@@ -212,7 +212,22 @@
         "operationId": "getHandshakeLink",
         "responses": {
           "200": {
-            "$ref": "#/components/responses/JsonSuccess"
+            "description": "Current pairing link and relay readiness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["handshakeLink", "relayReady"],
+                  "properties": {
+                    "handshakeLink": {
+                      "type": "string",
+                      "description": "Empty while the relay is unavailable"
+                    },
+                    "relayReady": { "type": "boolean" }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Error"

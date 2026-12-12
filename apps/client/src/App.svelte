@@ -260,6 +260,8 @@
     <AddContactDialog
       initialStep={app.pairingSetup.step}
       handshake={app.pairingSetup.handshake}
+      handshakeError={app.pairingSetup.handshakeError}
+      onretrylink={app.contactActions.refreshSetupHandshake}
       verificationCode={app.peerVerificationCode}
       bind:contactName={app.pairingSetup.contactName}
       bind:peerLink={app.pairingSetup.peerLink}

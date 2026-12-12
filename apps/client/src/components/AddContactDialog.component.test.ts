@@ -40,6 +40,10 @@ describe("AddContactDialog", () => {
   });
 
   it("requires a private contact name and pairs with the other app's link", async () => {
+    const qrCode = vi.spyOn(api, "qrCode").mockResolvedValue({
+      span: 29,
+      path: "M4 4h1v1h-1z",
+    });
     const onpair = vi.fn(() => Promise.resolve(true));
     const view = renderDialog(onpair);
 
@@ -62,6 +66,10 @@ describe("AddContactDialog", () => {
     );
     expect(view.getByText("Saved as").textContent).toContain("Casey");
     expect(view.getByRole("button", { name: "Copy my link" })).toBeTruthy();
+    await fireEvent.click(view.getByRole("button", { name: "Show QR" }));
+    const viewer = await view.findByRole("dialog", { name: "Pairing QR code" });
+    expect(within(viewer).getByRole("img")).toBeTruthy();
+    expect(qrCode).toHaveBeenCalledWith("securecomms://connect?profile=mine");
   });
 
   it("only offers an outgoing link during verification if setup retained one", () => {
@@ -72,6 +80,7 @@ describe("AddContactDialog", () => {
       onverify: vi.fn(),
     });
     expect(view.queryByRole("button", { name: "Copy my link" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Show QR" })).toBeNull();
     expect(view.getByRole("button", { name: "Copy code" })).toBeTruthy();
   });
 

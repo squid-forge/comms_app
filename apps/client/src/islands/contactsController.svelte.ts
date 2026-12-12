@@ -13,6 +13,8 @@ import { sanitizeDisplayName } from "../lib/sanitize";
 import type { AppRuntime } from "./appRuntime.svelte.js";
 
 export class ContactsController {
+  private handshakeRequest = 0;
+
   constructor(private readonly host: AppRuntime) {}
   rememberContact = (contactName = "") => {
     const peer = this.host.context?.settings.peer;
@@ -61,27 +63,53 @@ export class ContactsController {
     );
   };
   openAddContact = (initialStep: 1 | 2 = 1) => {
-    if (
-      initialStep === 2 &&
-      this.host.pairingSetup.active &&
-      this.host.pairingSetup.step === 1
-    ) {
+    const setup = this.host.pairingSetup;
+    if (initialStep === 2 && (!setup.active || setup.step === 2)) {
+      if (!setup.active) setup.contactName = this.host.activeContactName;
+      setup.reviewVerification();
+      return;
+    }
+    if (initialStep === 2) {
       this.host.tell(
         "Complete or discard the current contact setup first.",
         "info",
       );
-      this.host.pairingSetup.begin(this.host.handshake, this.host.pairingId);
-    } else if (initialStep === 2) {
-      if (!this.host.pairingSetup.active)
-        this.host.pairingSetup.contactName = this.host.activeContactName;
-      this.host.pairingSetup.reviewVerification();
-    } else
-      this.host.pairingSetup.begin(this.host.handshake, this.host.pairingId);
+    }
+    setup.begin("", this.host.pairingId);
+    if (!setup.handshake) void this.refreshSetupHandshake();
+  };
+
+  refreshSetupHandshake = async () => {
+    const setup = this.host.pairingSetup;
+    const request = ++this.handshakeRequest;
+    setup.handshakeError = "";
+    let link = this.host.handshake;
+    let error = "Could not load your pairing link.";
+    try {
+      const result = await api.handshake();
+      link = result.handshakeLink;
+      if (result.relayReady === false) {
+        error =
+          "Waiting for the pairing relay. Check this device’s internet connection and retry.";
+      }
+    } catch {
+      // Retain a previously issued link if refreshing the relay route fails.
+    }
+    if (
+      request === this.handshakeRequest &&
+      setup.active &&
+      setup.step === 1 &&
+      !this.host.sessionEnded
+    ) {
+      setup.rememberHandshake(link);
+      if (!link) setup.handshakeError = error;
+    }
   };
   closeAddContact = () => {
     this.host.pairingSetup.close();
   };
   discardAddContact = () => {
+    this.handshakeRequest += 1;
     this.host.pairingSetup.finish();
   };
   selectContact = async (contact: Contact) => {

@@ -92,13 +92,21 @@ pub(crate) fn handshake_link_response(
     inner: &InnerState,
 ) -> HandshakeLinkResponse {
     let capsule = state.capsule.settings();
-    let handshake_link = build_handshake_link(
-        &inner.settings.display_name,
-        &inner.client_invite_key,
-        &inner.identity_keypair.public_identity(),
-        &capsule,
-    );
-    HandshakeLinkResponse { handshake_link }
+    let relay_ready = !capsule.relay_only || !capsule.relay_urls.is_empty();
+    let handshake_link = if relay_ready {
+        build_handshake_link(
+            &inner.settings.display_name,
+            &inner.client_invite_key,
+            &inner.identity_keypair.public_identity(),
+            &capsule,
+        )
+    } else {
+        String::new()
+    };
+    HandshakeLinkResponse {
+        handshake_link,
+        relay_ready,
+    }
 }
 
 pub(crate) fn build_handshake_link(
