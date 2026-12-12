@@ -233,10 +233,10 @@ async fn full_scan_frames_fit_the_qr_scan_body_budget() {
     let (_, payload) = scanned.split_once("\r\n\r\n").unwrap();
     assert!(payload.contains("\"text\":null"), "{payload}");
 
-    // Frames beyond the documented contract still fail closed.
-    let oversized =
-        serde_json::json!({ "width": 480, "height": 480, "pixels": "A".repeat(600 * 1024) })
-            .to_string();
+    // Exceed the limit by one byte so early rejection leaves no unread TCP
+    // data that can reset the connection before the client sees the 413.
+    let padding = 512 * 1024 + 1 - body.len();
+    let oversized = body + &" ".repeat(padding);
     let rejected = post(info.bind_addr, "/api/client/qr-scan", &authed, &oversized).await;
     assert!(rejected.starts_with("HTTP/1.1 413"), "{rejected}");
 
