@@ -70,6 +70,10 @@ impl CapsuleTransport {
         let mut builder = Endpoint::builder(presets::N0)
             .secret_key(secret_key.clone())
             .alpns(vec![ALPN.to_vec(), MEDIA_ALPN.to_vec()]);
+        #[cfg(target_os = "android")]
+        {
+            builder = builder.dns_resolver(super::android_dns::resolver());
+        }
         if relay_only {
             builder = builder.clear_ip_transports();
         }

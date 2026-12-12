@@ -4712,6 +4712,7 @@ dependencies = [
  "keyring-core",
  "libc",
  "ml-kem",
+ "n0-error",
  "qrcode",
  "quircs",
  "ring",

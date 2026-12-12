@@ -1,5 +1,7 @@
 //! Peer transport: Iroh/QUIC capsule endpoint, media channel, connection policy, envelope exchange, and settings protocol.
 
+#[cfg(target_os = "android")]
+mod android_dns;
 pub(crate) mod capabilities;
 pub(crate) mod capsule;
 pub(crate) mod client_socket;
